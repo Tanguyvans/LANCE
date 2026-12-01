@@ -87,7 +87,9 @@ curl -X POST http://127.0.0.1:8502/api/models \
 | --- | --- |
 | Deployed environment / commit | `GET /api/environment` |
 | Pipeline status | `GET /api/pipeline/status` |
-| Start a run | `POST /api/pipeline/start` (`model`, `provider`, `scenario_id`, `execution_profile`) |
+| Start (or enqueue) a run | `POST /api/pipeline/start` (`model`, `provider`, `scenario_id`, `submitted_by`, `enqueue_if_busy`) |
+| View local FIFO queue | `GET /api/pipeline/queue` |
+| Cancel a queued run (admin) | `DELETE /api/pipeline/queue/{queue_id}` |
 | Run summary | `GET /api/runs/{id}` (files, cost, status, commit) |
 | Run artifact | `GET /api/runs/{id}/{filename}` (`02_recon.md`, `03_phase3_status.json`, `run_meta.json`, `score`) |
 

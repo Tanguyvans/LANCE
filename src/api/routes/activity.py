@@ -25,6 +25,8 @@ class Activity(BaseModel):
     model: str | None = Field(default=None, max_length=256)
     phase: int = Field(default=0, ge=0, le=6)
     started_at: str | None = Field(default=None, max_length=64)
+    submitted_by: str | None = Field(default=None, max_length=64)
+    queue_length: int = Field(default=0, ge=0)
 
 
 def snapshot() -> Activity:
@@ -45,6 +47,8 @@ def snapshot() -> Activity:
             activity = "running"
     teardown = state.get("teardown_running")
     scenario = state.get("teardown_scenario_id") if teardown else state.get("scenario_id")
+    from src.db import database as db
+    queue_length = len(db.list_queued_runs())
     return Activity(
         instance=os.environ.get("LANCE_INSTANCE", "standalone"),
         state=activity,
@@ -52,6 +56,8 @@ def snapshot() -> Activity:
         model=state.get("model") if busy and not teardown else None,
         phase=state.get("phase", 0) if busy and not teardown else 0,
         started_at=state.get("started_at") if busy and not teardown else None,
+        submitted_by=state.get("submitted_by") if busy and not teardown else None,
+        queue_length=queue_length,
     )
 
 

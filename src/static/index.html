@@ -261,9 +261,22 @@
       </div>
       </div>
 
+      <div id="submitted-by-config">
+      <label for="inp-submitted-by">Lancé par (optionnel)</label>
+      <input type="text" id="inp-submitted-by" maxlength="64" placeholder="ex : alice">
+      </div>
+
       <button id="btn-start">Lancer le pentest</button>
+      <button id="btn-enqueue" type="button" hidden>+ Ajouter à la file</button>
       <button id="btn-batch-start" hidden>Lancer le batch</button>
       <button id="btn-stop">Arrêter</button>
+
+      <div id="queue-panel" class="queue-panel" hidden>
+        <div class="queue-panel-head">
+          <span id="queue-panel-title">File d’attente (0)</span>
+        </div>
+        <div id="queue-list"></div>
+      </div>
     </div>
 
     <!-- Run history -->

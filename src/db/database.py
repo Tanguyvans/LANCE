@@ -16,9 +16,11 @@ phase_usage   : per-phase token/cost/duration breakdown for a run
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +103,22 @@ CREATE TABLE IF NOT EXISTS phase_usage (
     turns       INTEGER,
     duration_s  REAL,
     cost_usd    REAL
+);
+
+CREATE TABLE IF NOT EXISTS run_queue (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    status         TEXT NOT NULL DEFAULT 'queued'
+                   CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted')),
+    submitted_by   TEXT,
+    runner_kind    TEXT NOT NULL DEFAULT 'lance',
+    scenario_id    TEXT,
+    target_network TEXT,
+    model          TEXT,
+    provider       TEXT,
+    payload_json   TEXT NOT NULL,
+    created_at     TEXT NOT NULL,
+    started_at     TEXT,
+    finished_at    TEXT
 );
 """
 
@@ -448,3 +466,162 @@ def record_phase_usage(run_id: int, phases: list[dict[str, Any]]) -> None:
 def _as_text(value: Any) -> str | None:
     """Normalise scenario ids etc. to text (so '1' and 1 don't split rows)."""
     return None if value is None else str(value)
+
+
+# ── Local FIFO run queue ─────────────────────────────────────────────────────
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def enqueue_run_request(
+    payload: dict[str, Any],
+    *,
+    submitted_by: str | None = None,
+    runner_kind: str = "lance",
+    scenario_id: str | None = None,
+    target_network: str | None = None,
+    model: str | None = None,
+    provider: str | None = None,
+) -> dict[str, Any]:
+    """Insert a validated run request into the local FIFO queue."""
+    init_db()
+    now = _utc_now_iso()
+    payload_text = json.dumps(payload, ensure_ascii=False)
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO run_queue
+                (status, submitted_by, runner_kind, scenario_id, target_network,
+                 model, provider, payload_json, created_at)
+            VALUES ('queued', ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                submitted_by,
+                runner_kind,
+                _as_text(scenario_id),
+                target_network,
+                model,
+                provider,
+                payload_text,
+                now,
+            ),
+        )
+        queue_id = int(cur.lastrowid)
+        pos_row = conn.execute(
+            "SELECT COUNT(*) AS pos FROM run_queue WHERE status = 'queued' AND id <= ?",
+            (queue_id,),
+        ).fetchone()
+        position = int(pos_row["pos"]) if pos_row else 1
+    return {
+        "id": queue_id,
+        "position": position,
+        "status": "queued",
+        "submitted_by": submitted_by,
+        "runner_kind": runner_kind,
+        "scenario_id": _as_text(scenario_id),
+        "target_network": target_network,
+        "model": model,
+        "provider": provider,
+        "created_at": now,
+    }
+
+
+def list_queued_runs() -> list[dict[str, Any]]:
+    """Return all currently queued runs in strict FIFO order (oldest first)."""
+    try:
+        init_db()
+        with get_conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, status, submitted_by, runner_kind, scenario_id,
+                       target_network, model, provider, created_at
+                FROM run_queue
+                WHERE status = 'queued'
+                ORDER BY id ASC
+                """
+            ).fetchall()
+    except sqlite3.Error as exc:
+        log.warning("list_queued_runs failed: %s", exc)
+        return []
+    items: list[dict[str, Any]] = []
+    for idx, row in enumerate(rows, start=1):
+        entry = dict(row)
+        entry["position"] = idx
+        items.append(entry)
+    return items
+
+
+def pop_next_queued_run() -> dict[str, Any] | None:
+    """Atomically claim the oldest queued run and mark it as running."""
+    try:
+        init_db()
+        now = _utc_now_iso()
+        with get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """
+                SELECT id, submitted_by, runner_kind, scenario_id, target_network,
+                       model, provider, payload_json, created_at
+                FROM run_queue
+                WHERE status = 'queued'
+                ORDER BY id ASC
+                LIMIT 1
+                """
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE run_queue SET status = 'running', started_at = ? WHERE id = ?",
+                (now, row["id"]),
+            )
+            entry = dict(row)
+            entry["payload"] = json.loads(entry.pop("payload_json"))
+            entry["status"] = "running"
+            entry["started_at"] = now
+            return entry
+    except (sqlite3.Error, json.JSONDecodeError) as exc:
+        log.warning("pop_next_queued_run failed: %s", exc)
+        return None
+
+
+def finish_queued_run(queue_id: int | None, status: str = "completed") -> None:
+    """Mark a claimed queue entry with its terminal status."""
+    if queue_id is None:
+        return
+    if status not in {"completed", "failed", "cancelled", "interrupted"}:
+        status = "completed"
+    try:
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE run_queue SET status = ?, finished_at = ? WHERE id = ? AND status = 'running'",
+                (status, _utc_now_iso(), queue_id),
+            )
+    except sqlite3.Error as exc:
+        log.warning("finish_queued_run failed: %s", exc)
+
+
+def cancel_queued_run(queue_id: int) -> bool:
+    """Cancel a queued run. Returns True iff a queued row was cancelled."""
+    init_db()
+    with get_conn() as conn:
+        cur = conn.execute(
+            "UPDATE run_queue SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'queued'",
+            (_utc_now_iso(), queue_id),
+        )
+        return cur.rowcount > 0
+
+
+def recover_interrupted_queue_runs() -> int:
+    """Mark any stale 'running' queue entries from a prior crash as interrupted."""
+    try:
+        init_db()
+        with get_conn() as conn:
+            cur = conn.execute(
+                "UPDATE run_queue SET status = 'interrupted', finished_at = ? WHERE status = 'running'",
+                (_utc_now_iso(),),
+            )
+            return cur.rowcount
+    except sqlite3.Error as exc:
+        log.warning("recover_interrupted_queue_runs failed: %s", exc)
+        return 0

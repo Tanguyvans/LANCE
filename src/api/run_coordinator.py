@@ -30,6 +30,8 @@ class RunCoordinator:
         model: str | None,
         execution_profile: str | None,
         execution_profile_policy: str | None,
+        submitted_by: str | None = None,
+        queue_item_id: int | None = None,
     ) -> None:
         with self.lock:
             if state["running"]:
@@ -52,6 +54,8 @@ class RunCoordinator:
                 "runner_kind": runner_kind,
                 "scenario_id": scenario_id,
                 "model": model,
+                "submitted_by": submitted_by,
+                "queue_item_id": queue_item_id,
                 "execution_profile": execution_profile,
                 "execution_profile_policy": execution_profile_policy,
                 "started_at": datetime.now().isoformat(),
@@ -80,8 +84,11 @@ class RunCoordinator:
             state["running"] = False
             state["lab_waiting"] = False
             state["stopping"] = False
-        if loop and queue:
-            loop.call_soon_threadsafe(queue.put_nowait, {"type": "__done__"})
+        if loop and queue and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, {"type": "__done__"})
+            except RuntimeError:
+                pass
 
     def begin_teardown(
         self, state: dict[str, Any], *, scenario_id: str, loop: asyncio.AbstractEventLoop
@@ -106,8 +113,11 @@ class RunCoordinator:
     @staticmethod
     def enqueue(state: dict[str, Any], event: dict) -> None:
         loop, queue = state.get("loop"), state.get("queue")
-        if loop and queue:
-            loop.call_soon_threadsafe(queue.put_nowait, event)
+        if loop and queue and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, event)
+            except RuntimeError:
+                pass
 
     def lab_event(self, state: dict[str, Any], event: dict, *, publish: bool = False) -> None:
         if event.get("type") in {"lab_waiting", "lab_acquired"}:
@@ -175,6 +185,8 @@ class RunCoordinator:
             "comparison_id": state.get("comparison_id"),
             "scenario_id": state.get("scenario_id"),
             "model": state.get("model"),
+            "submitted_by": state.get("submitted_by"),
+            "queue_item_id": state.get("queue_item_id"),
             "execution_profile": state.get("execution_profile"),
             "execution_profile_policy": state.get("execution_profile_policy"),
             "started_at": state.get("started_at"),

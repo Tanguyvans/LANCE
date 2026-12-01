@@ -49,6 +49,8 @@ _state: dict[str, Any] = {
     "scenario_id": None,
     "runner_kind": "lance",
     "model": None,
+    "submitted_by": None,
+    "queue_item_id": None,
     "execution_profile": None,
     "execution_profile_policy": None,
     "started_at": None,
@@ -60,6 +62,7 @@ _state: dict[str, Any] = {
     "recent_events": [],      # last 200 events, replayed on page reload
 }
 _state_lock = threading.Lock()
+_queue_drain_lock = threading.Lock()
 _coordinator = RunCoordinator(_state_lock)
 
 
@@ -185,6 +188,20 @@ class StartRequest(BaseModel):
     selected_packs: list[str] | None = None
     excluded_vulns: list[str] | None = None  # vuln IDs to exclude from GT
     execution_profile: Literal["auto", "compact", "full"] = "auto"
+    submitted_by: str | None = None
+    enqueue_if_busy: bool = False
+
+    @field_validator("submitted_by")
+    @classmethod
+    def clean_submitted_by(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) > 64:
+            raise ValueError("submitted_by must be at most 64 characters")
+        return cleaned
 
     @model_validator(mode="after")
     def validate_runner_contract(self):
@@ -454,6 +471,11 @@ def _pipeline_thread(req: StartRequest):
         pending_pipeline_done: dict[str, Any] | None = None
         release_pipeline_done = False
         _state["run_dir"] = str(pipeline.run_dir)
+        if req.submitted_by:
+            try:
+                pipeline._update_run_meta({"submitted_by": req.submitted_by})
+            except Exception:
+                pass
         if req.runner_kind == "rules":
             _state["scenario_id"] = getattr(pipeline, "scenario_id", req.scenario_id)
             from src.agent.procedure_progress import RulesProcedureProgress
@@ -539,7 +561,7 @@ def _pipeline_thread(req: StartRequest):
         else:
             _coordinator.publish(_state, error_event)
     finally:
-        _coordinator.finish(_state)
+        _finish_and_drain()
 
 
 def _comparison_thread(runner):
@@ -563,7 +585,10 @@ def _comparison_thread(runner):
         runner.run(callback=callback, stop_event=_state["stop_event"])
     finally:
         if _state.get("comparison_id") == runner.id and _state["running"]:
-            _coordinator.finish(_state)
+            _finish_and_drain()
+        else:
+            _mark_active_queue_finished()
+            _drain_next_queued_run()
 
 
 def _simple_runner_thread(req: StartRequest):
@@ -609,12 +634,128 @@ def _simple_runner_thread(req: StartRequest):
         if not seen_terminal:
             _coordinator.publish(_state, {"type": "error", "message": str(exc)})
     finally:
+        _finish_and_drain()
+
+
+def _mark_active_queue_finished() -> None:
+    """Persist terminal status for the queue row backing the just-finished run."""
+    with _state_lock:
+        queue_item_id = _state.get("queue_item_id")
+        run_status = _state.get("run_status")
+        _state["queue_item_id"] = None
+    if queue_item_id is None:
+        return
+    from src.db import database as db
+    terminal = "failed" if run_status == "failed" else "completed"
+    db.finish_queued_run(queue_item_id, terminal)
+
+
+def _launch_validated_request(
+    req: StartRequest,
+    *,
+    loop: asyncio.AbstractEventLoop | None,
+    profile_name: str | None,
+    profile_policy: str | None,
+    queue_item_id: int | None = None,
+) -> dict[str, Any]:
+    """Reserve the coordinator slot and spawn the worker thread for a validated request."""
+    _coordinator.begin(
+        _state,
+        loop=loop,
+        runner_kind=req.runner_kind,
+        scenario_id=req.scenario_id,
+        model=req.model,
+        execution_profile=profile_name,
+        execution_profile_policy=profile_policy,
+        submitted_by=req.submitted_by,
+        queue_item_id=queue_item_id,
+    )
+
+    runner = None
+    try:
+        if req.runner_kind == "comparison":
+            from src.benchmark.policy_pair_runner import PairRunner
+            runner = PairRunner(req.model_dump(include={"scenario_id", "provider", "model", "comparison_order",
+                                                        "max_tool_calls", "max_duration_s", "max_cost_usd"}))
+            _state["comparison_id"] = runner.id
+            target, argument = _comparison_thread, runner
+        else:
+            target = _pipeline_thread if req.runner_kind in {"lance", "rules"} else _simple_runner_thread
+            argument = req
+        thread = threading.Thread(target=target, args=(argument,), daemon=True)
+        thread.start()
+    except Exception:
         _coordinator.finish(_state)
+        raise
+    return {"status": "started", **({"comparison_id": runner.id} if runner else {})}
+
+
+def _drain_next_queued_run() -> None:
+    """Start the oldest queued FIFO run if the coordinator is currently idle."""
+    if not _queue_drain_lock.acquire(blocking=False):
+        return
+    try:
+        from src.db import database as db
+
+        while True:
+            with _state_lock:
+                if _state.get("running") or _state.get("teardown_running"):
+                    return
+                loop = _state.get("loop")
+
+            item = db.pop_next_queued_run()
+            if item is None:
+                return
+            queue_id = item["id"]
+            try:
+                queued_req = StartRequest.model_validate(item["payload"])
+                queued_req.enqueue_if_busy = False
+                profile_name = None
+                profile_policy = None
+                if queued_req.runner_kind in {"lance", "rules", "comparison"}:
+                    from src.agent.execution_profiles import resolve_execution_profile_for_model
+                    resolution = resolve_execution_profile_for_model(
+                        queued_req.execution_profile, queued_req.model
+                    )
+                    profile_name = resolution.profile.name
+                    profile_policy = queued_req.execution_profile
+                _launch_validated_request(
+                    queued_req,
+                    loop=loop,
+                    profile_name=profile_name,
+                    profile_policy=profile_policy,
+                    queue_item_id=queue_id,
+                )
+                return
+            except RuntimeError:
+                # Another request claimed the slot concurrently: re-queue at front?
+                # Mark as failed only if truly broken; if slot became busy, restore queued.
+                try:
+                    with db.get_conn() as conn:
+                        conn.execute(
+                            "UPDATE run_queue SET status = 'queued', started_at = NULL WHERE id = ? AND status = 'running'",
+                            (queue_id,),
+                        )
+                except Exception:
+                    pass
+                return
+            except Exception:
+                db.finish_queued_run(queue_id, "failed")
+                continue
+    finally:
+        _queue_drain_lock.release()
+
+
+def _finish_and_drain() -> None:
+    """Mark the current run finished and start the next FIFO queued run if any."""
+    _mark_active_queue_finished()
+    _coordinator.finish(_state)
+    _drain_next_queued_run()
 
 
 @router.post("/start")
 async def start_pipeline(req: StartRequest):
-    """Start the pipeline. Returns 409 if already running."""
+    """Start the pipeline, or enqueue it in FIFO order when enqueue_if_busy=True."""
     if _is_audit_mode():
         if req.runner_kind not in {"lance", "scripted"}:
             raise HTTPException(
@@ -699,35 +840,37 @@ async def start_pipeline(req: StartRequest):
         profile_name = resolution.profile.name
         profile_policy = req.execution_profile
     try:
-        _coordinator.begin(
-            _state,
+        return _launch_validated_request(
+            req,
             loop=asyncio.get_running_loop(),
-            runner_kind=req.runner_kind,
-            scenario_id=req.scenario_id,
-            model=req.model,
-            execution_profile=profile_name,
-            execution_profile_policy=profile_policy,
+            profile_name=profile_name,
+            profile_policy=profile_policy,
         )
     except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if not req.enqueue_if_busy:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        from src.db import database as db
 
-    runner = None
-    try:
-        if req.runner_kind == "comparison":
-            from src.benchmark.policy_pair_runner import PairRunner
-            runner = PairRunner(req.model_dump(include={"scenario_id", "provider", "model", "comparison_order",
-                                                        "max_tool_calls", "max_duration_s", "max_cost_usd"}))
-            _state["comparison_id"] = runner.id
-            target, argument = _comparison_thread, runner
-        else:
-            target = _pipeline_thread if req.runner_kind in {"lance", "rules"} else _simple_runner_thread
-            argument = req
-        thread = threading.Thread(target=target, args=(argument,), daemon=True)
-        thread.start()
-    except Exception:
-        _coordinator.finish(_state)
-        raise
-    return {"status": "started", **({"comparison_id": runner.id} if runner else {})}
+        stored_payload = req.model_dump(mode="json")
+        stored_payload["enqueue_if_busy"] = False
+        entry = db.enqueue_run_request(
+            stored_payload,
+            submitted_by=req.submitted_by,
+            runner_kind=req.runner_kind,
+            scenario_id=req.scenario_id,
+            target_network=req.target_network,
+            model=req.model,
+            provider=req.provider,
+        )
+        with _state_lock:
+            if _state.get("loop") is None:
+                _state["loop"] = asyncio.get_running_loop()
+        return {
+            "status": "queued",
+            "queue_id": entry["id"],
+            "position": entry["position"],
+            "entry": entry,
+        }
 
 
 @router.post("/stop")
@@ -748,7 +891,32 @@ def active_run_directory() -> str | None:
 @router.get("/status")
 def get_status():
     """Return full pipeline state — used by frontend on load to sync UI."""
-    return _coordinator.status(_state)
+    from src.db import database as db
+
+    status = _coordinator.status(_state)
+    queued = db.list_queued_runs()
+    status["queue"] = queued
+    status["queue_length"] = len(queued)
+    return status
+
+
+@router.get("/queue")
+def get_queue():
+    """Return the local FIFO queue of pending runs (oldest first)."""
+    from src.db import database as db
+
+    items = db.list_queued_runs()
+    return {"items": items, "count": len(items)}
+
+
+@router.delete("/queue/{queue_id}")
+def delete_queued_run(queue_id: int):
+    """Cancel a pending queued run by ID."""
+    from src.db import database as db
+
+    if not db.cancel_queued_run(queue_id):
+        raise HTTPException(status_code=404, detail="Queued run not found or already started")
+    return {"status": "cancelled", "queue_id": queue_id}
 
 
 class BatchRequest(ModelSelection):
@@ -951,7 +1119,7 @@ def _batch_thread(req: BatchRequest):
     except Exception as exc:
         _coordinator.publish(_state, {"type": "error", "message": str(exc)})
     finally:
-        _coordinator.finish(_state)
+        _finish_and_drain()
 
 
 @router.post("/batch")
@@ -1080,6 +1248,7 @@ async def teardown_scenario(req: TeardownRequest):
             })
         finally:
             _coordinator.finish_teardown(_state)
+            _drain_next_queued_run()
 
     thread = threading.Thread(target=_run, daemon=True)
     thread.start()

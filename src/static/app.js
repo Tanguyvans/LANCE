@@ -1091,7 +1091,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateSelectedScenarioActions();
   });
   document.getElementById('btn-deploy').addEventListener('click', deployScenario);
-  document.getElementById('btn-start').addEventListener('click', startRun);
+  document.getElementById('btn-start').addEventListener('click', () => startRun({enqueueIfBusy: false}));
+  const enqueueBtn = document.getElementById('btn-enqueue');
+  if (enqueueBtn) {
+    enqueueBtn.addEventListener('click', () => startRun({enqueueIfBusy: true}));
+  }
+  const subInput = document.getElementById('inp-submitted-by');
+  if (subInput) {
+    try {
+      const saved = localStorage.getItem('lance_submitted_by');
+      if (saved) subInput.value = saved;
+      subInput.addEventListener('change', () => {
+        try { localStorage.setItem('lance_submitted_by', subInput.value.trim()); } catch (_) {}
+      });
+    } catch (_) {}
+  }
   document.getElementById('btn-batch-start').addEventListener('click', startBatch);
   document.getElementById('btn-stop').addEventListener('click', stopRun);
   document.getElementById('btn-delete-exported-scenario').addEventListener('click', deleteSelectedExportedScenario);
@@ -1929,7 +1943,7 @@ function lockRunnerChoice(locked) {
   document.querySelectorAll('input[name="runner-kind"]').forEach(input => { input.disabled = locked; });
 }
 
-async function startSimpleRun(kind) {
+async function startSimpleRun(kind, enqueueIfBusy = false) {
   const script = document.getElementById('sel-script').value;
   if (!script) {
     addLog({type: 'error', message: 'Choisissez une procédure avant de lancer le script.'});
@@ -1970,12 +1984,22 @@ async function startSimpleRun(kind) {
     body[key] = Number(input.value);
   }
 
+  const submittedBy = getSubmittedBy();
+  if (submittedBy) body.submitted_by = submittedBy;
+  if (enqueueIfBusy) body.enqueue_if_busy = true;
+
   const res = await adminFetch('/api/pipeline/start', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({detail: res.statusText}));
     addLog({type: 'error', message: _formatErrDetail(err.detail) || 'Erreur de démarrage'});
+    return;
+  }
+  const startPayload = typeof res.json === 'function' ? await res.json().catch(() => ({})) : {};
+  if (startPayload && startPayload.status === 'queued') {
+    addLog({type: 'info', message: `Run ajouté à la file d’attente (position #${startPayload.position}).`});
+    refreshRunQueue();
     return;
   }
   clearLog();
@@ -1985,15 +2009,77 @@ async function startSimpleRun(kind) {
   document.getElementById('runner-activity').classList.add('running');
   document.getElementById('runner-activity').classList.remove('failed');
   document.getElementById('btn-start').disabled = true;
+  setEnqueueButtonVisible(true);
   document.getElementById('btn-stop').style.display = 'block';
   lockRunnerChoice(true);
   startSSE();
 }
 
-async function startRun() {
+function getSubmittedBy() {
+  const el = document.getElementById('inp-submitted-by');
+  if (!el) return null;
+  const val = (el.value || '').trim();
+  return val || null;
+}
+
+function setEnqueueButtonVisible(visible) {
+  const btn = document.getElementById('btn-enqueue');
+  if (btn) btn.hidden = !visible;
+}
+
+function renderRunQueue(items) {
+  const panel = document.getElementById('queue-panel');
+  const title = document.getElementById('queue-panel-title');
+  const list = document.getElementById('queue-list');
+  if (!panel || !title || !list) return;
+  const rows = Array.isArray(items) ? items : [];
+  title.textContent = `File d’attente (${rows.length})`;
+  panel.hidden = rows.length === 0;
+  list.replaceChildren();
+  for (const item of rows) {
+    const row = document.createElement('div');
+    row.className = 'queue-item';
+    const meta = document.createElement('div');
+    meta.className = 'queue-item-meta';
+    const target = item.scenario_id ? `S${item.scenario_id}` : (item.target_network || item.runner_kind || 'run');
+    const who = item.submitted_by ? ` · ${item.submitted_by}` : '';
+    const model = item.model ? ` · ${item.model}` : '';
+    meta.textContent = `#${item.position} ${target}${who}${model}`;
+    meta.title = meta.textContent;
+    row.appendChild(meta);
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'queue-cancel-btn';
+    cancelBtn.textContent = '×';
+    cancelBtn.title = 'Retirer de la file (admin)';
+    cancelBtn.addEventListener('click', async () => {
+      const res = await adminFetch(`/api/pipeline/queue/${item.id}`, {method: 'DELETE'});
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({detail: res.statusText}));
+        addLog({type: 'error', message: _formatErrDetail(err.detail) || 'Impossible de retirer de la file'});
+        return;
+      }
+      addLog({type: 'info', message: `Run #${item.id} retiré de la file d’attente.`});
+      refreshRunQueue();
+    });
+    row.appendChild(cancelBtn);
+    list.appendChild(row);
+  }
+}
+
+async function refreshRunQueue() {
+  const data = await fetchJSON('/api/pipeline/queue');
+  if (data && Array.isArray(data.items)) {
+    renderRunQueue(data.items);
+  }
+}
+
+async function startRun(options = {}) {
+  const enqueueIfBusy = Boolean(options && options.enqueueIfBusy);
   const kind = runnerKind(document.querySelector('input[name="runner-kind"]:checked')?.value);
-  if (kind === 'rules') return startRulesAudit();
-  if (kind !== 'lance') return startSimpleRun(kind);
+  if (kind === 'rules') return startRulesAudit(enqueueIfBusy);
+  if (kind !== 'lance') return startSimpleRun(kind, enqueueIfBusy);
   const modelSel = document.getElementById('sel-model');
   const model    = modelSel.value;
   const selectedOpt = modelSel.options[modelSel.selectedIndex];
@@ -2111,6 +2197,10 @@ async function startRun() {
     body.excluded_vulns = [...document.querySelectorAll('.vuln-cb:not(:checked)')].map(cb => cb.value);
   }
 
+  const submittedBy = getSubmittedBy();
+  if (submittedBy) body.submitted_by = submittedBy;
+  if (enqueueIfBusy) body.enqueue_if_busy = true;
+
   const res = await adminFetch('/api/pipeline/start', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -2123,8 +2213,16 @@ async function startRun() {
     return;
   }
 
+  const startPayload = typeof res.json === 'function' ? await res.json().catch(() => ({})) : {};
+  if (startPayload && startPayload.status === 'queued') {
+    addLog({type: 'info', message: `Run ajouté à la file d’attente (position #${startPayload.position}).`});
+    refreshRunQueue();
+    return;
+  }
+
   setRunnerCanvas('lance');
   document.getElementById('btn-start').disabled = true;
+  setEnqueueButtonVisible(true);
   document.getElementById('btn-stop').style.display = 'block';
   lockRunnerChoice(true);
   resetDeviceProgress();
@@ -2132,7 +2230,7 @@ async function startRun() {
   startSSE();
 }
 
-async function startRulesAudit() {
+async function startRulesAudit(enqueueIfBusy = false) {
   ++rulesGraphRequest;
   const mode = document.querySelector('input[name="run-mode"]:checked')?.value;
   const body = {runner_kind: 'rules', auto_teardown: document.getElementById('cb-teardown').checked};
@@ -2165,6 +2263,9 @@ async function startRulesAudit() {
     }
     body[field] = Number(element.value);
   }
+  const submittedBy = getSubmittedBy();
+  if (submittedBy) body.submitted_by = submittedBy;
+  if (enqueueIfBusy) body.enqueue_if_busy = true;
   const response = await adminFetch('/api/pipeline/start', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
   });
@@ -2173,10 +2274,17 @@ async function startRulesAudit() {
     addLog({type: 'error', message: _formatErrDetail(error.detail)});
     return;
   }
+  const startPayload = typeof response.json === 'function' ? await response.json().catch(() => ({})) : {};
+  if (startPayload && startPayload.status === 'queued') {
+    addLog({type: 'info', message: `Run ajouté à la file d’attente (position #${startPayload.position}).`});
+    refreshRunQueue();
+    return;
+  }
   activeRunId = null;
   nodeVulns = {}; nodeAuditResults = {}; nodeHosts = {};
   resetNodeColors(); clearPhasePills(); clearLog(); setCost(0);
   document.getElementById('btn-start').disabled = true;
+  setEnqueueButtonVisible(true);
   document.getElementById('btn-stop').style.display = 'block';
   lockRunnerChoice(true);
   startSSE();
@@ -4279,10 +4387,12 @@ async function pollStatus() {
   if (!status) return;
 
   setCost(status.cost);
+  renderRunQueue(status.queue || []);
 
   if (status.teardown_running) {
     if (status.lab_waiting) addLog({type: 'lab_waiting'});
     document.getElementById('btn-start').disabled = true;
+    setEnqueueButtonVisible(true);
     document.getElementById('btn-batch-start').disabled = true;
     document.getElementById('btn-teardown').disabled = true;
     startSSE();
@@ -4290,6 +4400,7 @@ async function pollStatus() {
   }
   if (!status.running) {
     liveRunId = null;
+    setEnqueueButtonVisible(false);
     return;
   }
   liveRunId = status.run_dir ? String(status.run_dir).split('/').pop() : null;
@@ -4299,6 +4410,7 @@ async function pollStatus() {
 
   // — UI state —
   document.getElementById('btn-start').disabled = true;
+  setEnqueueButtonVisible(true);
   document.getElementById('btn-stop').style.display = 'block';
   if (!isGraphRunner(kind)) {
     const started = (status.recent_events || []).find(ev => ev.type === 'runner_started');

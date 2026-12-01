@@ -2146,3 +2146,53 @@ button:disabled { opacity: .35; cursor: default; }
   .activity-card-title { flex-direction: column; gap: 3px; }
   .activity-state { min-height: 30px; }
 }
+
+/* Local FIFO run queue */
+#btn-enqueue {
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#btn-enqueue:hover { filter: brightness(1.1); }
+.queue-panel {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+}
+.queue-panel-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+.queue-item:first-child { border-top: none; padding-top: 0; }
+.queue-item-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-cancel-btn {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.queue-cancel-btn:hover { color: var(--red, #f85149); border-color: var(--red, #f85149); }
