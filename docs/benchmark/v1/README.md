@@ -84,6 +84,5 @@ et [contrat des livrables](../../architecture/run-artifacts.md).
   **2 456 tests réussis, 1 ignoré**. Cela ne démontre ni la disponibilité du fournisseur,
   ni la réussite d’une campagne S1–S29 sur le mini-PC.
 
-Les anciens guides sont conservés dans les [archives](../../audit/benchmark-avant-v1/README.md).
 Pour maintenir cette référence, mettre à jour le comportement décrit et la
 validation effectivement réalisée, sans transformer un résultat ancien en résultat courant.

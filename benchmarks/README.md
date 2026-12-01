@@ -29,5 +29,4 @@ benchmarks/
 
 Le [catalogue](catalog.yaml) est la source de vérité pour le corpus.
 L’évaluateur est dans [src/benchmark/](../src/benchmark/), et le pipeline unique
-dans [src/agent/](../src/agent/). Les anciens guides restent consultables dans
-les [archives documentaires](../docs/audit/benchmark-avant-v1/README.md).
+dans [src/agent/](../src/agent/).

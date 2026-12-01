@@ -13,10 +13,12 @@ réel n'est lancé par ces workflows. Le homelab personnel reste hors périmètr
 | Développement 1 | `dev/1` | 8502 | `/opt/lance-dev-1` | `lance-dev-1` |
 | Développement 2 | `dev/2` | 8503 | `/opt/lance-dev-2` | `lance-dev-2` |
 
-Les accès utilisent l'adresse Tailscale de nato-master, par exemple
-`http://nato-master:8502`. Cette adresse se lit sur la machine avec
+Les accès utilisent le nom Tailscale de `nato-master` (voir le schéma complet dans
+[current-infrastructure.md](current-infrastructure.md)), par exemple
+`http://nato-master:8502`. Son adresse IP se lit sur la machine avec
 `tailscale ip -4` ; elle change si le conteneur est reconstruit, le nom DNS
-Tailscale `nato-master` non. Le code ne modifie pas le pare-feu : les
+Tailscale `nato-master` non (penser à supprimer l'ancien nœud hors ligne dans la
+console Tailscale pour éviter un suffixe `-1`). Le code ne modifie pas le pare-feu : les
 ports doivent être accessibles depuis le réseau autorisé. `/api/environment`
 renvoie l'emplacement, la branche, le commit réellement déployé et l'activation
 du verrou commun.

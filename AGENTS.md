@@ -100,8 +100,7 @@ un état dépassé sont datées ; la plus récente fait foi.
   Une validation logicielle ne prouve pas un résultat expérimental.
 - Mettre à jour les index et les liens lors de tout ajout ou déplacement. Garder
   une seule page de référence par sujet ; marquer les documents remplacés comme
-  archivés et les relier à leur successeur. `docs/audit/` conserve les archives
-  historiques existantes, qui ne décrivent pas nécessairement le système courant.
+  archivés et les relier à leur successeur.
 
 ## Méthode de travail
 
@@ -118,6 +117,14 @@ source — protocole ou README du dossier daté ; (2) la ligne de l'index
 `objectifs/ETAT-COURANT.md` ; (4) la ligne directrice, seulement si une
 décision change. S'arrêter à l'étape 1 fait mentir l'index ; sauter à l'étape 3
 produit une recopie.
+
+**Synchronisation de la documentation.** À chaque changement qui modifie un
+comportement, un port, un modèle, une variable d'environnement, une commande ou
+l'infrastructure : vérifier les pages concernées dans `docs/` (notamment
+`docs/guides/current-infrastructure.md` et son schéma SVG/PNG, `docs/guides/`,
+`docs/architecture/`) ainsi que l'index `docs/README.md`. Mettre à jour — ou
+supprimer — ce qui devient obsolète dans le même commit, afin qu'aucune doc
+héritée ne dérive du système courant.
 
 **Fin de session.** Un commit par sujet. Travailler sur `dev/1` : un push
 déclenche le circuit de validation et met à jour l'instance du mini-PC sur le

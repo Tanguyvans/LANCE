@@ -1,14 +1,14 @@
 # Level 2 — real-network rehearsal of the partner deployment
 
 A dress rehearsal of what the Polish partner will do, on our own kit. The
-**containerized** harness (the image we ship them) runs on `nato-master-1` in host
+**containerized** harness (the image we ship them) runs on `nato-master` in host
 mode and audits the **scenario VM subnet `192.168.100.0/24`** — the Ansible-
 provisioned benchmark targets (`BENCHMARK_SUBNET`, `src/config.py`). The LLM runs
-on corsair's Ollama. Two hosts (the GPU is on corsair, not on `nato-master-1`), so
+on corsair's Ollama. Two hosts (the GPU is on corsair, not on `nato-master`), so
 this is not the single-host shape, but it is a faithful audit rehearsal.
 
 ```
-nato-master-1 (Linux)                     corsair (GPU)            pve-nato
+nato-master (Linux)                     corsair (GPU)            pve-nato
  └─ lance container (host net) ── LLM ──▶ Ollama :11434      scenario VMs
        │                                   qwen3.5:27b         192.168.100.0/24
        └────────── scan (SYN) ───────────────────────────────▶ (Ansible-provisioned)
@@ -34,7 +34,7 @@ ollama pull nomic-embed-text
 (Alternative: flint on the Dell L40 via the relay `:11435` — keep corsair `:11434`
 for a self-contained test with no UMONS dependency.)
 
-## 3. Run the harness container on nato-master-1
+## 3. Run the harness container on nato-master
 
 In a working directory with the repo's `docker-compose.yml`:
 
@@ -51,7 +51,7 @@ Edit `.env` — point the LLM + embeddings at corsair, keep the dashboard local:
 LANCE_ADMIN_TOKEN=<strong-random>
 LANCE_BIND_HOST=127.0.0.1
 AGENT_PROVIDER=ollama
-LANCE_LLM_BASE_URL=http://100.66.221.22:11434/v1
+LANCE_LLM_BASE_URL=http://corsair:11434/v1
 LANCE_LLM_MODEL=qwen3.5:27b
 LANCE_API_TIMEOUT_S=300
 LANCE_EMBEDDINGS=ollama
@@ -59,7 +59,7 @@ LANCE_EMBED_MODEL=nomic-embed-text
 ```
 
 The compose default is `network_mode: host`, so the container binds the host net
-on `nato-master-1` (no clash with the systemd instances on 8501–8503; the container
+on `nato-master` (no clash with the systemd instances on 8501–8503; the container
 serves 8000). Start it:
 
 ```bash
@@ -68,20 +68,20 @@ docker compose up -d && docker compose logs -f
 
 ## 4. Verify routing BEFORE auditing
 
-`nato-master-1` must reach the target subnet, or the scan finds nothing:
+`nato-master` must reach the target subnet, or the scan finds nothing:
 
 ```bash
-# on nato-master-1 (or inside the container: docker compose exec nato-iot sh)
+# on nato-master (or inside the container: docker compose exec nato-iot sh)
 ping -c1 192.168.100.1
 nmap -n -sn 192.168.100.0/24        # should list the live scenario hosts
 ```
 
 If the subnet is unreachable, it is a routing/placement issue (fix that first —
-`nato-master-1` and the `192.168.100.0/24` VMs must share a LAN or be routed).
+`nato-master` and the `192.168.100.0/24` VMs must share a LAN or be routed).
 
 ## 5. Launch the audit against the authorized CIDR
 
-Dashboard: SSH-tunnel in (`ssh -L 8000:localhost:8000 <user>@nato-master-1`), open
+Dashboard: SSH-tunnel in (`ssh -L 8000:localhost:8000 <user>@nato-master`), open
 `http://localhost:8000`, choose the LLM audit, set the target network to
 `192.168.100.0/24`, launch. Or via the API:
 
@@ -99,7 +99,7 @@ curl -X POST http://127.0.0.1:8000/api/pipeline/start \
 | **Scope is enforced** | ask it (or craft a run) toward an IP outside the CIDR | refused: "Target is outside the authorized CIDR" |
 | Embeddings stayed local | corsair `ollama ps` during the run | `nomic-embed-text` loaded; nothing to the cloud |
 | Findings vs ground truth | compare the report to the scenario's known vulns | real vulns found; judge true/false positives |
-| Dashboard off the LAN | from another machine `curl http://<nato-master-1-ip>:8000/` | refused (bound to 127.0.0.1) |
+| Dashboard off the LAN | from another machine `curl http://<nato-master-ip>:8000/` | refused (bound to 127.0.0.1) |
 
 ## 7. Teardown
 

@@ -2,7 +2,8 @@
 
 Relecture documentaire du **15 septembre 2026**, à partir du dépôt au commit
 `4a65bf80135d33fdd274ea4e5168051070b4f35a`. Cette page remplace comme guide de
-lecture le catalogue Word de février 2026, conservé [sans modification en archive](../audit/benchmark-avant-v1/nato_iot_attack_catalog.docx).
+lecture l'ancien catalogue Word de février 2026 (retiré du dépôt, consultable
+dans l'historique Git).
 Elle décrit les définitions et le code disponibles, **pas une campagne de
 validation S1–S29**. Aucun scénario ni contrat d’évaluation n’est modifié ici.
 
@@ -192,7 +193,7 @@ sont pas reprises comme établies sans revalidation individuelle.
   Repère pour l’orchestration d’un pentest assisté par modèle ; ce travail ne
   valide ni les résultats ni les capacités propres à LANCE.
 
-Les autres références restent consultables dans le Word archivé. Elles ne sont
+Les autres références restent consultables dans l'ancien document Word (historique Git). Elles ne sont
 pas déclarées fausses : elles n’ont pas été revalidées individuellement pour cette
 version. Le titre historique et ses mentions institutionnelles ne constituent
 pas une validation ou une approbation de cette documentation par l’OTAN.

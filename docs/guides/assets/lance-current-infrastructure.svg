@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 780" width="1360" height="780">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { font-size: 24px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13.5px; font-weight: 400; fill: #475569; }
+      .card-title { font-size: 16.5px; font-weight: 700; fill: #0f172a; }
+      .card-sub { font-size: 12px; font-weight: 500; fill: #475569; }
+      .card-body { font-size: 12px; font-weight: 400; fill: #334155; }
+      .badge-text { font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }
+      .port-text { font-size: 11.5px; font-weight: 700; }
+      .edge-label { font-size: 11.5px; font-weight: 600; fill: #475569; }
+      .code-text { font-size: 11.5px; font-weight: 500; fill: #e2e8f0; }
+    </style>
+
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1360" height="780" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <text x="680" y="40" text-anchor="middle" class="font title">Current LANCE Infrastructure — Hosts, Roles &amp; Ports</text>
+  <text x="680" y="64" text-anchor="middle" class="font subtitle">pve-nato (Proxmox VE) · nato-master (LXC 200) · corsair (SSH relay + RTX 4080) · UMONS Dell (NVIDIA L40)</text>
+
+  <!-- ==================== TOP: USER PC ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="400" y="88" width="560" height="58" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  </g>
+  <rect x="420" y="104" width="106" height="26" rx="13" fill="#e2e8f0"/>
+  <text x="473" y="121" text-anchor="middle" class="font badge-text" fill="#334155">DEV HOST</text>
+  <text x="542" y="114" class="font card-title" style="font-size:15px;">Browser / Terminal over Tailscale</text>
+  <text x="542" y="133" class="font card-sub">http://nato-master:8501 · :8502 · :8503  |  ssh root@nato-master</text>
+
+  <!-- Arrow PC -> pve-nato / nato-master -->
+  <path d="M 520 146 L 520 192" stroke="#2563eb" stroke-width="2.2" fill="none" marker-end="url(#arrow-blue)"/>
+  <rect x="328" y="160" width="180" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1"/>
+  <text x="418" y="175" text-anchor="middle" class="font edge-label" style="fill:#1d4ed8;">HTTP :8501–8503 / SSH :22</text>
+
+  <!-- ==================== LEFT: BMAX (pve-nato) CONTAINER ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="46" y="198" width="668" height="422" rx="18" fill="#ffffff" stroke="#60a5fa" stroke-width="2"/>
+    <path d="M 46 216 Q 46 198 64 198 L 696 198 Q 714 198 714 216 L 714 248 L 46 248 Z" fill="#eff6ff"/>
+  </g>
+  <rect x="66" y="211" width="138" height="24" rx="12" fill="#1d4ed8"/>
+  <text x="135" y="227" text-anchor="middle" class="font badge-text" fill="#ffffff">MINI-PC · PROXMOX</text>
+  <text x="218" y="229" class="font card-title" style="font-size:16px;">pve-nato (physical host)</text>
+  <rect x="596" y="211" width="98" height="24" rx="8" fill="#dbeafe"/>
+  <text x="645" y="227" text-anchor="middle" class="mono port-text" fill="#1e40af">UI :8006</text>
+
+  <!-- Inner box 1: LXC 200 nato-master -->
+  <rect x="70" y="266" width="620" height="196" rx="14" fill="#f8fafc" stroke="#93c5fd" stroke-width="1.6"/>
+  <rect x="88" y="280" width="94" height="22" rx="11" fill="#2563eb"/>
+  <text x="135" y="295" text-anchor="middle" class="font badge-text" fill="#ffffff">LXC 200</text>
+  <text x="194" y="297" class="font card-title" style="font-size:16px;">nato-master</text>
+  <rect x="312" y="280" width="184" height="22" rx="8" fill="#dcfce7" stroke="#86efac" stroke-width="1"/>
+  <text x="404" y="295" text-anchor="middle" class="mono port-text" fill="#166534">Tailscale DNS (ip -4)</text>
+  <text x="672" y="295" text-anchor="end" class="font card-sub" style="fill:#64748b;">CI Runner: nato-master</text>
+
+  <!-- 3 LANCE instances inside LXC 200 -->
+  <rect x="88" y="316" width="186" height="64" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="102" y="336" class="font card-title" style="font-size:14px;">main (Stable)</text>
+  <text x="260" y="336" text-anchor="end" class="mono port-text" fill="#2563eb">:8501</text>
+  <text x="102" y="354" class="mono card-sub" style="font-size:10.5px;">/opt/nato-smartcity-iot</text>
+  <text x="102" y="370" class="font card-sub" style="font-size:10.5px;">Service: nato-fastapi</text>
+
+  <rect x="287" y="316" width="186" height="64" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="301" y="336" class="font card-title" style="font-size:14px;">dev/1</text>
+  <text x="459" y="336" text-anchor="end" class="mono port-text" fill="#2563eb">:8502</text>
+  <text x="301" y="354" class="mono card-sub" style="font-size:10.5px;">/opt/lance-dev-1</text>
+  <text x="301" y="370" class="font card-sub" style="font-size:10.5px;">Service: lance-dev-1</text>
+
+  <rect x="486" y="316" width="186" height="64" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="500" y="336" class="font card-title" style="font-size:14px;">dev/2</text>
+  <text x="658" y="336" text-anchor="end" class="mono port-text" fill="#2563eb">:8503</text>
+  <text x="500" y="354" class="mono card-sub" style="font-size:10.5px;">/opt/lance-dev-2</text>
+  <text x="500" y="370" class="font card-sub" style="font-size:10.5px;">Service: lance-dev-2</text>
+
+  <!-- Tools row inside LXC 200 -->
+  <text x="88" y="405" class="font card-body">• <tspan style="font-weight:600;">Shared lock</tspan>: /var/lib/lance/lab.lock (1 active scenario at a time) · <tspan style="font-weight:600;">SQLite</tspan>: 1 DB per instance</text>
+  <text x="88" y="425" class="font card-body">• <tspan style="font-weight:600;">eth0</tspan>: management + Tailscale  |  <tspan style="font-weight:600;">eth1</tspan>: <tspan class="mono">192.168.100.200</tspan> (vmbr1 bridge)</text>
+  <text x="88" y="446" class="font card-sub">• Auto-deployed via GitHub Actions (self-hosted runner nato-master)</text>
+
+  <!-- Arrow LXC 200 -> vmbr1 -->
+  <path d="M 380 462 L 380 502" stroke="#2563eb" stroke-width="2" fill="none" marker-end="url(#arrow-blue)"/>
+  <text x="394" y="487" class="font edge-label" style="fill:#1d4ed8;">nmap / audit scans (eth1) + Ansible SSH → Proxmox</text>
+
+  <!-- Inner box 2: vmbr1 isolated scenario subnet -->
+  <rect x="70" y="508" width="620" height="90" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <rect x="88" y="522" width="174" height="22" rx="11" fill="#1e40af"/>
+  <text x="175" y="537" text-anchor="middle" class="font badge-text" fill="#ffffff">ISOLATED BRIDGE · vmbr1</text>
+  <text x="276" y="538" class="mono port-text" fill="#1e3a8a">192.168.100.0/24</text>
+  <text x="672" y="537" text-anchor="end" class="font card-sub" style="fill:#1d4ed8;">Templates: 9000 (Debian) · 9010 (OpenWrt)</text>
+  <text x="88" y="564" class="font card-body">• OpenWrt KVM router (<tspan class="mono">192.168.100.1</tspan>) + active scenario LXC services (<tspan class="mono">.11 – .xx</tspan>)</text>
+  <text x="88" y="584" class="font card-sub">• Isolated from LAN: no offensive or audit traffic leaves vmbr1</text>
+
+  <!-- ==================== RIGHT SIDE: CORSAIR + DELL UMONS ==================== -->
+  <!-- Arrow nato-master -> corsair -->
+  <path d="M 690 364 L 784 364" stroke="#059669" stroke-width="2.4" fill="none" marker-end="url(#arrow-emerald)"/>
+  <rect x="702" y="336" width="76" height="20" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1"/>
+  <text x="740" y="350" text-anchor="middle" class="font edge-label" style="font-size:10.5px;fill:#047857;">Tailscale</text>
+
+  <!-- Tour corsair -->
+  <g filter="url(#shadow)">
+    <rect x="790" y="198" width="524" height="224" rx="16" fill="#ffffff" stroke="#34d399" stroke-width="2"/>
+    <path d="M 790 214 Q 790 198 806 198 L 1298 198 Q 1314 198 1314 214 L 1314 246 L 790 246 Z" fill="#ecfdf5"/>
+  </g>
+  <rect x="810" y="210" width="114" height="22" rx="11" fill="#059669"/>
+  <text x="867" y="225" text-anchor="middle" class="font badge-text" fill="#ffffff">RELAY + GPU</text>
+  <text x="936" y="227" class="font card-title" style="font-size:16px;">corsair workstation</text>
+  <rect x="1126" y="210" width="168" height="22" rx="8" fill="#d1fae5"/>
+  <text x="1210" y="225" text-anchor="middle" class="mono port-text" fill="#065f46">Tailscale DNS: corsair</text>
+
+  <!-- Port 11435: SSH Relay -->
+  <rect x="810" y="262" width="484" height="66" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.3"/>
+  <text x="826" y="284" class="font card-title" style="font-size:14px;fill:#065f46;">SSH Relay to UMONS (temporary bridge)</text>
+  <text x="1278" y="284" text-anchor="end" class="mono port-text" fill="#047857">:11435</text>
+  <text x="826" y="304" class="mono card-sub" style="font-size:11px;fill:#065f46;">ssh -L &lt;corsair-ip&gt;:11435:192.168.10.12:11434</text>
+  <text x="826" y="320" class="font card-sub" style="font-size:11px;fill:#047857;">LANCE provider: ollama-umons (pending pve-nato IP whitelist)</text>
+
+  <!-- Port 11434: Local Ollama -->
+  <rect x="810" y="340" width="484" height="64" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="826" y="362" class="font card-title" style="font-size:14px;">Local Ollama Server (RTX 4080 · 16 GB)</text>
+  <text x="1278" y="362" text-anchor="end" class="mono port-text" fill="#334155">:11434</text>
+  <text x="826" y="382" class="font card-body">• Local models: qwen3.5:27b, qwen3-14b-32k, nomic-embed-text</text>
+  <text x="826" y="397" class="font card-sub">• Independent of UMONS (fallback &amp; local testing)</text>
+
+  <!-- Arrow corsair -> Dell UMONS -->
+  <path d="M 1052 422 L 1052 490" stroke="#059669" stroke-width="2.4" fill="none" marker-end="url(#arrow-emerald)"/>
+  <rect x="898" y="444" width="308" height="24" rx="12" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1"/>
+  <text x="1052" y="460" text-anchor="middle" class="mono edge-label" style="font-size:11px;fill:#047857;">SSH → cluster.ig.umons.ac.be:22000</text>
+
+  <!-- Dell UMONS -->
+  <g filter="url(#shadow)">
+    <rect x="790" y="496" width="524" height="124" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+  </g>
+  <rect x="810" y="514" width="144" height="22" rx="11" fill="#10b981"/>
+  <text x="882" y="529" text-anchor="middle" class="font badge-text" fill="#0f172a">PRIMARY OLLAMA</text>
+  <text x="966" y="531" class="font card-title" style="font-size:16px;fill:#ffffff;">UMONS Dell (NVIDIA L40)</text>
+  <text x="810" y="558" class="mono port-text" style="fill:#6ee7b7;">192.168.10.12:11434  (internal UMONS network)</text>
+  <text x="810" y="582" class="font card-body" style="fill:#cbd5e1;">• Primary Ollama server (Flint MoE, Qwen, Gemma…)</text>
+  <text x="810" y="602" class="font card-body" style="fill:#94a3b8;">• Reached from nato-master through corsair :11435</text>
+
+  <!-- ==================== BOTTOM CHEAT SHEET: 3 CURL COMMANDS ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="46" y="644" width="1268" height="112" rx="14" fill="#1e293b" stroke="#334155" stroke-width="1.2"/>
+  </g>
+  <text x="68" y="670" class="font card-title" style="font-size:13.5px;fill:#f8fafc;">Do not confuse the three "/models" endpoints (over Tailscale, with --noproxy '*'):</text>
+
+  <text x="68" y="695" class="mono code-text" style="fill:#93c5fd;font-weight:700;">1. LANCE Registry (dev/1)</text>
+  <text x="275" y="695" class="mono code-text">curl -s http://nato-master:8502/api/models | jq .</text>
+  <text x="720" y="695" class="mono code-text" style="fill:#94a3b8;"># Models registered in LANCE UI</text>
+
+  <text x="68" y="718" class="mono code-text" style="fill:#6ee7b7;font-weight:700;">2. UMONS Dell Ollama</text>
+  <text x="275" y="718" class="mono code-text">curl -s http://corsair:11435/v1/models | jq .</text>
+  <text x="720" y="718" class="mono code-text" style="fill:#94a3b8;"># Models actually served on UMONS L40</text>
+
+  <text x="68" y="741" class="mono code-text" style="fill:#fcd34d;font-weight:700;">3. corsair Local Ollama</text>
+  <text x="275" y="741" class="mono code-text">curl -s http://corsair:11434/v1/models | jq .</text>
+  <text x="720" y="741" class="mono code-text" style="fill:#94a3b8;"># Models actually served on RTX 4080</text>
+</svg>

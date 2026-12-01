@@ -109,7 +109,7 @@ SSH qui **ne tourne plus sur pve-nato mais sur la tour `corsair`** (seule machin
 à encore joindre le cluster UMONS). Procédure complète — tunnel **et** repointage
 du fournisseur dans les trois bases — dans [`umons-llm.md`](umons-llm.md). Pour
 valider sans l'UMONS, un modèle `local` (`qwen3-14b-32k`, sur la tour
-`100.66.221.22:11434`) suffit.
+`corsair:11434`) suffit.
 
 ## À rendre durable (TODO code / déploiement, hors de cette doc)
 

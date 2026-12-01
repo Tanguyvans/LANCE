@@ -3,7 +3,6 @@
 Ce dossier regroupe les descriptions du système, les contrats retenus et les
 guides d'utilisation. Les hypothèses, revues bibliographiques et protocoles
 proposés sont regroupés dans les [dossiers de recherche](../research/README.md).
-Les [archives d'audit](#archives-historiques) décrivent des états passés.
 Le [rapport d'état du projet](../report/checkpoint-3/etat.pdf)
 résume où en est le projet : ce qui est construit, ce qui est mesuré, et ce qui
 reste. C'est un **état au 3 novembre 2026, non contractuel** : il ne remplace pas
@@ -24,7 +23,6 @@ Pour lancer une découverte ou un audit sans modèle depuis l’interface, voir 
 | `guides/` | Accès à l'application, fournisseurs et scénarios manuels |
 | `benchmark/` | Scénarios, contrats d'évaluation et procédures de comparaison |
 | `training/` | Boucle d'apprentissage, espaces de travail et service des modèles |
-| `audit/` | Audits et références historiques, distincts du contrat courant |
 | `images/` | Illustrations utilisées par la documentation |
 
 ## Benchmark et évaluation
@@ -79,16 +77,16 @@ La [recherche sur le contexte](../research/2026-09-29-context-scalability/README
 
 ## Utilisation et infrastructure
 
+- **[Current infrastructure (hosts, roles, ports, and Tailscale)](guides/current-infrastructure.md)** *(entry point with diagram)*.
+- [Branches et instances de développement sur nato](guides/development-instances.md).
+- [LLM UMONS : connexion, choix des modèles et dépannage](guides/umons-llm.md).
+- [Reprise hôte `nato-master`](guides/host-recovery-nato-master.md).
 - [Déploiement partenaire (Docker, Ollama local, offline et ports)](guides/partner-deployment.md).
 - [Smoke test d'installation conteneur — Niveau 1](guides/install-smoke-test.md).
 - [Répétition réseau réel et appareil physique — Niveau 2](guides/level2-network-test.md).
-- [Reprise hôte `nato-master`](guides/host-recovery-nato-master.md).
 - [Authentification et fournisseurs d'exécution](guides/provider-auth.md).
-- [LLM UMONS : connexion, choix des modèles et dépannage](guides/umons-llm.md).
-- [Accès labo nato-master via Tailscale depuis la machine dev](guides/lab-access-tailscale.md).
 - [Session administrateur de 8 heures](guides/admin-session.md).
 - [Scénarios manuels hors catalogue](guides/manual-scenarios.md).
-- [Branches et instances de développement sur nato](guides/development-instances.md).
 - [Infrastructure Ansible](../benchmarks/ansible/README.md).
 
 Pour les commandes de laboratoire et de déploiement, respecter la
@@ -100,16 +98,3 @@ Pour les commandes de laboratoire et de déploiement, respecter la
 - [Boucle d'apprentissage](training/learning-loop.md).
 - [Espaces de travail d'entraînement](training/workspaces.md).
 - [HMoE et OpenWebUI](training/hmoe-openwebui.md).
-
-## Archives historiques
-
-- [Anciens documents du benchmark](audit/benchmark-avant-v1/README.md).
-- [Revue et corrections du 15 septembre 2026](audit/2026-09-15/CORRECTIONS_REVUE.md).
-- [Extraction du transport fournisseur](audit/2026-09-15/STRUCTURE_FOURNISSEUR.md).
-- [Audit frontend historique](audit/README.md).
-- [Historique de la structure du pipeline](audit/pipeline_llmdfa.md).
-- [Ancienne étude de scalabilité du contexte](../research/2026-09-29-context-scalability/plan.md).
-
-Les audits datés et les plans conservés expliquent des décisions ou des états
-passés. Une correction annoncée dans une archive n'est pas, à elle seule, une
-preuve de validation du code ou du laboratoire actuel.

@@ -10,14 +10,14 @@
 | Réglage | Valeur |
 | --- | --- |
 | Fournisseur / type | `ollama-umons` / `local` |
-| URL de base | `http://100.66.221.22:11435/v1` |
-| Qwen | `qwen3.8:27b` |
-| Gemma | `gemma4:26b-a4b-it-q4_K_M` |
+| URL de base | `http://corsair:11435/v1` *(ou `tailscale ip -4 corsair`)* |
+| Modèles principaux | `flint` (MoE), `qwen3.8:27b`, `gemma4:26b-a4b-it-q4_K_M` *(voir `/v1/models`)* |
 
-Valeurs vérifiées le **1er octobre 2026**. Le catalogue ci-dessous fait foi si les modèles changent.
+Pour la vue d'ensemble des machines et ports, voir
+[current-infrastructure.md](current-infrastructure.md).
 
-Le relais SSH vers le serveur UMONS tourne désormais sur la **tour `corsair`**
-(`100.66.221.22`) : `pve-nato` et `nato-master` ne joignent plus le cluster UMONS
+Le relais SSH vers le serveur UMONS tourne temporairement sur la **tour `corsair`**
+(nom DNS Tailscale `corsair`, IP lue via `tailscale ip -4 corsair`) : `pve-nato` et `nato-master` ne joignent plus le cluster UMONS
 (leur IP de sortie a changé à la réinstallation — à faire whitelister par l'UMONS).
 La commande du tunnel est conservée dans le dépannage ci-dessous. Aucun service de démarrage
 automatique n'a été identifié ni installé. L'administration de la machine GPU
@@ -32,18 +32,18 @@ Dans un terminal avec `curl` et accès Tailscale. Pour tester le trajet réellem
 **Lister les modèles :**
 
 ```bash
-curl --fail-with-body --show-error --connect-timeout 5 --max-time 15 \
-  http://100.66.221.22:11435/v1/models
+curl --noproxy '*' --fail-with-body --show-error --connect-timeout 5 --max-time 15 \
+  http://corsair:11435/v1/models
 ```
 
 Résultat attendu : un JSON contenant `data` et les identifiants des modèles.
 
-**Tester une réponse de Qwen, sans lancer d’audit :**
+**Tester une réponse du modèle, sans lancer d’audit :**
 
 ```bash
-curl --fail-with-body --show-error --no-buffer \
+curl --noproxy '*' --fail-with-body --show-error --no-buffer \
   --connect-timeout 5 --max-time 180 \
-  http://100.66.221.22:11435/v1/chat/completions \
+  http://corsair:11435/v1/chat/completions \
   -H 'Content-Type: application/json' \
   --data-binary '{
     "model": "qwen3.8:27b",
@@ -68,7 +68,7 @@ curl --fail-with-body --show-error --no-buffer \
 
 ```bash
 tailscale status
-tailscale ping 100.66.221.22
+tailscale ping corsair
 ```
 
 **Relais en panne :** passer de Qwen à Gemma sur ce même relais ne suffit pas. Choisir un autre fournisseur opérationnel et vérifier les choix par phase. Cela ne reprend pas automatiquement un run en échec.
@@ -97,7 +97,7 @@ Voir les [fournisseurs](provider-auth.md) et les [instances de développement](d
 <details>
 <summary><strong>Dépannage avancé — relais et serveur Ollama</strong></summary>
 
-**Trajet :** navigateur → LANCE sur `nato-master` (nom Tailscale du nœud) → point d’accès sur la tour `corsair` (`100.66.221.22:11435`) → cluster UMONS → serveur Ollama (`192.168.10.12:11434`).
+**Trajet :** navigateur → LANCE sur `nato-master` (nom Tailscale du nœud) → point d’accès sur la tour `corsair` (`corsair:11435`) → cluster UMONS → serveur Ollama (`192.168.10.12:11434`).
 
 Le tunnel SSH a été identifié et rétabli le 4 octobre 2026 (procédure ci-dessous). Son serveur de destination est en aval du cluster UMONS ; aucun accès d'administration au serveur GPU n'a été établi. Le homelab personnel est hors périmètre.
 
@@ -105,7 +105,7 @@ Le tunnel SSH a été identifié et rétabli le 4 octobre 2026 (procédure ci-de
 
 Le relais est un transfert local SSH lancé **sur la tour `corsair`** (il tournait
 sur `pve-nato` jusqu'à ce que son IP de sortie cesse d'être acceptée par l'UMONS) :
-`100.66.221.22:11435` → `cluster.ig.umons.ac.be:22000` →
+`<ip-tailscale-corsair>:11435` → `cluster.ig.umons.ac.be:22000` →
 `192.168.10.12:11434`. L'historique de l'administrateur et la trace de connexion
 ont identifié ce trajet. Après son rétablissement, le catalogue a exposé
 `qwen3.8:27b` et une génération minimale a renvoyé `OK` le 4 octobre 2026.
@@ -117,12 +117,13 @@ relancer le tunnel. Utiliser son compte UMONS autorisé :
 
 ```bash
 UMONS_USER='votre_compte_umons'
+CORSAIR_TS_IP=$(tailscale ip -4)
 ssh -fN -p 22000 \
   -o ConnectTimeout=10 \
   -o ExitOnForwardFailure=yes \
   -o ServerAliveInterval=30 \
   -o ServerAliveCountMax=3 \
-  -L 100.66.221.22:11435:192.168.10.12:11434 \
+  -L "${CORSAIR_TS_IP}:11435:192.168.10.12:11434" \
   "$UMONS_USER@cluster.ig.umons.ac.be"
 ```
 
@@ -134,7 +135,7 @@ trois instances** (registres séparés — main / dev-1 / dev-2, chacun sa base
 python3 - <<'PY'
 import sqlite3
 c = sqlite3.connect('/opt/lance-dev-1/data/lance.db')
-c.execute("UPDATE providers SET base_url=? WHERE name='ollama-umons'", ('http://100.66.221.22:11435/v1',))
+c.execute("UPDATE providers SET base_url=? WHERE name='ollama-umons'", ('http://corsair:11435/v1',))
 c.commit()
 PY
 systemctl restart lance-dev-1
@@ -164,7 +165,7 @@ sudo ss -ltnp 'sport = :11435'
 systemctl list-units --all --type=service --no-pager | grep -Ei 'ollama|umons|tunnel|relay'
 ```
 
-Confirmer l’adresse `100.66.221.22`. La recherche par nom peut manquer un service : utiliser aussi le PID indiqué par `ss`.
+Confirmer l’adresse Tailscale renvoyée par `tailscale ip -4`. La recherche par nom peut manquer un service : utiliser aussi le PID indiqué par `ss`.
 
 Remplacer le nom ci-dessous par **le service réellement identifié** :
 
