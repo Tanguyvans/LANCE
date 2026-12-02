@@ -84,7 +84,7 @@ class RunCoordinator:
             state["running"] = False
             state["lab_waiting"] = False
             state["stopping"] = False
-        if loop and queue and not loop.is_closed():
+        if loop and queue and not getattr(loop, "is_closed", lambda: False)():
             try:
                 loop.call_soon_threadsafe(queue.put_nowait, {"type": "__done__"})
             except RuntimeError:
@@ -113,7 +113,7 @@ class RunCoordinator:
     @staticmethod
     def enqueue(state: dict[str, Any], event: dict) -> None:
         loop, queue = state.get("loop"), state.get("queue")
-        if loop and queue and not loop.is_closed():
+        if loop and queue and not getattr(loop, "is_closed", lambda: False)():
             try:
                 loop.call_soon_threadsafe(queue.put_nowait, event)
             except RuntimeError:
