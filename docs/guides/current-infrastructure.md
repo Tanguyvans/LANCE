@@ -19,7 +19,7 @@ dashboards over Tailscale, and how the UMONS Ollama server is connected.
 | **`nato-master`** (LXC 200 on `pve-nato`) | Primary **LANCE** lab container. Hosts the 3 instances (`main`, `dev/1`, `dev/2`), local FIFO run queues, the GitHub Actions runner (`nato-master`), Ansible, and `nmap`. | `http://nato-master:8501` (`main`)<br>`http://nato-master:8502` (`dev/1`)<br>`http://nato-master:8503` (`dev/2`) |
 | **`lance-phys`** (Raspberry Pi 5 · ARM64) | Dedicated **physical-network audit probe**. Runs `ghcr.io/tanguyvans/lance:latest` in `LANCE_MODE=audit` (host networking) on the physical lab switch (`192.168.88.0/24`). | `http://lance-phys:8000` (bound strictly to its Tailscale IP; never exposed on the physical LAN) |
 | **`pve-bravo`** & **`pve-charlie`** (Lenovo ThinkCentre M710q × 2) | Secondary **Proxmox VE 9.2** hosts (LVM-thin, 8 GB RAM, 256 GB SSD) each running an isolated **LANCE** lab LXC 200 (`lance-bravo`, `lance-charlie`) with templates `9000` (Debian 13) + `9010` (OpenWrt), VLAN-aware `vmbr1`, and local FIFO queue. | Proxmox UI `:8006`<br>`http://lance-bravo:8501`<br>`http://lance-charlie:8501` |
-| **UMONS Dell** (NVIDIA L40 · 48 GB) | **Primary Ollama** server on the internal UMONS network (`192.168.10.12:11434`, serving `flint:latest`, `qwen3.8:27b`, `gemma4:26b-a4b-it-q4_K_M`). | Reached autonomously via `pve-nato:11435` → `cluster.ig.umons.ac.be:22000` |
+| **UMONS Dell** (NVIDIA L40 · 48 GB) | **Primary Ollama** server on the internal UMONS network (`192.168.10.12:11434`, serving `flint:latest`, `qwen3.8:27b`). | Reached autonomously via `pve-nato:11435` → `cluster.ig.umons.ac.be:22000` |
 
 > **`pve-nato` vs `nato-master`:** `pve-nato` is the Proxmox hypervisor on the
 > BMAX mini-PC (and hosts the UMONS SSH tunnel `:11435` so dev restarts of
@@ -80,28 +80,62 @@ curl -X POST http://127.0.0.1:8502/api/models \
   }'
 ```
 
-### Interacting with the UMONS Dell & Adding a New Model
+### Colleague Guide: Querying the UMONS Dell, Adding & Removing a Model
 
-Any colleague connected to Tailscale can query the UMONS Dell (NVIDIA L40 ·
-48 GB) directly through the `pve-nato:11435` OpenAI-compatible relay — from
-Python, `curl`, or OpenWebUI (`base_url="http://pve-nato:11435/v1"`,
-`api_key="ollama"`):
+Any colleague connected to Tailscale can interact with the UMONS Dell (NVIDIA
+L40 · 48 GB) directly through the `pve-nato:11435` relay — no SSH access to
+the Dell or to `pve-nato` is required.
 
-```bash
-# 1. List models currently installed on the Dell
-curl --noproxy '*' -s http://pve-nato:11435/v1/models | jq .
+#### 1. Query the Dell directly (Python, OpenWebUI, or `curl`)
 
-# 2. Pull a new model onto the Dell (with UMONS admin approval; check VRAM/disk first)
-curl --noproxy '*' http://pve-nato:11435/api/pull -d '{"name": "model-name:tag"}'
+Point any OpenAI-compatible client at `base_url="http://pve-nato:11435/v1"`
+with `api_key="ollama"`:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://pve-nato:11435/v1", api_key="ollama")
+resp = client.chat.completions.create(
+    model="flint:latest",
+    messages=[{"role": "user", "content": "Hello"}],
+)
+print(resp.choices[0].message.content)
 ```
 
-Once the new model appears in `/v1/models`, register its exact `slug` in LANCE
-under **`ollama-umons`** (via **⚙️ Models** in the dashboard with an admin
-session, or via `POST /api/models` above).
+#### 2. List, pull, or delete models on the Dell
 
-> **VRAM note:** avoid running two different large models concurrently on the
-> Dell L40 during active LANCE runs, as Ollama will unload/reload models
-> between requests.
+```bash
+# Check installed Ollama version (some newer models require a minimum Ollama version)
+curl --noproxy '*' -s http://pve-nato:11435/api/version
+
+# List models currently installed on the Dell
+curl --noproxy '*' -s http://pve-nato:11435/v1/models | jq .
+
+# Pull a new model onto the Dell (coordinate with the team; check VRAM <= 48 GB & disk first)
+curl --noproxy '*' http://pve-nato:11435/api/pull -d '{"name": "model-name:tag"}'
+
+# Delete an unused model from the Dell to free disk space
+curl --noproxy '*' -X DELETE http://pve-nato:11435/api/delete -d '{"name": "old-model:tag"}'
+```
+
+> If `api/pull` returns `model requires ollama version vX.Y.Z or newer`, ask
+> the UMONS Dell administrator to upgrade Ollama on `192.168.10.12`.
+
+#### 3. Make the new model selectable in LANCE
+
+Each LANCE instance keeps its own local SQLite DB (`data/lance.db`), so after
+pulling a model on the Dell:
+- **Lab instances** (`http://nato-master:8501`, `http://lance-bravo:8501`,
+  `http://lance-charlie:8501`): open **⚙️ Models** (admin session) and add the
+  exact `slug` (`model-name:tag`) under **`ollama-umons`** — or call
+  `POST /api/models` as shown above. Disable/remove any deleted model in the
+  same panel.
+- **Physical probe** (`http://lance-phys:8000`): update `LANCE_LLM_MODEL` in
+  `~/lance/.env` on the Pi 5 and run `sudo docker compose restart`.
+
+> **VRAM rule (48 GB L40):** avoid running two different large models
+> concurrently during active LANCE runs, or Ollama will thrash unloading and
+> reloading models between requests.
 
 ### Pipeline, Queue and Diagnostic Endpoints
 
