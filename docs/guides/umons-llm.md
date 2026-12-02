@@ -10,15 +10,15 @@
 | Réglage | Valeur |
 | --- | --- |
 | Fournisseur / type | `ollama-umons` / `local` |
-| URL de base | `http://corsair:11435/v1` *(ou `tailscale ip -4 corsair`)* |
-| Modèles principaux | `flint` (MoE), `qwen3.8:27b`, `gemma4:26b-a4b-it-q4_K_M` *(voir `/v1/models`)* |
+| URL de base | `http://pve-nato:11435/v1` *(ou `tailscale ip -4 pve-nato`)* |
+| Modèles principaux | `flint:latest` (MoE), `qwen3.8:27b`, `gemma4:26b-a4b-it-q4_K_M` *(voir `/v1/models`)* |
 
 Pour la vue d'ensemble des machines et ports, voir
 [current-infrastructure.md](current-infrastructure.md).
 
-Le relais SSH vers le serveur UMONS tourne temporairement sur la **tour `corsair`**
-(nom DNS Tailscale `corsair`, IP lue via `tailscale ip -4 corsair`) : `pve-nato` et `nato-master` ne joignent plus le cluster UMONS
-(leur IP de sortie a changé à la réinstallation — à faire whitelister par l'UMONS).
+Le relais SSH vers le serveur UMONS tourne désormais directement sur l'hôte
+**`pve-nato`** (nom DNS Tailscale `pve-nato`, IP lue via `tailscale ip -4 pve-nato`),
+ce qui rend le labo autonome 24h/24 sans dépendre de la tour `corsair`.
 La commande du tunnel est conservée dans le dépannage ci-dessous. Aucun service de démarrage
 automatique n'a été identifié ni installé. L'administration de la machine GPU
 en aval reste à confirmer avec l'administrateur UMONS.
@@ -33,7 +33,7 @@ Dans un terminal avec `curl` et accès Tailscale. Pour tester le trajet réellem
 
 ```bash
 curl --noproxy '*' --fail-with-body --show-error --connect-timeout 5 --max-time 15 \
-  http://corsair:11435/v1/models
+  http://pve-nato:11435/v1/models
 ```
 
 Résultat attendu : un JSON contenant `data` et les identifiants des modèles.
@@ -43,10 +43,10 @@ Résultat attendu : un JSON contenant `data` et les identifiants des modèles.
 ```bash
 curl --noproxy '*' --fail-with-body --show-error --no-buffer \
   --connect-timeout 5 --max-time 180 \
-  http://corsair:11435/v1/chat/completions \
+  http://pve-nato:11435/v1/chat/completions \
   -H 'Content-Type: application/json' \
   --data-binary '{
-    "model": "qwen3.8:27b",
+    "model": "flint:latest",
     "messages": [{"role": "user", "content": "Réponds uniquement OK."}],
     "max_tokens": 128,
     "stream": true
