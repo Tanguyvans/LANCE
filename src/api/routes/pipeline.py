@@ -865,6 +865,8 @@ async def start_pipeline(req: StartRequest):
         with _state_lock:
             if _state.get("loop") is None:
                 _state["loop"] = asyncio.get_running_loop()
+        # Handle the narrow window where the active run finished just before enqueue.
+        _drain_next_queued_run()
         return {
             "status": "queued",
             "queue_id": entry["id"],

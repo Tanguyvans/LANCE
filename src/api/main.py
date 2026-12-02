@@ -28,6 +28,9 @@ from src.api.routes import (
     scenarios,
     topology,
 )
+from src.db import database as _db
+
+_db.recover_interrupted_queue_runs()
 
 STATIC_DIR = ROOT / "src" / "static"
 
