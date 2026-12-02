@@ -1,0 +1,204 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 720" width="1400" height="720">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { font-size: 24px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13.5px; font-weight: 400; fill: #475569; }
+      .step-num { font-size: 11px; font-weight: 700; letter-spacing: 0.7px; }
+      .card-title { font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .card-sub { font-size: 12px; font-weight: 500; fill: #475569; }
+      .card-body { font-size: 12.5px; font-weight: 400; fill: #334155; }
+      .badge { font-size: 10.5px; font-weight: 700; }
+      .edge { font-size: 11.5px; font-weight: 700; }
+    </style>
+
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#d97706"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1400" height="720" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <text x="700" y="40" text-anchor="middle" class="font title">LANCE Local FIFO Run Queue — How It Works</text>
+  <text x="700" y="64" text-anchor="middle" class="font subtitle">First In, First Out · 1 active run per LANCE instance · Automatic drain when a run finishes</text>
+
+  <!-- ==================== COLUMN 1: REQUESTS ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="102" width="248" height="390" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.6"/>
+    <path d="M 40 118 Q 40 102 56 102 L 272 102 Q 288 102 288 118 L 288 146 L 40 146 Z" fill="#f1f5f9"/>
+  </g>
+  <rect x="56" y="113" width="84" height="22" rx="11" fill="#334155"/>
+  <text x="98" y="128" text-anchor="middle" class="font step-num" fill="#ffffff">1 · SUBMIT</text>
+  <text x="150" y="129" class="font card-title" style="font-size:14.5px;">Team / Scripts</text>
+
+  <text x="56" y="172" class="font card-sub">Web UI (+ Ajouter à la file)</text>
+  <text x="56" y="190" class="mono card-sub" style="font-size:11px;fill:#2563eb;">POST /api/pipeline/start</text>
+
+  <!-- Concrete user tickets -->
+  <rect x="56" y="210" width="216" height="62" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.3"/>
+  <text x="68" y="232" class="font card-title" style="font-size:13.5px;fill:#065f46;">t=00:00 · Alice</text>
+  <text x="68" y="250" class="font card-sub" style="fill:#047857;">Scenario S1 · flint:latest</text>
+  <text x="68" y="264" class="mono" style="font-size:10px;fill:#059669;">Instance idle → starts now</text>
+
+  <rect x="56" y="286" width="216" height="62" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.3"/>
+  <text x="68" y="308" class="font card-title" style="font-size:13.5px;fill:#92400e;">t=00:05 · Bob</text>
+  <text x="68" y="326" class="font card-sub" style="fill:#b45309;">Scenario S3 · flint:latest</text>
+  <text x="68" y="340" class="mono" style="font-size:10px;fill:#d97706;">Busy + enqueue=true → #1</text>
+
+  <rect x="56" y="362" width="216" height="62" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.3"/>
+  <text x="68" y="384" class="font card-title" style="font-size:13.5px;fill:#92400e;">t=00:12 · Charlie</text>
+  <text x="68" y="402" class="font card-sub" style="fill:#b45309;">Scenario S5 · flint:latest</text>
+  <text x="68" y="416" class="mono" style="font-size:10px;fill:#d97706;">Busy + enqueue=true → #2</text>
+
+  <text x="56" y="454" class="font card-sub" style="font-size:11px;fill:#64748b;">If busy &amp; enqueue_if_busy=false:</text>
+  <text x="56" y="472" class="mono" style="font-size:11px;font-weight:700;fill:#dc2626;">→ HTTP 409 Conflict (legacy)</text>
+
+  <!-- Arrow Col 1 -> Col 2 (into CHECK) -->
+  <path d="M 288 162 L 344 162" stroke="#64748b" stroke-width="2.2" fill="none" marker-end="url(#arr-slate)"/>
+
+  <!-- ==================== COLUMN 2: GATEKEEPER + FIFO QUEUE ==================== -->
+  <!-- Top box: Decision -->
+  <g filter="url(#shadow)">
+    <rect x="352" y="102" width="290" height="120" rx="16" fill="#ffffff" stroke="#60a5fa" stroke-width="1.8"/>
+    <path d="M 352 118 Q 352 102 368 102 L 626 102 Q 642 102 642 118 L 642 144 L 352 144 Z" fill="#eff6ff"/>
+  </g>
+  <rect x="368" y="112" width="96" height="22" rx="11" fill="#2563eb"/>
+  <text x="416" y="127" text-anchor="middle" class="font step-num" fill="#ffffff">2 · CHECK</text>
+  <text x="476" y="128" class="font card-title" style="font-size:14.5px;">Is instance idle?</text>
+
+  <text x="368" y="170" class="font card-body">• <tspan style="font-weight:700;fill:#059669;">YES (idle)</tspan>: start immediately</text>
+  <text x="368" y="194" class="font card-body">• <tspan style="font-weight:700;fill:#d97706;">NO (busy)</tspan>: save to FIFO queue</text>
+  <text x="380" y="212" class="mono" style="font-size:11px;fill:#b45309;">returns HTTP 200 (status="queued", pos)</text>
+
+  <!-- Arrow YES: Check -> Active Worker -->
+  <path d="M 642 162 L 732 162" stroke="#059669" stroke-width="2.4" fill="none" marker-end="url(#arr-emerald)"/>
+  <rect x="660" y="142" width="54" height="20" rx="10" fill="#dcfce7"/>
+  <text x="687" y="156" text-anchor="middle" class="font edge" fill="#047857">IDLE</text>
+
+  <!-- Arrow NO: Check -> SQLite FIFO Queue -->
+  <path d="M 497 222 L 497 268" stroke="#d97706" stroke-width="2.4" fill="none" marker-end="url(#arr-amber)"/>
+  <rect x="466" y="232" width="62" height="20" rx="10" fill="#fef3c7"/>
+  <text x="497" y="246" text-anchor="middle" class="font edge" fill="#b45309">BUSY</text>
+
+  <!-- Bottom box: SQLite FIFO Queue -->
+  <g filter="url(#shadow)">
+    <rect x="352" y="276" width="290" height="216" rx="16" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
+    <path d="M 352 292 Q 352 276 368 276 L 626 276 Q 642 276 642 292 L 642 320 L 352 320 Z" fill="#fffbeb"/>
+  </g>
+  <rect x="368" y="287" width="110" height="22" rx="11" fill="#d97706"/>
+  <text x="423" y="302" text-anchor="middle" class="font step-num" fill="#ffffff">FIFO QUEUE</text>
+  <text x="488" y="303" class="mono card-sub" style="font-weight:700;fill:#92400e;">lance.db</text>
+
+  <!-- Queue slots -->
+  <rect x="368" y="334" width="258" height="44" rx="9" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.4"/>
+  <rect x="378" y="345" width="32" height="22" rx="6" fill="#d97706"/>
+  <text x="394" y="360" text-anchor="middle" class="mono badge" fill="#ffffff">#1</text>
+  <text x="420" y="354" class="font card-title" style="font-size:13px;fill:#78350f;">Bob · S3</text>
+  <text x="420" y="370" class="mono" style="font-size:10px;fill:#92400e;">status='queued' (next out)</text>
+
+  <rect x="368" y="388" width="258" height="44" rx="9" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.2"/>
+  <rect x="378" y="399" width="32" height="22" rx="6" fill="#f59e0b"/>
+  <text x="394" y="414" text-anchor="middle" class="mono badge" fill="#ffffff">#2</text>
+  <text x="420" y="408" class="font card-title" style="font-size:13px;fill:#78350f;">Charlie · S5</text>
+  <text x="420" y="424" class="mono" style="font-size:10px;fill:#92400e;">status='queued' (waits #1)</text>
+
+  <text x="368" y="456" class="font card-sub" style="font-size:11px;">• Visible in UI &amp; <tspan class="mono">GET /api/pipeline/queue</tspan></text>
+  <text x="368" y="476" class="font card-sub" style="font-size:11px;">• Admin cancel: <tspan class="mono">DELETE .../queue/{id}</tspan></text>
+
+  <!-- ==================== COLUMN 3: ACTIVE WORKER ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="740" y="102" width="316" height="260" rx="16" fill="#ffffff" stroke="#10b981" stroke-width="2"/>
+    <path d="M 740 118 Q 740 102 756 102 L 1040 102 Q 1056 102 1056 118 L 1056 146 L 740 146 Z" fill="#ecfdf5"/>
+  </g>
+  <rect x="756" y="113" width="106" height="22" rx="11" fill="#059669"/>
+  <text x="809" y="128" text-anchor="middle" class="font step-num" fill="#ffffff">3 · EXECUTE</text>
+  <text x="872" y="129" class="font card-title" style="font-size:14.5px;">Active Worker (×1)</text>
+
+  <rect x="756" y="160" width="284" height="54" rx="10" fill="#ecfdf5" stroke="#34d399" stroke-width="1.3"/>
+  <text x="768" y="182" class="font card-title" style="font-size:14px;fill:#065f46;">Running: Alice (S1)</text>
+  <text x="768" y="202" class="mono" style="font-size:11px;fill:#047857;">running=True · submitted_by="Alice"</text>
+
+  <rect x="756" y="226" width="284" height="54" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2" stroke-dasharray="5,3"/>
+  <text x="768" y="247" class="font card-title" style="font-size:12.5px;fill:#1e40af;">Lab Lock (nato-master only)</text>
+  <text x="768" y="266" class="mono" style="font-size:10.5px;fill:#1d4ed8;">/var/lib/lance/lab.lock (:8501–:8503)</text>
+
+  <rect x="756" y="292" width="284" height="54" rx="10" fill="#0f172a"/>
+  <text x="768" y="314" class="font card-title" style="font-size:13px;fill:#ffffff;">LANCE Pipeline → UMONS Dell</text>
+  <text x="768" y="333" class="mono" style="font-size:11px;fill:#6ee7b7;">http://pve-nato:11435/v1 (flint:latest)</text>
+
+  <!-- Arrow Col 3 -> Col 4 -->
+  <path d="M 1056 232 L 1112 232" stroke="#7c3aed" stroke-width="2.4" fill="none" marker-end="url(#arr-purple)"/>
+
+  <!-- ==================== COLUMN 4: FINISH & AUTO-DRAIN ==================== -->
+  <g filter="url(#shadow)">
+    <rect x="1120" y="102" width="240" height="260" rx="16" fill="#ffffff" stroke="#a78bfa" stroke-width="2"/>
+    <path d="M 1120 118 Q 1120 102 1136 102 L 1344 102 Q 1360 102 1360 118 L 1360 146 L 1120 146 Z" fill="#f5f3ff"/>
+  </g>
+  <rect x="1136" y="113" width="110" height="22" rx="11" fill="#7c3aed"/>
+  <text x="1191" y="128" text-anchor="middle" class="font step-num" fill="#ffffff">4 · FINISH</text>
+  <text x="1256" y="129" class="font card-title" style="font-size:14px;">Auto-Drain</text>
+
+  <text x="1136" y="174" class="font card-body">When Alice ends</text>
+  <text x="1136" y="192" class="font card-sub">(done, error, or Stop):</text>
+
+  <text x="1136" y="224" class="font card-body">1. Save report + status</text>
+  <text x="1136" y="248" class="font card-body">2. Release <tspan class="mono" style="font-size:11px;">lab.lock</tspan></text>
+  <text x="1136" y="272" class="font card-body">3. Pop oldest <tspan class="mono" style="font-size:11px;">'queued'</tspan></text>
+  <text x="1152" y="290" class="mono" style="font-size:10.5px;fill:#6d28d9;">ORDER BY id ASC LIMIT 1</text>
+  <text x="1136" y="318" class="font card-body">4. Launch <tspan style="font-weight:700;fill:#059669;">#1 Bob</tspan></text>
+  <text x="1152" y="336" class="font card-sub">(or go idle if empty)</text>
+
+  <!-- Return loop arrow: Auto-Drain -> Pop #1 from FIFO -> Back into Active Worker -->
+  <path d="M 1240 362 L 1240 434 Q 1240 446 1228 446 L 650 446" stroke="#7c3aed" stroke-width="2.4" fill="none" marker-end="url(#arr-purple)"/>
+  <rect x="786" y="432" width="330" height="28" rx="14" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+  <text x="951" y="450" text-anchor="middle" class="font edge" fill="#6d28d9">Auto-drain: pops #1 Bob → launches next run</text>
+
+  <!-- Arrow from FIFO #1 up-right into Active Worker -->
+  <path d="M 642 356 L 690 356 Q 702 356 702 344 L 702 220 Q 702 208 714 208 L 732 208" stroke="#7c3aed" stroke-width="2.2" stroke-dasharray="5,3" fill="none" marker-end="url(#arr-purple)"/>
+
+  <!-- ==================== BOTTOM INFO CARDS ==================== -->
+  <!-- Left bottom: Multi-machine scaling -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="530" width="840" height="150" rx="14" fill="#0f172a" stroke="#334155" stroke-width="1.4"/>
+  </g>
+  <rect x="60" y="548" width="184" height="22" rx="11" fill="#2563eb"/>
+  <text x="152" y="563" text-anchor="middle" class="font step-num" fill="#ffffff">MULTI-MACHINE MODEL</text>
+  <text x="256" y="564" class="font card-title" style="font-size:15px;fill:#ffffff;">Each machine has its own independent FIFO queue</text>
+
+  <text x="60" y="596" class="font card-body" style="fill:#e2e8f0;">• <tspan style="font-weight:700;fill:#93c5fd;">nato-master (:8501 / :8502 / :8503)</tspan> — 3 local FIFO queues, but they share <tspan class="mono" style="fill:#93c5fd;">/var/lib/lance/lab.lock</tspan> (1 lab at a time)</text>
+  <text x="60" y="622" class="font card-body" style="fill:#e2e8f0;">• <tspan style="font-weight:700;fill:#a5b4fc;">lance-bravo &amp; lance-charlie</tspan> — isolated Proxmox hosts → each runs its own FIFO queue in parallel</text>
+  <text x="60" y="648" class="font card-body" style="fill:#e2e8f0;">• <tspan style="font-weight:700;fill:#fcd34d;">lance-phys (:8000)</tspan> — isolated Pi 5 audit probe → own FIFO queue for the physical switch (<tspan class="mono">192.168.88.0/24</tspan>)</text>
+  <text x="60" y="670" class="font card-sub" style="fill:#6ee7b7;">Recommended total concurrency on UMONS Dell L40 (48 GB): 2–3 simultaneous runs max, on the SAME model (flint:latest).</text>
+
+  <!-- Right bottom: Crash recovery -->
+  <g filter="url(#shadow)">
+    <rect x="904" y="530" width="456" height="150" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.6"/>
+  </g>
+  <rect x="924" y="548" width="146" height="22" rx="11" fill="#0f766e"/>
+  <text x="997" y="563" text-anchor="middle" class="font step-num" fill="#ffffff">CRASH RECOVERY</text>
+  <text x="1082" y="564" class="font card-title" style="font-size:15px;">Restart-safe SQLite</text>
+
+  <text x="924" y="598" class="font card-body">If FastAPI restarts mid-run, startup calls:</text>
+  <text x="924" y="620" class="mono" style="font-size:11.5px;font-weight:700;fill:#0f766e;">recover_interrupted_queue_runs()</text>
+  <text x="924" y="646" class="font card-body">• Interrupted <tspan class="mono">'running'</tspan> → marked <tspan class="mono" style="fill:#dc2626;">'failed'</tspan></text>
+  <text x="924" y="668" class="font card-body">• Waiting <tspan class="mono">'queued'</tspan> jobs stay intact on disk</text>
+</svg>

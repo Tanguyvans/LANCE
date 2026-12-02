@@ -18,7 +18,7 @@ dashboards over Tailscale, and how the UMONS Ollama server is connected.
 | **`pve-nato`** (BMAX mini-PC) | Primary **Proxmox VE** host + **UMONS SSH relay (`:11435`)**. Runs the master LXC, scenario templates (`9000` Debian, `9010` OpenWrt), and the isolated `vmbr1` bridge (`192.168.100.0/24`). | Proxmox UI `:8006`<br>UMONS Ollama relay `http://pve-nato:11435/v1` |
 | **`nato-master`** (LXC 200 on `pve-nato`) | Primary **LANCE** lab container. Hosts the 3 instances (`main`, `dev/1`, `dev/2`), local FIFO run queues, the GitHub Actions runner (`nato-master`), Ansible, and `nmap`. | `http://nato-master:8501` (`main`)<br>`http://nato-master:8502` (`dev/1`)<br>`http://nato-master:8503` (`dev/2`) |
 | **`lance-phys`** (Raspberry Pi 5 · ARM64) | Dedicated **physical-network audit probe**. Runs `ghcr.io/tanguyvans/lance:latest` in `LANCE_MODE=audit` (host networking) on the physical lab switch (`192.168.88.0/24`). | `http://lance-phys:8000` (bound strictly to its Tailscale IP; never exposed on the physical LAN) |
-| **`pve-bravo`** & **`pve-charlie`** (Lenovo ThinkCentre M710q × 2) | Secondary **Proxmox VE 9.2** hosts (LVM-thin, 8 GB RAM, 256 GB SSD) connected on Tailscale, ready for Ansible provisioning of parallel lab instances. | Proxmox UI `:8006` |
+| **`pve-bravo`** & **`pve-charlie`** (Lenovo ThinkCentre M710q × 2) | Secondary **Proxmox VE 9.2** hosts (LVM-thin, 8 GB RAM, 256 GB SSD) each running an isolated **LANCE** lab LXC 200 (`lance-bravo`, `lance-charlie`) with templates `9000` (Debian 13) + `9010` (OpenWrt), VLAN-aware `vmbr1`, and local FIFO queue. | Proxmox UI `:8006`<br>`http://lance-bravo:8501`<br>`http://lance-charlie:8501` |
 | **UMONS Dell** (NVIDIA L40 · 48 GB) | **Primary Ollama** server on the internal UMONS network (`192.168.10.12:11434`, serving `flint:latest`, `qwen3.8:27b`, `gemma4:26b-a4b-it-q4_K_M`). | Reached autonomously via `pve-nato:11435` → `cluster.ig.umons.ac.be:22000` |
 
 > **`pve-nato` vs `nato-master`:** `pve-nato` is the Proxmox hypervisor on the
@@ -33,12 +33,14 @@ dashboards over Tailscale, and how the UMONS Ollama server is connected.
 ### Prerequisites
 
 - Tailscale **connected** on your machine (`tailscale status` must show
-  `nato-master`, `pve-nato`, and `lance-phys` online).
+  `nato-master`, `pve-nato`, `lance-bravo`, `lance-charlie`, and `lance-phys` online).
 - Bypass any local HTTP proxy (`--noproxy '*'`) when calling tailnet endpoints
   from the CLI.
 
 ```bash
 curl --noproxy '*' --max-time 15 "http://nato-master:8501/api/pipeline/status"
+curl --noproxy '*' --max-time 15 "http://lance-bravo:8501/api/pipeline/status"
+curl --noproxy '*' --max-time 15 "http://lance-charlie:8501/api/pipeline/status"
 curl --noproxy '*' --max-time 15 "http://lance-phys:8000/api/environment"
 ```
 
@@ -102,6 +104,10 @@ session, or via `POST /api/models` above).
 > between requests.
 
 ### Pipeline, Queue and Diagnostic Endpoints
+
+![LANCE Local FIFO Run Queue](assets/lance-fifo-queue-flow.png)
+
+*Editable source: [assets/lance-fifo-queue-flow.svg](assets/lance-fifo-queue-flow.svg).*
 
 | Purpose | Request |
 | --- | --- |

@@ -37,21 +37,22 @@
 
   <!-- Header -->
   <text x="720" y="38" text-anchor="middle" class="font title">Current LANCE Infrastructure — Autonomous Lab &amp; Physical Probe</text>
-  <text x="720" y="62" text-anchor="middle" class="font subtitle">pve-nato (Proxmox + UMONS SSH relay :11435) · nato-master (LXC 200) · lance-phys (Pi 5 audit) · pve-bravo &amp; pve-charlie (Proxmox ready)</text>
+  <text x="720" y="62" text-anchor="middle" class="font subtitle">pve-nato (Proxmox + UMONS SSH relay :11435) · nato-master · lance-bravo &amp; lance-charlie (:8501) · lance-phys (Pi 5 :8000)</text>
 
   <!-- ==================== TOP: USERS OVER TAILSCALE ==================== -->
   <g filter="url(#shadow)">
-    <rect x="290" y="84" width="860" height="56" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="230" y="84" width="980" height="56" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
   </g>
-  <rect x="310" y="99" width="110" height="26" rx="13" fill="#e2e8f0"/>
-  <text x="365" y="116" text-anchor="middle" class="font badge-text" fill="#334155">TAILSCALE</text>
-  <text x="436" y="109" class="font card-title" style="font-size:15px;">Browsers, API &amp; Team LLM Clients over Tailscale</text>
-  <text x="436" y="128" class="font card-sub">http://nato-master:8501–8503 (lab)  |  http://lance-phys:8000 (physical)  |  http://pve-nato:11435/v1 (Dell LLM)</text>
+  <rect x="250" y="99" width="110" height="26" rx="13" fill="#e2e8f0"/>
+  <text x="305" y="116" text-anchor="middle" class="font badge-text" fill="#334155">TAILSCALE</text>
+  <text x="376" y="109" class="font card-title" style="font-size:15px;">Browsers, API &amp; Team LLM Clients over Tailscale</text>
+  <text x="376" y="128" class="font card-sub">nato-master:8501–8503  |  lance-bravo &amp; lance-charlie:8501  |  lance-phys:8000  |  pve-nato:11435/v1 (Dell)</text>
 
   <!-- Connectors from Top -->
   <path d="M 720 140 L 720 166" stroke="#64748b" stroke-width="2" fill="none"/>
   <path d="M 350 166 L 1165 166" stroke="#64748b" stroke-width="2" fill="none"/>
   <path d="M 350 166 L 350 190" stroke="#2563eb" stroke-width="2.2" fill="none" marker-end="url(#arrow-blue)"/>
+  <path d="M 839 166 L 839 190" stroke="#4f46e5" stroke-width="2.2" fill="none" marker-end="url(#arrow-blue)"/>
   <path d="M 1165 166 L 1165 190" stroke="#d97706" stroke-width="2.2" fill="none" marker-end="url(#arrow-amber)"/>
 
   <!-- ==================== LEFT: BMAX (pve-nato) ==================== -->
@@ -114,21 +115,21 @@
   <text x="785" y="224" text-anchor="middle" class="font badge-text" fill="#ffffff">LENOVO M710Q × 2</text>
   <text x="958" y="224" text-anchor="end" class="font card-sub" style="fill:#4338ca;">8 GB · 256 GB</text>
 
-  <rect x="720" y="262" width="238" height="122" rx="12" fill="#f8fafc" stroke="#c7d2fe" stroke-width="1.4"/>
-  <text x="734" y="284" class="font card-title" style="font-size:15px;">pve-bravo</text>
-  <text x="944" y="284" text-anchor="end" class="mono port-text" fill="#4338ca">:8006</text>
-  <text x="734" y="304" class="font card-body">• Proxmox VE 9.2 (LVM-thin)</text>
-  <text x="734" y="322" class="font card-body">• Online on Tailscale</text>
-  <text x="734" y="340" class="font card-body">• LAN: 192.168.88.124</text>
-  <text x="734" y="362" class="font card-sub" style="fill:#4338ca;">Ready for Ansible provisioning</text>
+  <rect x="720" y="262" width="238" height="122" rx="12" fill="#f8fafc" stroke="#818cf8" stroke-width="1.5"/>
+  <text x="734" y="284" class="font card-title" style="font-size:15px;">lance-bravo</text>
+  <text x="944" y="284" text-anchor="end" class="mono port-text" fill="#4338ca">:8501</text>
+  <text x="734" y="304" class="font card-body">• Host: pve-bravo (.124 · :8006)</text>
+  <text x="734" y="322" class="font card-body">• LXC 200 · Templates 9000/9010</text>
+  <text x="734" y="340" class="font card-body">• Local FIFO queue · vmbr1 VLAN</text>
+  <text x="734" y="362" class="font card-sub" style="fill:#047857;">Active · LLM via pve-nato:11435</text>
 
-  <rect x="720" y="398" width="238" height="128" rx="12" fill="#f8fafc" stroke="#c7d2fe" stroke-width="1.4"/>
-  <text x="734" y="420" class="font card-title" style="font-size:15px;">pve-charlie</text>
-  <text x="944" y="420" text-anchor="end" class="mono port-text" fill="#4338ca">:8006</text>
-  <text x="734" y="440" class="font card-body">• Proxmox VE 9.2 (LVM-thin)</text>
-  <text x="734" y="458" class="font card-body">• Online on Tailscale</text>
-  <text x="734" y="476" class="font card-body">• LAN: 192.168.88.122</text>
-  <text x="734" y="498" class="font card-sub" style="fill:#4338ca;">Ready for Ansible provisioning</text>
+  <rect x="720" y="398" width="238" height="128" rx="12" fill="#f8fafc" stroke="#818cf8" stroke-width="1.5"/>
+  <text x="734" y="420" class="font card-title" style="font-size:15px;">lance-charlie</text>
+  <text x="944" y="420" text-anchor="end" class="mono port-text" fill="#4338ca">:8501</text>
+  <text x="734" y="440" class="font card-body">• Host: pve-charlie (.122 · :8006)</text>
+  <text x="734" y="458" class="font card-body">• LXC 200 · Templates 9000/9010</text>
+  <text x="734" y="476" class="font card-body">• Local FIFO queue · vmbr1 VLAN</text>
+  <text x="734" y="498" class="font card-sub" style="fill:#047857;">Active · LLM via pve-nato:11435</text>
 
   <!-- ==================== RIGHT: LANCE-PHYS (RASPBERRY PI 5) ==================== -->
   <g filter="url(#shadow)">
@@ -160,8 +161,8 @@
   <!-- ==================== LLM CONNECTORS ==================== -->
   <!-- pve-nato down to Dell UMONS -->
   <path d="M 350 548 L 350 604" stroke="#059669" stroke-width="2.4" fill="none" marker-end="url(#arrow-emerald)"/>
-  <!-- pve-bravo/charlie down to green LLM bus (verified reachable) -->
-  <path d="M 885 548 L 885 578" stroke="#059669" stroke-width="1.8" stroke-dasharray="4,3" fill="none"/>
+  <!-- pve-bravo/charlie down to green LLM bus (live verified) -->
+  <path d="M 885 548 L 885 578" stroke="#059669" stroke-width="2" fill="none"/>
   <!-- lance-phys left-bottom routed cleanly through gap x=987 -->
   <path d="M 1030 432 L 1030 450 Q 1030 456 1024 456 L 993 456 Q 987 456 987 462 L 987 578 L 350 578" stroke="#059669" stroke-width="2" fill="none"/>
   <rect x="485" y="566" width="360" height="24" rx="12" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1"/>
