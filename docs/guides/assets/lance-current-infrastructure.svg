@@ -177,7 +177,7 @@
   <text x="214" y="642" class="font card-title" style="font-size:16px;fill:#ffffff;">UMONS Dell — NVIDIA L40 (48 GB · 192.168.10.12:11434)</text>
   <rect x="1080" y="625" width="296" height="24" rx="8" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
   <text x="1228" y="641" text-anchor="middle" class="mono port-text" style="fill:#6ee7b7;">Direct API: http://pve-nato:11435/v1</text>
-  <text x="64" y="669" class="font card-body" style="fill:#cbd5e1;">• Live models: <tspan class="mono" style="fill:#6ee7b7;">flint:latest</tspan>, <tspan class="mono">qwen3.8:27b</tspan>  ·  Avoid 2 large models concurrently (48 GB VRAM)</text>
+  <text x="64" y="669" class="font card-body" style="fill:#cbd5e1;">• Live models: <tspan class="mono" style="fill:#6ee7b7;">flint:latest</tspan>, <tspan class="mono" style="fill:#6ee7b7;">inkling-2-mini:latest</tspan>, <tspan class="mono">qwen3.8:27b</tspan>  ·  Avoid 2 large models concurrently (48 GB VRAM)</text>
   <text x="64" y="688" class="font card-body" style="fill:#94a3b8;">• Reached autonomously 24/7 by all lab/physical nodes &amp; team clients via pve-nato:11435 → cluster.ig.umons.ac.be:22000</text>
 
   <!-- ==================== CHEAT SHEET BAR ==================== -->

@@ -11,7 +11,7 @@
 | --- | --- |
 | Fournisseur / type | `ollama-umons` / `local` |
 | URL de base | `http://pve-nato:11435/v1` *(ou `tailscale ip -4 pve-nato`)* |
-| Modèles principaux | `flint:latest` (MoE), `qwen3.8:27b`, `gemma4:26b-a4b-it-q4_K_M` *(voir `/v1/models`)* |
+| Modèles principaux | `flint:latest` (MoE), `inkling-2-mini:latest` (26.4B MoE), `qwen3.8:27b` *(voir `/v1/models`)* |
 
 Pour la vue d'ensemble des machines et ports, voir
 [current-infrastructure.md](current-infrastructure.md).
