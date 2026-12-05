@@ -585,7 +585,7 @@ class TestPhase5Context:
         assert kwargs["recover_required_tool_on_stall"] is False
         assert "ssh_login" not in {tool["name"] for tool in kwargs["tools"]}
         assert kwargs["max_turns"] == 80
-        assert kwargs["max_tokens"] == 16384
+        assert kwargs["max_tokens"] == 4096
 
         model_output = {
             "summary": {"devices_compromised": 1, "devices_attempted": 1,
