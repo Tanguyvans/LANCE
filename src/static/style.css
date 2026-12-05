@@ -2196,3 +2196,61 @@ button:disabled { opacity: .35; cursor: default; }
   cursor: pointer;
 }
 .queue-cancel-btn:hover { color: var(--red, #f85149); border-color: var(--red, #f85149); }
+
+/* ── Demo Replay Controls ─────────────────────────────────────────────── */
+.detail-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.btn-replay {
+  flex-shrink: 0;
+  border: 1px solid var(--accent, #2563eb);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent, #2563eb);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.btn-replay:hover { background: var(--accent, #2563eb); color: #fff; }
+.replay-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg2, rgba(37, 99, 235, 0.06));
+}
+.replay-ctrl, .replay-speed {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface, transparent);
+  color: var(--text);
+  font-size: 11px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.replay-progress {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.replay-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent, #2563eb);
+  transition: width 0.12s linear;
+}
+.replay-progress-text {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

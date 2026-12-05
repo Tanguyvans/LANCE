@@ -3201,9 +3201,15 @@ async function viewRun(runId) {
     (!sealed && reportFile) ? fetchJSON(`/api/runs/${eRunId}/${reportFile}`) : Promise.resolve(null),
   ]);
 
-  // Title
+  // Title & Replay button
   const label = runId.replace(/_/g, ' ');
   document.getElementById('detail-run-title').textContent = label;
+  if (typeof stopRunReplay === 'function') stopRunReplay();
+  const btnReplay = document.getElementById('btn-replay-run');
+  if (btnReplay) {
+    btnReplay.hidden = Boolean(sealed);
+    if (btnReplay.dataset) btnReplay.dataset.runId = runId;
+  }
 
   // Ensure Info tab is active
   switchDetailTab('info');
@@ -5037,3 +5043,196 @@ async function _mgrAfterChange(version = _mgr.openVersion) {
   if (!refreshed || !_mgrIsCurrent(version)) return;
   try { await loadModels(); } catch (_) {}
 }
+
+// ── Demo Replay Player (offline playback from recorded artifacts) ───────────
+const _replay = {
+  active: false,
+  paused: false,
+  runId: null,
+  events: [],
+  idx: 0,
+  timer: null,
+};
+
+const _REPLAY_SEV_RANK = { INFO: 1, LOW: 2, MEDIUM: 3, HIGH: 4, CRITICAL: 5 };
+const _REPLAY_SEV_COLOR = {
+  CRITICAL: '#ef4444',
+  HIGH: '#f97316',
+  MEDIUM: '#eab308',
+  LOW: '#3b82f6',
+  INFO: '#64748b',
+};
+
+function _replayUpdateUI() {
+  const bar = document.getElementById('replay-bar');
+  const fill = document.getElementById('replay-progress-fill');
+  const txt = document.getElementById('replay-progress-text');
+  const toggle = document.getElementById('btn-replay-toggle');
+  if (!bar) return;
+  bar.hidden = !_replay.active;
+  const total = _replay.events.length;
+  const pct = total > 0 ? Math.min(100, Math.round((_replay.idx / total) * 100)) : 0;
+  if (fill) fill.style.width = `${pct}%`;
+  if (txt) txt.textContent = `${_replay.idx}/${total}`;
+  if (toggle) toggle.textContent = _replay.paused ? '▶' : '⏸';
+}
+
+function _replayHighlightNode(deviceKey, severity) {
+  if (typeof cy === 'undefined' || !cy || !deviceKey) return;
+  const needle = String(deviceKey).toLowerCase();
+  const sev = String(severity || 'INFO').toUpperCase();
+  const rank = _REPLAY_SEV_RANK[sev] || 1;
+  cy.nodes().forEach(node => {
+    const id = String(node.id() || '').toLowerCase();
+    const ip = String(node.data('ip') || '').toLowerCase();
+    const lbl = String(node.data('label') || '').toLowerCase();
+    if (id === needle || ip === needle || lbl.includes(needle)) {
+      const curRank = _REPLAY_SEV_RANK[node.data('_replaySev') || ''] || 0;
+      if (rank >= curRank) {
+        node.data('_replaySev', sev);
+        const color = _REPLAY_SEV_COLOR[sev] || '#3b82f6';
+        node.style('background-color', color);
+        node.style('border-color', color);
+      }
+    }
+  });
+}
+
+function _replayStep() {
+  if (!_replay.active || _replay.paused) return;
+  if (_replay.idx >= _replay.events.length) {
+    _replay.active = false;
+    _replayUpdateUI();
+    return;
+  }
+  const ev = _replay.events[_replay.idx++];
+  _replayUpdateUI();
+
+  if (ev.type === 'phase_start') {
+    if (typeof setPhasePill === 'function') setPhasePill(ev.phase, 'running');
+    if (typeof addLog === 'function') addLog({ type: 'phase_start', phase: ev.phase, name: ev.name });
+  } else if (ev.type === 'phase_done') {
+    if (typeof setPhasePill === 'function') {
+      setPhasePill(ev.phase, ev.status === 'failed' ? 'failed' : 'done');
+    }
+    if (typeof addLog === 'function') {
+      addLog({ type: 'phase_done', phase: ev.phase, name: ev.name, status: ev.status });
+    }
+  } else if (ev.type === 'tool_call') {
+    if (typeof addLog === 'function') {
+      addLog({
+        type: 'tool_call',
+        tool: ev.tool,
+        args: ev.detail ? { target: ev.detail } : {},
+      });
+    }
+  } else if (ev.type === 'finding') {
+    _replayHighlightNode(ev.device, ev.severity);
+    const tag = ev.verified ? '✓ CONFIRMED' : 'HYPOTHESIS';
+    if (typeof addLog === 'function') {
+      addLog({
+        type: 'info',
+        message: `[Phase ${ev.phase} · ${tag}] [${ev.severity}] ${ev.device} — ${ev.title}`,
+      });
+    }
+  } else if (ev.type === 'intrusion') {
+    _replayHighlightNode(ev.device, 'CRITICAL');
+    if (typeof addLog === 'function') {
+      addLog({
+        type: 'info',
+        message: `[Phase 5 · INTRUSION] ${ev.device} — ${ev.detail}`,
+      });
+    }
+  } else if (ev.type === 'replay_done') {
+    const s = ev.summary || {};
+    if (typeof addLog === 'function') {
+      addLog({
+        type: 'info',
+        message: `Replay terminé — ${s.total_tools || 0} outils · ${s.phase3_findings || 0} hypothèses · ${s.confirmed_findings || 0} confirmées`,
+      });
+    }
+    if (_replay.runId && typeof fetchVulnResults === 'function') {
+      fetchVulnResults(_replay.runId).catch(() => {});
+    }
+    if (ev.has_report && typeof switchDetailTab === 'function') {
+      switchDetailTab('report');
+    }
+    _replay.active = false;
+    _replayUpdateUI();
+    return;
+  }
+
+  const speedEl = document.getElementById('sel-replay-speed');
+  const delay = Number(speedEl ? speedEl.value : 180) || 180;
+  _replay.timer = setTimeout(_replayStep, delay);
+}
+
+function stopRunReplay() {
+  if (_replay.timer) {
+    clearTimeout(_replay.timer);
+    _replay.timer = null;
+  }
+  _replay.active = false;
+  _replay.paused = false;
+  _replay.events = [];
+  _replay.idx = 0;
+  _replayUpdateUI();
+}
+
+async function startRunReplay(runId) {
+  if (!runId) return;
+  stopRunReplay();
+  try {
+    const data = await fetchJSON(`/api/runs/${encodeURIComponent(runId)}/replay`);
+    if (!data || !Array.isArray(data.events) || !data.events.length) return;
+    if (typeof resetNodeColors === 'function') resetNodeColors();
+    if (typeof cy !== 'undefined' && cy) {
+      cy.nodes().forEach(n => n.removeData('_replaySev'));
+    }
+    if (typeof clearPhasePills === 'function') clearPhasePills();
+    if (typeof clearLog === 'function') clearLog();
+    if (typeof addLog === 'function') {
+      addLog({
+        type: 'info',
+        message: `▶ Replay démo : ${runId} (${data.model || 'run enregistré'} · ${data.event_count} événements)`,
+      });
+    }
+    _replay.active = true;
+    _replay.paused = false;
+    _replay.runId = runId;
+    _replay.events = data.events;
+    _replay.idx = 0;
+    _replayUpdateUI();
+    _replayStep();
+  } catch (err) {
+    if (typeof addLog === 'function') {
+      addLog({ type: 'error', message: `Replay impossible : ${err.message || err}` });
+    }
+  }
+}
+
+(function _initReplayControls() {
+  const btn = document.getElementById('btn-replay-run');
+  if (btn && typeof btn.addEventListener === 'function') {
+    btn.addEventListener('click', () => startRunReplay(btn.dataset.runId));
+  }
+  const toggle = document.getElementById('btn-replay-toggle');
+  if (toggle && typeof toggle.addEventListener === 'function') {
+    toggle.addEventListener('click', () => {
+      if (!_replay.active) return;
+      _replay.paused = !_replay.paused;
+      _replayUpdateUI();
+      if (!_replay.paused) _replayStep();
+    });
+  }
+  const stop = document.getElementById('btn-replay-stop');
+  if (stop && typeof stop.addEventListener === 'function') {
+    stop.addEventListener('click', () => {
+      const rid = _replay.runId;
+      stopRunReplay();
+      if (rid && typeof fetchVulnResults === 'function') {
+        fetchVulnResults(rid).catch(() => {});
+      }
+    });
+  }
+})();

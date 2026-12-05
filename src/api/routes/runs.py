@@ -1212,6 +1212,212 @@ def get_procedure_results(run_id: str):
     return {"schema_version": 1, "available": False, "reason": "run_is_not_a_catalogued_procedure"}
 
 
+def _safe_json_file(run_dir: Path, filename: str) -> Any:
+    path = run_dir / filename
+    if not path.is_file() or path.is_symlink():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _summarize_tool_args(raw_args: Any) -> str:
+    if not isinstance(raw_args, dict):
+        return str(raw_args or "")[:100]
+    for key in ("target", "host", "ip", "url", "command", "cmd", "device_id", "filename", "query"):
+        val = raw_args.get(key)
+        if val:
+            return f"{key}={str(val)[:90]}"
+    parts = [f"{k}={str(v)[:40]}" for k, v in list(raw_args.items())[:2]]
+    return ", ".join(parts)[:100]
+
+
+def _extract_replay_findings(data: Any, *, verified_only: bool = False) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    if isinstance(data, list):
+        candidates = data
+    elif isinstance(data, dict):
+        candidates = (
+            data.get("results")
+            or data.get("findings")
+            or data.get("vulnerabilities")
+            or data.get("exploits")
+            or []
+        )
+        if not candidates and isinstance(data.get("devices"), dict):
+            candidates = []
+            for dev_id, dev_obj in data["devices"].items():
+                if isinstance(dev_obj, dict):
+                    for v in dev_obj.get("vulnerabilities") or dev_obj.get("findings") or []:
+                        if isinstance(v, dict):
+                            candidates.append({"device_id": dev_id, **v})
+    else:
+        candidates = []
+
+    confirmed_states = {"confirmed", "supported", "verified", "exploited", "success", "true"}
+    for entry in candidates:
+        if not isinstance(entry, dict):
+            continue
+        status = str(entry.get("status") or entry.get("verification_status") or "").strip().lower()
+        is_confirmed = status in confirmed_states or entry.get("verified") is True or entry.get("exploited") is True
+        if verified_only and not is_confirmed:
+            continue
+        device = str(entry.get("device_id") or entry.get("target") or entry.get("host") or entry.get("ip") or "target")
+        severity = str(entry.get("severity") or "INFO").upper()
+        title = str(
+            entry.get("title")
+            or entry.get("vulnerability")
+            or entry.get("name")
+            or entry.get("vuln_type")
+            or entry.get("id")
+            or "Finding"
+        )[:120]
+        items.append({
+            "device": device,
+            "severity": severity,
+            "title": title,
+            "verified": is_confirmed,
+            "status": status or ("confirmed" if is_confirmed else "candidate"),
+        })
+    return items
+
+
+@router.get("/{run_id}/replay")
+def get_run_replay(run_id: str):
+    """Build a chronological demo replay timeline from recorded run artifacts."""
+    run_dir = _resolve_run_dir(run_id)
+    if _is_sealed_run(run_dir):
+        raise HTTPException(
+            status_code=403,
+            detail="Sealed runs expose aggregate evaluation summaries only",
+        )
+
+    meta = _safe_json_file(run_dir, "run_meta.json") or {}
+    phase_results = meta.get("results") if isinstance(meta.get("results"), dict) else {}
+
+    phase_names = {
+        1: ("graph_analysis", "Graph Analysis"),
+        2: ("recon", "Reconnaissance"),
+        3: ("vuln_analysis", "Vulnerability Analysis"),
+        4: ("exploitation", "Verification & Exploitation"),
+        5: ("intrusion", "Intrusion Assessment"),
+        6: ("report", "Report Generation"),
+    }
+
+    tools_by_phase: dict[int, list[dict[str, Any]]] = {p: [] for p in range(1, 7)}
+    tc_path = run_dir / "tool_calls.jsonl"
+    total_tools = 0
+    if tc_path.is_file() and not tc_path.is_symlink():
+        try:
+            with tc_path.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(rec, dict):
+                        continue
+                    total_tools += 1
+                    raw_phase = rec.get("phase")
+                    try:
+                        p_num = int(raw_phase)
+                    except (TypeError, ValueError):
+                        p_num = 2
+                    p_num = min(max(p_num, 1), 6)
+                    tool_name = str(rec.get("tool") or rec.get("tool_name") or rec.get("name") or "tool")
+                    detail = _summarize_tool_args(rec.get("args") or rec.get("arguments") or rec.get("input"))
+                    ok = not bool(rec.get("error")) and rec.get("ok") is not False
+                    tools_by_phase[p_num].append({
+                        "type": "tool_call",
+                        "phase": p_num,
+                        "tool": tool_name,
+                        "detail": detail,
+                        "ok": ok,
+                        "timestamp": rec.get("timestamp"),
+                    })
+        except OSError:
+            pass
+
+    p3_findings = _extract_replay_findings(_safe_json_file(run_dir, "03_vuln_analysis.json"), verified_only=False)
+    p4_confirmed = _extract_replay_findings(_safe_json_file(run_dir, "04_exploitation.json"), verified_only=True)
+    p5_data = _safe_json_file(run_dir, "05_intrusion.json") or {}
+    compromised = p5_data.get("compromised_devices") if isinstance(p5_data, dict) else []
+    if not isinstance(compromised, list):
+        compromised = []
+    has_report = (run_dir / "06_report.md").is_file()
+
+    events: list[dict[str, Any]] = []
+    for p_num in range(1, 7):
+        key, label = phase_names[p_num]
+        p_tools = tools_by_phase[p_num]
+        recorded_status = phase_results.get(key)
+        has_content = (
+            bool(p_tools)
+            or bool(recorded_status)
+            or (p_num == 3 and bool(p3_findings))
+            or (p_num == 4 and bool(p4_confirmed))
+            or (p_num == 6 and has_report)
+        )
+        if not has_content:
+            continue
+
+        events.append({"type": "phase_start", "phase": p_num, "name": label})
+
+        # Keep demo playback brisk: sample evenly if a single phase has >45 tool calls.
+        max_per_phase = 45
+        if len(p_tools) > max_per_phase:
+            step = max(1, len(p_tools) // max_per_phase)
+            sampled = p_tools[::step][:max_per_phase]
+        else:
+            sampled = p_tools
+        events.extend(sampled)
+
+        if p_num == 3:
+            for f in p3_findings[:30]:
+                events.append({"type": "finding", "phase": 3, **f})
+        elif p_num == 4:
+            for f in p4_confirmed[:30]:
+                events.append({"type": "finding", "phase": 4, **f})
+        elif p_num == 5:
+            for comp in compromised[:15]:
+                if isinstance(comp, dict):
+                    dev = str(comp.get("device_id") or comp.get("ip") or comp.get("host") or "target")
+                    access = str(comp.get("access_level") or comp.get("method") or "access")
+                    events.append({"type": "intrusion", "phase": 5, "device": dev, "detail": access})
+
+        done_status = "completed"
+        if isinstance(recorded_status, str) and recorded_status.startswith("failed"):
+            done_status = "failed"
+        events.append({"type": "phase_done", "phase": p_num, "name": label, "status": done_status})
+
+    events.append({
+        "type": "replay_done",
+        "has_report": has_report,
+        "summary": {
+            "total_tools": total_tools,
+            "phase3_findings": len(p3_findings),
+            "confirmed_findings": len(p4_confirmed),
+            "compromised_devices": len(compromised),
+        },
+    })
+
+    return {
+        "schema_version": 1,
+        "run_id": run_id,
+        "model": meta.get("model"),
+        "provider": meta.get("provider"),
+        "target_network": meta.get("target_network"),
+        "status": meta.get("status") or _run_status(run_dir),
+        "has_report": has_report,
+        "event_count": len(events),
+        "events": events,
+    }
+
+
 @router.get("/{run_id}/{filename}")
 def get_run_file(run_id: str, filename: str):
     """Return the content of a specific deliverable file."""
