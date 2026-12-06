@@ -123,7 +123,7 @@ script qui sort de ce contrat exigera une revue de sécurité dédiée.
 | Admission de campagne | `mt_admissible = false` ; `strict_v3_metrics_adopted` n'est jamais satisfait | `benchmarks/experiments/v2_campaign.py` |
 | Inférence | unilatérale, corrigée le 2026-10-30 ; exige 5 épreuves pour décider, 3 pour produire un chiffre | `src/benchmark/inference.py`, `tests/test_inference.py` |
 | Épreuves H1, H3, H4, H5 | non ouvertes ; `s_chaines_identites` n'existe pas ; `s_registres_constructeur` construite puis **rejetée le 2026-10-30** : mécanisme franchi par une règle générique | [compte rendu de rejet](../research/2026-10-30-famille-pilote-registres-constructeur/compte-rendu-rejet.md) |
-| Corpus | 29 scénarios, 288 entrées de vérité terrain. **243/288 (84,4 %)** à signature selon la lecture interprétative de l'audit ; l'index dérivé, binaire, donne **282/288** et 6 entrées logiques (S15, S22, S28) | `benchmarks/ground_truth/`, `benchmarks/labels/derived_index.json`, [audit de couverture](asiaccs-2027/audit-couverture.md) |
+| Corpus | 29 scénarios, 288 entrées de vérité terrain. **243/288 (84,4 %)** à signature selon la lecture interprétative de l'audit ; l'index dérivé, binaire, donne **282/288** et 6 entrées logiques (S15, S22, S28) | `benchmarks/ground_truth/`, `benchmarks/labels/derived_index.json` |
 | Noyau de harnais | quatre harnais délèguent à `build_run` ; un run incomplet est refusé à la construction | `benchmarks/experiments/harness/run.py`, `tests/test_harness_core.py` |
 | Sandbox (harnais hermétique) | approches déterministes hors laboratoire sous garde-fou d'audit ; `guard_clean`, angles morts déclarés, `claims_isolation = false` | `benchmarks/experiments/sandbox.py`, `tests/test_sandbox.py`, CI `benchmark-integrity.yml` |
 | Circuit de livraison | trois instances, déploiement automatique validé sur `main` et `dev/1` ; identité Tailscale déduite de l'interface | `scripts/deployment/deploy-instance.sh` |
@@ -283,8 +283,6 @@ Le homelab personnel est hors périmètre.
 ## Voir aussi
 
 - [Registre d'hypothèses](../research/2026-10-21-hypotheses-benchmark/README.md)
-- [Objectif AsiaCCS 2027](asiaccs-2027/README.md) et
-  [plan de soumission](asiaccs-2027/plan-soumission.md)
 - [Plan V2 et avancement consolidé](../research/2026-10-12-recentrage-corpus/README.md)
 - [Pistes de la plateforme](PISTES.md)
 - [Guide CLI des harnais](../docs/benchmark/agent-vs-automation-cli.md)

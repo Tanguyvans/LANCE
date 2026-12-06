@@ -2,13 +2,11 @@
 
 **Dernière mise à jour : 2026-10-21 10:38 (Europe/Brussels, UTC+02:00).**
 
-Registre d'idées pour la plateforme, hors du chemin critique de la soumission
-AsiaCCS. Une piste n'est ni un plan ni une promesse : c'est une hypothèse de
-valeur, avec son mécanisme, sa mesure honnête et son risque. Elle ne devient un
-scénario qu'après qualification. Voir
-[l'état courant](ETAT-COURANT.md), le
-[plan V2](../research/2026-10-12-recentrage-corpus/README.md) et le
-[plan de soumission](asiaccs-2027/plan-soumission.md).
+Registre d'idées pour la plateforme. Une piste n'est ni un plan ni une promesse :
+c'est une hypothèse de valeur, avec son mécanisme, sa mesure honnête et son risque.
+Elle ne devient un scénario qu'après qualification. Voir
+[l'état courant](ETAT-COURANT.md) et le
+[plan V2](../research/2026-10-12-recentrage-corpus/README.md).
 
 ## Statuts
 

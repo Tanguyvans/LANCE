@@ -10,8 +10,6 @@ résultat expérimental, ni mode d'emploi de l'application.
 | --- | --- |
 | [ETAT-COURANT.md](ETAT-COURANT.md) | Point de reprise : ce qui est vrai, ce qui bloque, ce qui vient ensuite |
 | [PISTES.md](PISTES.md) | Doctrine de sélection des pistes et anti-patrons |
-| [asiaccs-2027/README.md](asiaccs-2027/README.md) | Objectif de soumission : contributions visées et exigences |
-| [asiaccs-2027/plan-soumission.md](asiaccs-2027/plan-soumission.md) | Plan, expériences et critères de décision |
 
 Les supports de présentation ne sont pas une ligne directrice : ils vivent dans
 [`presentations/`](../presentations/README.md).
