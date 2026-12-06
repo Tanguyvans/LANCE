@@ -5448,6 +5448,21 @@ async function startRunReplay(runId) {
   try {
     const data = await fetchJSON(`/api/runs/${encodeURIComponent(runId)}/replay`);
     if (!data || !Array.isArray(data.events) || !data.events.length) return;
+    // In physical/audit mode (LANCE_MODE=audit), /api/topology starts empty;
+    // populate 2D and 3D views directly from the run's recorded 02_topology_graph.json.
+    if (
+      data.topology &&
+      Array.isArray(data.topology.nodes) &&
+      data.topology.nodes.length &&
+      (typeof cy === 'undefined' || !cy || cy.nodes().length === 0)
+    ) {
+      if (typeof lastTopologyData !== 'undefined') {
+        lastTopologyData = data.topology;
+      }
+      if (typeof syncTopology3d === 'function' && typeof topologyView3d !== 'undefined' && topologyView3d) {
+        syncTopology3d().catch(() => {});
+      }
+    }
     if (typeof resetNodeColors === 'function') resetNodeColors();
     if (typeof cy !== 'undefined' && cy) {
       cy.nodes().forEach(n => n.removeData('_replaySev'));

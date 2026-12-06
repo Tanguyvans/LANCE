@@ -1441,6 +1441,21 @@ def get_run_replay(run_id: str):
         },
     })
 
+    topo_graph = _safe_json_file(run_dir, "02_topology_graph.json")
+    topo_edges = _safe_json_file(run_dir, "02_topology_edges.json")
+    replay_topology = None
+    if isinstance(topo_graph, dict) and isinstance(topo_graph.get("nodes"), list) and topo_graph["nodes"]:
+        edges_list = (
+            topo_edges.get("edges")
+            if isinstance(topo_edges, dict) and isinstance(topo_edges.get("edges"), list)
+            else []
+        )
+        replay_topology = {
+            "nodes": topo_graph["nodes"],
+            "edges": edges_list,
+            "subnet": str(topo_graph.get("subnet") or meta.get("target_network") or ""),
+        }
+
     return {
         "schema_version": 1,
         "run_id": run_id,
@@ -1451,6 +1466,7 @@ def get_run_replay(run_id: str):
         "has_report": has_report,
         "event_count": len(events),
         "phase_offsets": phase_offsets,
+        "topology": replay_topology,
         "events": events,
     }
 
