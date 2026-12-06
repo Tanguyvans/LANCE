@@ -1240,6 +1240,7 @@ def _extract_replay_findings(data: Any, *, verified_only: bool = False) -> list[
     elif isinstance(data, dict):
         candidates = (
             data.get("results")
+            or data.get("tests")
             or data.get("findings")
             or data.get("vulnerabilities")
             or data.get("exploits")

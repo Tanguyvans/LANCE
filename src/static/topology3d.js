@@ -324,6 +324,48 @@
     }
   }
 
+  const SEV_RANK = { INFO: 1, LOW: 2, MEDIUM: 3, HIGH: 4, CRITICAL: 5 };
+  const SEV_PAL = {
+    INFO:     { top: '#60a5fa', left: '#3b82f6', right: '#2563eb' },
+    LOW:      { top: '#4ade80', left: '#22c55e', right: '#16a34a' },
+    MEDIUM:   { top: '#facc15', left: '#eab308', right: '#ca8a04' },
+    HIGH:     { top: '#fb923c', left: '#f97316', right: '#ea580c' },
+    CRITICAL: { top: '#f87171', left: '#ef4444', right: '#dc2626' },
+  };
+  function applyBoxPalette(mesh, pal) {
+    if (!mesh || !Array.isArray(mesh.material) || mesh.material.length < 6) return;
+    const colors = [pal.right, pal.left, pal.top, pal.top, pal.right, pal.left];
+    for (let i = 0; i < 6; i++) mesh.material[i].color.set(colors[i]);
+  }
+  function setNodeSeverity(deviceKey, severity) {
+    if (!state || !deviceKey) return;
+    const needle = String(deviceKey).toLowerCase();
+    const sev = String(severity || 'INFO').toUpperCase();
+    const rank = SEV_RANK[sev] || 1;
+    const pal = SEV_PAL[sev] || SEV_PAL.INFO;
+    for (const n of state.L.nodes) {
+      const id = String(n.id || '').toLowerCase();
+      const ip = String(n.ip || '').toLowerCase();
+      const ip2 = String(n.ip2 || '').toLowerCase();
+      const nm = String(n.name || '').toLowerCase();
+      if (id === needle || ip === needle || ip2 === needle || (nm && needle.includes(nm)) || (id && id.includes(needle))) {
+        const curRank = SEV_RANK[n._replaySev || ''] || 0;
+        if (rank >= curRank) {
+          n._replaySev = sev;
+          applyBoxPalette(n.mesh, pal);
+        }
+      }
+    }
+  }
+  function clearHighlights() {
+    if (!state) return;
+    for (const n of state.L.nodes) {
+      delete n._replaySev;
+      const f = FAM[n.fam];
+      if (f) applyBoxPalette(n.mesh, f);
+    }
+  }
+
   window.Topology3D = {
     show(container, data, options = {}) {
       opts = options;
@@ -334,5 +376,7 @@
     },
     hide() { if (host) host.hidden = true; },
     clearSelection() { highlight(null); },
+    setNodeSeverity,
+    clearHighlights,
   };
 })();

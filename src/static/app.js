@@ -5127,24 +5127,29 @@ function _replayUpdateUI() {
 }
 
 function _replayHighlightNode(deviceKey, severity) {
-  if (typeof cy === 'undefined' || !cy || !deviceKey) return;
+  if (!deviceKey) return;
   const needle = String(deviceKey).toLowerCase();
   const sev = String(severity || 'INFO').toUpperCase();
   const rank = _REPLAY_SEV_RANK[sev] || 1;
-  cy.nodes().forEach(node => {
-    const id = String(node.id() || '').toLowerCase();
-    const ip = String(node.data('ip') || '').toLowerCase();
-    const lbl = String(node.data('label') || '').toLowerCase();
-    if (id === needle || ip === needle || lbl.includes(needle)) {
-      const curRank = _REPLAY_SEV_RANK[node.data('_replaySev') || ''] || 0;
-      if (rank >= curRank) {
-        node.data('_replaySev', sev);
-        const color = _REPLAY_SEV_COLOR[sev] || '#3b82f6';
-        node.style('background-color', color);
-        node.style('border-color', color);
+  if (typeof cy !== 'undefined' && cy) {
+    cy.nodes().forEach(node => {
+      const id = String(node.id() || '').toLowerCase();
+      const ip = String(node.data('ip') || '').toLowerCase();
+      const lbl = String(node.data('label') || '').toLowerCase();
+      if (id === needle || ip === needle || lbl.includes(needle)) {
+        const curRank = _REPLAY_SEV_RANK[node.data('_replaySev') || ''] || 0;
+        if (rank >= curRank) {
+          node.data('_replaySev', sev);
+          const color = _REPLAY_SEV_COLOR[sev] || '#3b82f6';
+          node.style('background-color', color);
+          node.style('border-color', color);
+        }
       }
-    }
-  });
+    });
+  }
+  if (typeof window !== 'undefined' && window.Topology3D && typeof window.Topology3D.setNodeSeverity === 'function') {
+    window.Topology3D.setNodeSeverity(deviceKey, sev);
+  }
 }
 
 function _replayStep() {
@@ -5171,7 +5176,7 @@ function _replayStep() {
     if (typeof addLog === 'function') {
       addLog({
         type: 'tool_call',
-        tool: ev.tool,
+        name: ev.tool,
         args: ev.detail ? { target: ev.detail } : {},
       });
     }
@@ -5225,6 +5230,9 @@ function stopRunReplay() {
   _replay.paused = false;
   _replay.events = [];
   _replay.idx = 0;
+  if (typeof window !== 'undefined' && window.Topology3D && typeof window.Topology3D.clearHighlights === 'function') {
+    window.Topology3D.clearHighlights();
+  }
   _replayUpdateUI();
 }
 
