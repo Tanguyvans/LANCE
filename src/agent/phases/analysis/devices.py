@@ -480,10 +480,51 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
         return DeviceAnalysisResult(
             tuple(DeviceResult(str(device.get("id", ""))) for device in scan.devices), 1,
         )
-    print(f"\n{'=' * 60}\nPHASE 3b: LLM ANALYSIS ({len(scan.devices)} devices)\n{'=' * 60}\n")
+
+    from src.agent.phases.analysis.hybrid_router import (
+        is_hybrid_enabled,
+        route_devices,
+        save_routing_plan,
+    )
+
+    fast_path_results: list[DeviceResult] = []
+    llm_devices = list(scan.devices)
+    if is_hybrid_enabled(context.decision_policy):
+        plan = route_devices(scan.devices, scan.observations)
+        save_routing_plan(context.run_dir, plan)
+        fast_ids = plan.fast_path_ids
+        llm_devices = [d for d in scan.devices if str(d.get("id") or "unknown") not in fast_ids]
+        summary = plan.to_dict()["summary"]
+        print(
+            f"\n{'=' * 60}\nPHASE 3b: HYBRID ROUTING "
+            f"({summary['fast_path_count']} fast-path · {summary['deep_path_count']} deep-path LLM · "
+            f"{summary['llm_devices_saved_pct']}% LLM calls saved)\n{'=' * 60}\n"
+        )
+        for device in scan.devices:
+            dev_id = str(device.get("id") or "unknown")
+            if dev_id not in fast_ids:
+                continue
+            context.services.persist_findings(device, scan.observations)
+            print(f"  [Fast-Path] {dev_id} ({device.get('ip', 'unknown')}): canonical scanner findings kept")
+            if context.emit:
+                context.emit({
+                    "type": "device_done",
+                    "device_id": dev_id,
+                    "device_ip": device.get("ip", "unknown"),
+                    "phase": 3,
+                    "turns": 0,
+                    "route": "fast_path",
+                    "run_dir": str(context.run_dir),
+                })
+            fast_path_results.append(DeviceResult(dev_id))
+        if not llm_devices:
+            return DeviceAnalysisResult(tuple(fast_path_results), 1)
+    else:
+        print(f"\n{'=' * 60}\nPHASE 3b: LLM ANALYSIS ({len(scan.devices)} devices)\n{'=' * 60}\n")
+
     setup = prepare_analysis(context)
-    worker_count = analysis_worker_count(context, len(scan.devices))
-    if worker_count == 1 and len(scan.devices) > 1:
+    worker_count = analysis_worker_count(context, len(llm_devices))
+    if worker_count == 1 and len(llm_devices) > 1:
         log.info("Phase 3: serial device analysis (provider=%s, workers=1)",
                  getattr(context.provider, "provider", "unknown"))
 
@@ -522,5 +563,5 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
 
     # Workers own only their device outcome; the coordinator builds accounting.
     with ThreadPoolExecutor(max_workers=worker_count) as pool:
-        outcomes = tuple(pool.map(bind_graph_callable(context.graph, worker), enumerate(scan.devices)))
-    return DeviceAnalysisResult(outcomes, worker_count)
+        outcomes = tuple(pool.map(bind_graph_callable(context.graph, worker), enumerate(llm_devices)))
+    return DeviceAnalysisResult(tuple(fast_path_results) + outcomes, worker_count)
