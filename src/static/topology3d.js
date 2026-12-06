@@ -7,13 +7,13 @@
 
   // Flat face colors (top / left / right) so blocks read the same from any angle
   const FAM = {
-    router: { name: 'Routeur',                   top: '#AFA9EC', left: '#7F77DD', right: '#534AB7', h: 1.0 },
-    iot:    { name: 'Service IoT',               top: '#5DCAA5', left: '#1D9E75', right: '#0F6E56', h: 1.5 },
-    pivot:  { name: 'Service (chaîne de pivot)', top: '#5DCAA5', left: '#1D9E75', right: '#0F6E56', h: 1.5 },
-    it:     { name: 'Service IT',                top: '#85B7EB', left: '#378ADD', right: '#185FA5', h: 1.5 },
-    ot:     { name: 'Service OT / industriel',   top: '#F0997B', left: '#D85A30', right: '#993C1D', h: 1.5 },
-    cloud:  { name: 'Service cloud / API',       top: '#ED93B1', left: '#D4537E', right: '#993556', h: 1.5 },
-    audit:  { name: "Poste d'audit",             top: '#D3D1C7', left: '#888780', right: '#5F5E5A', h: 1.3 },
+    router: { name: 'Router',                 top: '#AFA9EC', left: '#7F77DD', right: '#534AB7', h: 1.0 },
+    iot:    { name: 'IoT Service',            top: '#5DCAA5', left: '#1D9E75', right: '#0F6E56', h: 1.5 },
+    pivot:  { name: 'Pivot Service',          top: '#5DCAA5', left: '#1D9E75', right: '#0F6E56', h: 1.5 },
+    it:     { name: 'IT Service',             top: '#85B7EB', left: '#378ADD', right: '#185FA5', h: 1.5 },
+    ot:     { name: 'OT / Industrial',        top: '#F0997B', left: '#D85A30', right: '#993C1D', h: 1.5 },
+    cloud:  { name: 'Cloud / API',            top: '#ED93B1', left: '#D4537E', right: '#993556', h: 1.5 },
+    audit:  { name: 'Audit Probe',            top: '#D3D1C7', left: '#888780', right: '#5F5E5A', h: 1.3 },
   };
   const PATH = '#EF9F27', FLOW = '#85B7EB';
   const GRID = 4.2, PAD = 2.4, GAP_X = 5, GAP_Z = 9, SLAB = 0.4;
@@ -43,11 +43,11 @@
     host.innerHTML = `
       <div class="t3d-stage"></div>
       <div class="t3d-tools">
-        <button type="button" class="t3d-btn" data-act="iso">Vue isométrique</button>
-        <button type="button" class="t3d-btn" data-act="ip" aria-pressed="true">Adresses IP</button>
+        <button type="button" class="t3d-btn" data-act="iso">Isometric view</button>
+        <button type="button" class="t3d-btn" data-act="ip" aria-pressed="true">IP addresses</button>
       </div>
       <div class="t3d-legend"></div>
-      <div class="t3d-hint">Clic gauche : tourner · clic droit : déplacer · molette : zoom · clic sur un équipement : détails</div>`;
+      <div class="t3d-hint">Left-drag: rotate · Right-drag: pan · Scroll: zoom · Click host: details</div>`;
     stage = host.querySelector('.t3d-stage');
     legendEl = host.querySelector('.t3d-legend');
     renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -181,16 +181,16 @@
       x += Math.max(...col.map(z => z.w)) + GAP_X;
     }
     const placed = Object.values(zones).filter(z => z.x0 !== undefined);
-    const audit = { id: AUDIT_ID, name: "poste d'audit", fam: 'audit', ip: '', pos: new THREE.Vector3(main.x0 - 5, 0, main.z0 + 1) };
+    const audit = { id: AUDIT_ID, name: 'audit probe', fam: 'audit', ip: '', pos: new THREE.Vector3(main.x0 - 5, 0, main.z0 + 1) };
     nodes.push(audit); byId.attacker = audit; byId[AUDIT_ID] = audit;
     return { nodes: nodes.filter(n => n.pos), byId, zones: placed, router, main, audit };
   }
 
   function zoneText(z) {
     const net = `${z.s}.0/24`, name = z.vlan ? 'VLAN ' + z.vlan : net;
-    if (z.main) return { title: 'Réseau principal', sub: `${net} · routé` };
-    if (z.iso) return { title: `${name} · isolé`, sub: `joignable via ${z.bridges.map(b => displayName(b.id)).join(', ')}` };
-    return { title: `${name} · routé`, sub: `${net} · via le routeur` };
+    if (z.main) return { title: 'Main network', sub: `${net} · routed` };
+    if (z.iso) return { title: `${name} · isolated`, sub: `reachable via ${z.bridges.map(b => displayName(b.id)).join(', ')}` };
+    return { title: `${name} · routed`, sub: `${net} · via router` };
   }
 
   // ---------- build ----------
@@ -222,7 +222,7 @@
       const mesh = add(flatBox(n.fam === 'router' ? 1.6 : 1.5, f.h, n.fam === 'router' ? 1.6 : 1.5, f));
       mesh.position.set(n.pos.x, f.h / 2, n.pos.z); mesh.userData.node = n; meshes.push(mesh); n.mesh = mesh;
       const ip = n.ip ? `<small class="t3d-ip">${esc(shortIp(n.ip))}${n.ip2 ? ' · ' + esc(shortIp(n.ip2)) : ''}</small>` : '';
-      const name = n.fam === 'router' ? 'routeur' : n.name || displayName(n.id);
+      const name = n.fam === 'router' ? 'router' : n.name || displayName(n.id);
       n.label = label(`${esc(name)}${ip}`, '', new THREE.Vector3(n.pos.x, f.h + 1.7, n.pos.z));
     }
 
@@ -271,9 +271,9 @@
   function renderLegend() {
     const { L, links } = state;
     let h = [...new Set(L.nodes.map(n => n.fam))].map(f => `<span><i class="t3d-cube" style="background:${FAM[f].left}"></i>${FAM[f].name}</span>`).join('');
-    if (links.some(e => e.enforcement || e.type === 'intrusion')) h += `<span><i class="t3d-arrow" style="color:${PATH}"></i>chemin d'attaque déclaré</span>`;
-    if (links.some(e => !e.enforcement && e.type !== 'intrusion')) h += `<span><i class="t3d-arrow" style="color:${FLOW}"></i>flux déclaré (protocole au clic)</span>`;
-    if (L.nodes.some(n => n.ip2)) h += '<span><i class="t3d-plank"></i>passerelle (2 interfaces)</span>';
+    if (links.some(e => e.enforcement || e.type === 'intrusion')) h += `<span><i class="t3d-arrow" style="color:${PATH}"></i>declared attack path</span>`;
+    if (links.some(e => !e.enforcement && e.type !== 'intrusion')) h += `<span><i class="t3d-arrow" style="color:${FLOW}"></i>declared flow</span>`;
+    if (L.nodes.some(n => n.ip2)) h += '<span><i class="t3d-plank"></i>gateway (dual-homed)</span>';
     legendEl.innerHTML = h;
   }
 
@@ -346,7 +346,7 @@
     if (!n || !n.label || !n.label.element) return;
     let pill = n.label.element.querySelector('.t3d-sev-pill');
     const txt = n._replayCompromised
-      ? `⚡ COMPROMIS${n._replayConf ? ' · ' + n._replayConf + '✓' : ''}`
+      ? `⚡ COMPROMISED${n._replayConf ? ' · ' + n._replayConf + '✓' : ''}`
       : (n._replayConf ? `${n._replaySev || 'VULN'} · ${n._replayConf}✓` : '');
     if (!txt) {
       if (pill) pill.remove();

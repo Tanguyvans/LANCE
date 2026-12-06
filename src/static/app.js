@@ -5136,6 +5136,8 @@ function _replayUpdateUI() {
   if (fill) fill.style.width = `${pct}%`;
   if (txt) txt.textContent = `${_replay.idx}/${total}`;
   if (toggle) toggle.textContent = _replay.paused ? '▶' : '⏸';
+  const dot = document.getElementById('replay-live-dot');
+  if (dot && dot.classList) dot.classList.toggle('paused', _replay.paused);
   const kTools = document.getElementById('rkpi-tools');
   const kHyp = document.getElementById('rkpi-hyp');
   const kConf = document.getElementById('rkpi-conf');
@@ -5165,7 +5167,7 @@ function _replayRenderChapters() {
     b.className = 'replay-chap';
     if (b.dataset) b.dataset.phase = String(p);
     b.textContent = `P${p}`;
-    b.title = `Aller directement à la Phase ${p}`;
+    b.title = `Jump to Phase ${p}`;
     if (typeof b.addEventListener === 'function') {
       b.addEventListener('click', () => replaySeekTo(_replay.phaseOffsets[String(p)] || 0));
     }
@@ -5251,9 +5253,15 @@ function _replayHighlightNode(deviceKey, severity, optsFlag) {
   _replayPulseNode(deviceKey, color);
 }
 
+function _replaySetStage(text) {
+  const el = document.getElementById('replay-stage-label');
+  if (el) el.textContent = text;
+}
+
 function _replayApplyEvent(ev, silent) {
   if (ev.phase) _replay.curPhase = Number(ev.phase) || _replay.curPhase;
   if (ev.type === 'phase_start') {
+    _replaySetStage(`PHASE ${ev.phase} · ${ev.name || ''}`);
     if (typeof setPhasePill === 'function') setPhasePill(ev.phase, 'running');
     if (!silent && typeof addLog === 'function') addLog({ type: 'phase_start', phase: ev.phase, name: ev.name });
   } else if (ev.type === 'phase_done') {
@@ -5266,6 +5274,7 @@ function _replayApplyEvent(ev, silent) {
   } else if (ev.type === 'tool_call') {
     _replay.kpis.tools += 1;
     if (!silent) {
+      _replaySetStage(`PHASE ${ev.phase} · ${ev.tool}${ev.target ? ' → ' + ev.target : ''}`);
       const pColor = ev.phase >= 4 ? '#f97316' : '#38bdf8';
       if (ev.target) _replayPulseNode(ev.target, pColor);
       if (typeof addLog === 'function') {
@@ -5284,29 +5293,35 @@ function _replayApplyEvent(ev, silent) {
     const sub = [ev.device, svcPort].filter(Boolean).join(' · ');
     _replayPrependCard(
       ev.severity,
-      ev.verified ? '✓ CONFIRMÉE' : 'HYPOTHÈSE',
+      ev.verified ? '✓ CONFIRMED' : 'HYPOTHESIS',
       ev.verified ? 'ok' : 'hyp',
       `${ev.severity} — ${ev.title}`,
       sub,
       ev.proof || ''
     );
-    if (!silent && typeof addLog === 'function') {
-      const tag = ev.verified ? '✓ CONFIRMED' : 'HYPOTHESIS';
-      addLog({
-        type: 'info',
-        message: `[Phase ${ev.phase} · ${tag}] [${ev.severity}] ${ev.device} — ${ev.title}`,
-      });
+    if (!silent) {
+      _replaySetStage(`PHASE ${ev.phase} · ${ev.verified ? '✓ CONFIRMED' : 'HYPOTHESIS'} on ${ev.device}`);
+      if (typeof addLog === 'function') {
+        const tag = ev.verified ? '✓ CONFIRMED' : 'HYPOTHESIS';
+        addLog({
+          type: 'info',
+          message: `[Phase ${ev.phase} · ${tag}] [${ev.severity}] ${ev.device} — ${ev.title}`,
+        });
+      }
     }
   } else if (ev.type === 'credential') {
     const pair = ev.secret ? `${ev.user}:${ev.secret}` : ev.user;
     _replayAddCredChip(`🔑 ${pair} ← ${ev.source}`, false);
-    if (!silent) _replayPulseNode(ev.source, '#fbbf24');
+    if (!silent) {
+      _replaySetStage(`PHASE 5 · 🔑 CREDENTIAL HARVESTED on ${ev.source}`);
+      _replayPulseNode(ev.source, '#fbbf24');
+    }
     _replayPrependCard(
       'HIGH',
       '🔑 CREDENTIAL',
       'hyp',
       `${pair}`,
-      `Récolté sur ${ev.source}${ev.service ? ' (' + ev.service + ')' : ''}`,
+      `Harvested on ${ev.source}${ev.service ? ' (' + ev.service + ')' : ''}`,
       ''
     );
   } else if (ev.type === 'intrusion') {
@@ -5317,15 +5332,18 @@ function _replayApplyEvent(ev, silent) {
       'CRITICAL',
       '⚡ INTRUSION',
       'intr',
-      `${ev.device} compromis`,
-      'Phase 5 · Accès confirmé',
+      `${ev.device} compromised`,
+      'Phase 5 · Confirmed access',
       ev.detail || ''
     );
-    if (!silent && typeof addLog === 'function') {
-      addLog({
-        type: 'info',
-        message: `[Phase 5 · INTRUSION] ${ev.device} — ${ev.detail}`,
-      });
+    if (!silent) {
+      _replaySetStage(`PHASE 5 · ⚡ ${ev.device} COMPROMISED`);
+      if (typeof addLog === 'function') {
+        addLog({
+          type: 'info',
+          message: `[Phase 5 · INTRUSION] ${ev.device} — ${ev.detail}`,
+        });
+      }
     }
   }
 }
@@ -5365,10 +5383,11 @@ function _replayStep() {
 
   if (ev.type === 'replay_done') {
     const s = ev.summary || {};
+    _replaySetStage(`REPLAY COMPLETE · ${s.confirmed_findings || 0} CONFIRMED`);
     if (typeof addLog === 'function') {
       addLog({
         type: 'info',
-        message: `Replay terminé — ${s.total_tools || 0} outils · ${s.phase3_findings || 0} hypothèses · ${s.confirmed_findings || 0} confirmées`,
+        message: `Replay complete — ${s.total_tools || 0} tools · ${s.phase3_findings || 0} hypotheses · ${s.confirmed_findings || 0} confirmed`,
       });
     }
     if (_replay.runId && typeof fetchVulnResults === 'function') {
@@ -5438,7 +5457,7 @@ async function startRunReplay(runId) {
     if (typeof addLog === 'function') {
       addLog({
         type: 'info',
-        message: `▶ Replay démo : ${runId} (${data.model || 'run enregistré'} · ${data.event_count} événements)`,
+        message: `▶ Demo Replay: ${runId} (${data.model || 'recorded run'} · ${data.event_count} events)`,
       });
     }
     _replay.active = true;
