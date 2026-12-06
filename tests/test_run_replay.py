@@ -106,7 +106,9 @@ def test_run_replay_extracts_confirmed_from_phase4_tests_schema(tmp_path, monkey
     client = TestClient(app)
     resp = client.get(f"/api/runs/{run_id}/replay")
     assert resp.status_code == 200
-    events = resp.json()["events"]
+    body = resp.json()
+    assert "4" in body["phase_offsets"]
+    events = body["events"]
     assert events[-1]["summary"]["confirmed_findings"] == 1
     confirmed = [e for e in events if e["type"] == "finding" and e.get("verified")]
     assert len(confirmed) == 1
@@ -121,7 +123,11 @@ def test_replay_controls_present_in_static_assets():
     js3d = (root / "src" / "static" / "topology3d.js").read_text(encoding="utf-8")
     assert 'id="btn-replay-run"' in html
     assert 'id="replay-bar"' in html
+    assert 'id="replay-feed"' in html
+    assert 'id="replay-chapters"' in html
     assert "function startRunReplay" in js
+    assert "function replaySeekTo" in js
     assert "name: ev.tool" in js
     assert "setNodeSeverity" in js3d
+    assert "pulseNode" in js3d
     assert "/replay" in js

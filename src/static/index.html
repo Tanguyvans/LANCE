@@ -392,16 +392,31 @@
             <button id="btn-replay-run" class="btn-replay" type="button" title="Rejouer les logs et les failles en mode démo" hidden>▶ Replay</button>
           </div>
           <div id="replay-bar" class="replay-bar" hidden>
-            <button id="btn-replay-toggle" type="button" class="replay-ctrl" title="Pause / Reprendre">⏸</button>
-            <button id="btn-replay-stop" type="button" class="replay-ctrl" title="Arrêter">⏹</button>
-            <select id="sel-replay-speed" class="replay-speed" aria-label="Vitesse de replay">
-              <option value="650">1×</option>
-              <option value="180" selected>5×</option>
-              <option value="45">20×</option>
-            </select>
-            <div class="replay-progress"><div id="replay-progress-fill" class="replay-progress-fill"></div></div>
-            <span id="replay-progress-text" class="replay-progress-text">0/0</span>
+            <div class="replay-row">
+              <button id="btn-replay-toggle" type="button" class="replay-ctrl" title="Pause / Reprendre">⏸</button>
+              <button id="btn-replay-stop" type="button" class="replay-ctrl" title="Arrêter">⏹</button>
+              <select id="sel-replay-speed" class="replay-speed" aria-label="Vitesse de replay">
+                <option value="650">1×</option>
+                <option value="180" selected>5×</option>
+                <option value="45">20×</option>
+              </select>
+              <div id="replay-progress" class="replay-progress" title="Cliquer pour naviguer"><div id="replay-progress-fill" class="replay-progress-fill"></div></div>
+              <span id="replay-progress-text" class="replay-progress-text">0/0</span>
+              <label class="replay-crit-toggle" title="Mettre en pause sur chaque faille CRITIQUE ou intrusion">
+                <input type="checkbox" id="chk-replay-pause-crit" /> ⏸ Crit
+              </label>
+            </div>
+            <div class="replay-row replay-meta-row">
+              <div id="replay-chapters" class="replay-chapters" aria-label="Chapitres par phase"></div>
+              <div class="replay-kpis">
+                <span class="replay-kpi" title="Outils exécutés">🔧 <b id="rkpi-tools">0</b></span>
+                <span class="replay-kpi" title="Hypothèses Phase 3">🔍 <b id="rkpi-hyp">0</b></span>
+                <span class="replay-kpi rkpi-ok" title="Failles confirmées Phase 4">✓ <b id="rkpi-conf">0</b></span>
+                <span class="replay-kpi rkpi-crit" title="Hôtes compromis Phase 5">⚡ <b id="rkpi-comp">0</b></span>
+              </div>
+            </div>
           </div>
+          <div id="replay-feed" class="replay-feed" hidden aria-live="polite"></div>
           <div id="detail-tabs" role="tablist" aria-label="Détail du run">
             <button class="detail-tab active" data-tab="info" role="tab" aria-selected="true" id="tab-info" aria-controls="detail-panel-info">Info</button>
             <button class="detail-tab" data-tab="files" role="tab" aria-selected="false" id="tab-files" aria-controls="detail-panel-files">Fichiers</button>

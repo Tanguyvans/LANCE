@@ -1274,10 +1274,17 @@ def _extract_replay_findings(data: Any, *, verified_only: bool = False) -> list[
             or entry.get("id")
             or "Finding"
         )[:120]
+        evidence_raw = str(entry.get("evidence") or entry.get("details") or "").strip()
+        proof = " ".join(evidence_raw.splitlines()[:2]).strip()[:140]
+        service = str(entry.get("service") or "").strip()
+        port = entry.get("port")
         items.append({
             "device": device,
             "severity": severity,
             "title": title,
+            "service": service,
+            "port": port,
+            "proof": proof,
             "verified": is_confirmed,
             "status": status or ("confirmed" if is_confirmed else "candidate"),
         })
@@ -1330,12 +1337,21 @@ def get_run_replay(run_id: str):
                         p_num = 2
                     p_num = min(max(p_num, 1), 6)
                     tool_name = str(rec.get("tool") or rec.get("tool_name") or rec.get("name") or "tool")
-                    detail = _summarize_tool_args(rec.get("args") or rec.get("arguments") or rec.get("input"))
+                    raw_args = rec.get("args") or rec.get("arguments") or rec.get("input")
+                    detail = _summarize_tool_args(raw_args)
+                    target_val = ""
+                    if isinstance(raw_args, dict):
+                        for tk in ("target", "ip", "host", "broker", "device_id", "url"):
+                            v = raw_args.get(tk)
+                            if v:
+                                target_val = str(v)
+                                break
                     ok = not bool(rec.get("error")) and rec.get("ok") is not False
                     tools_by_phase[p_num].append({
                         "type": "tool_call",
                         "phase": p_num,
                         "tool": tool_name,
+                        "target": target_val[:120],
                         "detail": detail,
                         "ok": ok,
                         "timestamp": rec.get("timestamp"),
@@ -1352,6 +1368,7 @@ def get_run_replay(run_id: str):
     has_report = (run_dir / "06_report.md").is_file()
 
     events: list[dict[str, Any]] = []
+    phase_offsets: dict[str, int] = {}
     for p_num in range(1, 7):
         key, label = phase_names[p_num]
         p_tools = tools_by_phase[p_num]
@@ -1366,6 +1383,7 @@ def get_run_replay(run_id: str):
         if not has_content:
             continue
 
+        phase_offsets[str(p_num)] = len(events)
         events.append({"type": "phase_start", "phase": p_num, "name": label})
 
         # Keep demo playback brisk: sample evenly if a single phase has >45 tool calls.
@@ -1386,8 +1404,8 @@ def get_run_replay(run_id: str):
         elif p_num == 5:
             for comp in compromised[:15]:
                 if isinstance(comp, dict):
-                    dev = str(comp.get("device_id") or comp.get("ip") or comp.get("host") or "target")
-                    access = str(comp.get("access_level") or comp.get("method") or "access")
+                    dev = str(comp.get("device_id") or comp.get("device_ip") or comp.get("ip") or comp.get("host") or "target")
+                    access = str(comp.get("access_method") or comp.get("access_level") or comp.get("method") or "access")
                     events.append({"type": "intrusion", "phase": 5, "device": dev, "detail": access})
 
         done_status = "completed"
@@ -1415,6 +1433,7 @@ def get_run_replay(run_id: str):
         "status": meta.get("status") or _run_status(run_dir),
         "has_report": has_report,
         "event_count": len(events),
+        "phase_offsets": phase_offsets,
         "events": events,
     }
 

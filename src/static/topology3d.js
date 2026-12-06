@@ -73,7 +73,12 @@
     };
     bindPicking();
     (function tick() {
-      if (!host.hidden) { controls.update(); renderer.render(scene, camera); labels.render(scene, camera); }
+      if (!host.hidden) {
+        updatePulses();
+        controls.update();
+        renderer.render(scene, camera);
+        labels.render(scene, camera);
+      }
       requestAnimationFrame(tick);
     })();
   }
@@ -357,12 +362,85 @@
       }
     }
   }
+  const activePulses = [];
+  function findNodeByKey(deviceKey) {
+    if (!state || !deviceKey) return null;
+    const needle = String(deviceKey).toLowerCase();
+    for (const n of state.L.nodes) {
+      const id = String(n.id || '').toLowerCase();
+      const ip = String(n.ip || '').toLowerCase();
+      const ip2 = String(n.ip2 || '').toLowerCase();
+      const nm = String(n.name || '').toLowerCase();
+      if (id === needle || ip === needle || ip2 === needle ||
+          (ip && needle.includes(ip)) || (nm && needle.includes(nm)) || (id && id.includes(needle))) {
+        return n;
+      }
+    }
+    return null;
+  }
+  function pulseNode(deviceKey, colorHex = '#38bdf8') {
+    if (!state || !world) return;
+    const target = findNodeByKey(deviceKey);
+    if (!target || !target.pos) return;
+    const col = C(colorHex);
+    // Expanding glowing ring around the target cube
+    const ringGeo = new THREE.RingGeometry(0.95, 1.35, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(target.pos.x, 0.08, target.pos.z);
+    world.add(ring);
+
+    // Optional animated beam from audit station to target
+    let beam = null;
+    const auditNode = state.L.nodes.find(n => n.fam === 'audit');
+    if (auditNode && auditNode !== target && auditNode.pos) {
+      const p0 = new THREE.Vector3(auditNode.pos.x, 1.1, auditNode.pos.z);
+      const p1 = new THREE.Vector3(target.pos.x, 1.1, target.pos.z);
+      const mid = p0.clone().lerp(p1, 0.5);
+      mid.y += 1.6;
+      const curve = new THREE.QuadraticBezierCurve3(p0, mid, p1);
+      const bGeo = new THREE.TubeGeometry(curve, 16, 0.09, 6, false);
+      const bMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false });
+      beam = new THREE.Mesh(bGeo, bMat);
+      world.add(beam);
+    }
+    activePulses.push({ ring, beam, t0: performance.now(), dur: 700 });
+  }
+  function updatePulses() {
+    if (!activePulses.length) return;
+    const now = performance.now();
+    for (let i = activePulses.length - 1; i >= 0; i--) {
+      const p = activePulses[i];
+      const u = (now - p.t0) / p.dur;
+      if (u >= 1) {
+        if (world) {
+          world.remove(p.ring);
+          if (p.beam) world.remove(p.beam);
+        }
+        p.ring.geometry.dispose(); p.ring.material.dispose();
+        if (p.beam) { p.beam.geometry.dispose(); p.beam.material.dispose(); }
+        activePulses.splice(i, 1);
+      } else {
+        const sc = 1 + u * 1.45;
+        p.ring.scale.set(sc, sc, sc);
+        p.ring.material.opacity = (1 - u) * 0.95;
+        if (p.beam) p.beam.material.opacity = (1 - u) * 0.85;
+      }
+    }
+  }
   function clearHighlights() {
     if (!state) return;
     for (const n of state.L.nodes) {
       delete n._replaySev;
       const f = FAM[n.fam];
       if (f) applyBoxPalette(n.mesh, f);
+    }
+    while (activePulses.length) {
+      const p = activePulses.pop();
+      if (world) { world.remove(p.ring); if (p.beam) world.remove(p.beam); }
+      p.ring.geometry.dispose(); p.ring.material.dispose();
+      if (p.beam) { p.beam.geometry.dispose(); p.beam.material.dispose(); }
     }
   }
 
@@ -377,6 +455,7 @@
     hide() { if (host) host.hidden = true; },
     clearSelection() { highlight(null); },
     setNodeSeverity,
+    pulseNode,
     clearHighlights,
   };
 })();

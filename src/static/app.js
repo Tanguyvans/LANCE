@@ -5099,8 +5099,11 @@ const _replay = {
   paused: false,
   runId: null,
   events: [],
+  phaseOffsets: {},
+  curPhase: 0,
   idx: 0,
   timer: null,
+  kpis: { tools: 0, hyp: 0, conf: 0, comp: 0 },
 };
 
 const _REPLAY_SEV_RANK = { INFO: 1, LOW: 2, MEDIUM: 3, HIGH: 4, CRITICAL: 5 };
@@ -5112,18 +5115,103 @@ const _REPLAY_SEV_COLOR = {
   INFO: '#64748b',
 };
 
+function _replayEscape(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 function _replayUpdateUI() {
   const bar = document.getElementById('replay-bar');
+  const feed = document.getElementById('replay-feed');
   const fill = document.getElementById('replay-progress-fill');
   const txt = document.getElementById('replay-progress-text');
   const toggle = document.getElementById('btn-replay-toggle');
   if (!bar) return;
   bar.hidden = !_replay.active;
+  if (feed) feed.hidden = !_replay.active;
   const total = _replay.events.length;
   const pct = total > 0 ? Math.min(100, Math.round((_replay.idx / total) * 100)) : 0;
   if (fill) fill.style.width = `${pct}%`;
   if (txt) txt.textContent = `${_replay.idx}/${total}`;
   if (toggle) toggle.textContent = _replay.paused ? '▶' : '⏸';
+  const kTools = document.getElementById('rkpi-tools');
+  const kHyp = document.getElementById('rkpi-hyp');
+  const kConf = document.getElementById('rkpi-conf');
+  const kComp = document.getElementById('rkpi-comp');
+  if (kTools) kTools.textContent = String(_replay.kpis.tools);
+  if (kHyp) kHyp.textContent = String(_replay.kpis.hyp);
+  if (kConf) kConf.textContent = String(_replay.kpis.conf);
+  if (kComp) kComp.textContent = String(_replay.kpis.comp);
+  const chapBox = document.getElementById('replay-chapters');
+  if (chapBox && typeof chapBox.querySelectorAll === 'function') {
+    chapBox.querySelectorAll('.replay-chap').forEach(btn => {
+      if (btn.classList && btn.dataset) {
+        btn.classList.toggle('active', Number(btn.dataset.phase) === _replay.curPhase);
+      }
+    });
+  }
+}
+
+function _replayRenderChapters() {
+  const box = document.getElementById('replay-chapters');
+  if (!box) return;
+  box.innerHTML = '';
+  const phases = Object.keys(_replay.phaseOffsets || {}).map(Number).sort((a, b) => a - b);
+  for (const p of phases) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'replay-chap';
+    if (b.dataset) b.dataset.phase = String(p);
+    b.textContent = `P${p}`;
+    b.title = `Aller directement à la Phase ${p}`;
+    if (typeof b.addEventListener === 'function') {
+      b.addEventListener('click', () => replaySeekTo(_replay.phaseOffsets[String(p)] || 0));
+    }
+    box.appendChild(b);
+  }
+}
+
+function _replayPrependCard(sev, badgeText, badgeCls, title, subtitle, proof) {
+  const feed = document.getElementById('replay-feed');
+  if (!feed) return;
+  const card = document.createElement('div');
+  card.className = `replay-card sev-${sev || 'INFO'}`;
+  card.innerHTML =
+    `<div class="replay-card-head">` +
+      `<span class="replay-card-title">${_replayEscape(title)}</span>` +
+      `<span class="replay-badge ${badgeCls}">${_replayEscape(badgeText)}</span>` +
+    `</div>` +
+    (subtitle ? `<div style="color:var(--muted);font-size:10px">${_replayEscape(subtitle)}</div>` : '') +
+    (proof ? `<div class="replay-card-proof">${_replayEscape(proof)}</div>` : '');
+  if (feed.firstChild) feed.insertBefore(card, feed.firstChild);
+  else feed.appendChild(card);
+  while (feed.children && feed.children.length > 25) {
+    feed.removeChild(feed.lastChild);
+  }
+}
+
+function _replayPulseNode(deviceKey, colorHex) {
+  if (!deviceKey) return;
+  const needle = String(deviceKey).toLowerCase();
+  if (typeof cy !== 'undefined' && cy) {
+    cy.nodes().forEach(node => {
+      const id = String(node.id() || '').toLowerCase();
+      const ip = String(node.data('ip') || '').toLowerCase();
+      const lbl = String(node.data('label') || '').toLowerCase();
+      if (id === needle || ip === needle || (ip && needle.includes(ip)) || lbl.includes(needle)) {
+        node.style('border-width', '5px');
+        node.style('border-color', colorHex || '#38bdf8');
+        setTimeout(() => {
+          try { node.style('border-width', '2px'); } catch (_) {}
+        }, 420);
+      }
+    });
+  }
+  if (typeof window !== 'undefined' && window.Topology3D && typeof window.Topology3D.pulseNode === 'function') {
+    window.Topology3D.pulseNode(deviceKey, colorHex || '#38bdf8');
+  }
 }
 
 function _replayHighlightNode(deviceKey, severity) {
@@ -5131,6 +5219,7 @@ function _replayHighlightNode(deviceKey, severity) {
   const needle = String(deviceKey).toLowerCase();
   const sev = String(severity || 'INFO').toUpperCase();
   const rank = _REPLAY_SEV_RANK[sev] || 1;
+  const color = _REPLAY_SEV_COLOR[sev] || '#3b82f6';
   if (typeof cy !== 'undefined' && cy) {
     cy.nodes().forEach(node => {
       const id = String(node.id() || '').toLowerCase();
@@ -5140,7 +5229,6 @@ function _replayHighlightNode(deviceKey, severity) {
         const curRank = _REPLAY_SEV_RANK[node.data('_replaySev') || ''] || 0;
         if (rank >= curRank) {
           node.data('_replaySev', sev);
-          const color = _REPLAY_SEV_COLOR[sev] || '#3b82f6';
           node.style('background-color', color);
           node.style('border-color', color);
         }
@@ -5150,6 +5238,95 @@ function _replayHighlightNode(deviceKey, severity) {
   if (typeof window !== 'undefined' && window.Topology3D && typeof window.Topology3D.setNodeSeverity === 'function') {
     window.Topology3D.setNodeSeverity(deviceKey, sev);
   }
+  _replayPulseNode(deviceKey, color);
+}
+
+function _replayApplyEvent(ev, silent) {
+  if (ev.phase) _replay.curPhase = Number(ev.phase) || _replay.curPhase;
+  if (ev.type === 'phase_start') {
+    if (typeof setPhasePill === 'function') setPhasePill(ev.phase, 'running');
+    if (!silent && typeof addLog === 'function') addLog({ type: 'phase_start', phase: ev.phase, name: ev.name });
+  } else if (ev.type === 'phase_done') {
+    if (typeof setPhasePill === 'function') {
+      setPhasePill(ev.phase, ev.status === 'failed' ? 'failed' : 'done');
+    }
+    if (!silent && typeof addLog === 'function') {
+      addLog({ type: 'phase_done', phase: ev.phase, name: ev.name, status: ev.status });
+    }
+  } else if (ev.type === 'tool_call') {
+    _replay.kpis.tools += 1;
+    if (!silent) {
+      const pColor = ev.phase >= 4 ? '#f97316' : '#38bdf8';
+      if (ev.target) _replayPulseNode(ev.target, pColor);
+      if (typeof addLog === 'function') {
+        addLog({
+          type: 'tool_call',
+          name: ev.tool,
+          args: ev.detail ? { target: ev.detail } : {},
+        });
+      }
+    }
+  } else if (ev.type === 'finding') {
+    if (ev.verified) _replay.kpis.conf += 1;
+    else _replay.kpis.hyp += 1;
+    _replayHighlightNode(ev.device, ev.severity);
+    const svcPort = ev.service ? `${ev.service}${ev.port ? ':' + ev.port : ''}` : '';
+    const sub = [ev.device, svcPort].filter(Boolean).join(' · ');
+    _replayPrependCard(
+      ev.severity,
+      ev.verified ? '✓ CONFIRMÉE' : 'HYPOTHÈSE',
+      ev.verified ? 'ok' : 'hyp',
+      `${ev.severity} — ${ev.title}`,
+      sub,
+      ev.proof || ''
+    );
+    if (!silent && typeof addLog === 'function') {
+      const tag = ev.verified ? '✓ CONFIRMED' : 'HYPOTHESIS';
+      addLog({
+        type: 'info',
+        message: `[Phase ${ev.phase} · ${tag}] [${ev.severity}] ${ev.device} — ${ev.title}`,
+      });
+    }
+  } else if (ev.type === 'intrusion') {
+    _replay.kpis.comp += 1;
+    _replayHighlightNode(ev.device, 'CRITICAL');
+    _replayPrependCard(
+      'CRITICAL',
+      '⚡ INTRUSION',
+      'intr',
+      `${ev.device} compromis`,
+      'Phase 5 · Accès confirmé',
+      ev.detail || ''
+    );
+    if (!silent && typeof addLog === 'function') {
+      addLog({
+        type: 'info',
+        message: `[Phase 5 · INTRUSION] ${ev.device} — ${ev.detail}`,
+      });
+    }
+  }
+}
+
+function replaySeekTo(targetIdx) {
+  if (!_replay.active || !_replay.events.length) return;
+  if (_replay.timer) { clearTimeout(_replay.timer); _replay.timer = null; }
+  const clamped = Math.max(0, Math.min(_replay.events.length - 1, Number(targetIdx) || 0));
+  if (typeof resetNodeColors === 'function') resetNodeColors();
+  if (typeof cy !== 'undefined' && cy) cy.nodes().forEach(n => n.removeData('_replaySev'));
+  if (typeof window !== 'undefined' && window.Topology3D && typeof window.Topology3D.clearHighlights === 'function') {
+    window.Topology3D.clearHighlights();
+  }
+  if (typeof clearPhasePills === 'function') clearPhasePills();
+  const feed = document.getElementById('replay-feed');
+  if (feed) feed.innerHTML = '';
+  _replay.kpis = { tools: 0, hyp: 0, conf: 0, comp: 0 };
+  _replay.curPhase = 0;
+  for (let i = 0; i < clamped; i++) {
+    _replayApplyEvent(_replay.events[i], true);
+  }
+  _replay.idx = clamped;
+  _replayUpdateUI();
+  if (!_replay.paused) _replayStep();
 }
 
 function _replayStep() {
@@ -5160,44 +5337,8 @@ function _replayStep() {
     return;
   }
   const ev = _replay.events[_replay.idx++];
-  _replayUpdateUI();
 
-  if (ev.type === 'phase_start') {
-    if (typeof setPhasePill === 'function') setPhasePill(ev.phase, 'running');
-    if (typeof addLog === 'function') addLog({ type: 'phase_start', phase: ev.phase, name: ev.name });
-  } else if (ev.type === 'phase_done') {
-    if (typeof setPhasePill === 'function') {
-      setPhasePill(ev.phase, ev.status === 'failed' ? 'failed' : 'done');
-    }
-    if (typeof addLog === 'function') {
-      addLog({ type: 'phase_done', phase: ev.phase, name: ev.name, status: ev.status });
-    }
-  } else if (ev.type === 'tool_call') {
-    if (typeof addLog === 'function') {
-      addLog({
-        type: 'tool_call',
-        name: ev.tool,
-        args: ev.detail ? { target: ev.detail } : {},
-      });
-    }
-  } else if (ev.type === 'finding') {
-    _replayHighlightNode(ev.device, ev.severity);
-    const tag = ev.verified ? '✓ CONFIRMED' : 'HYPOTHESIS';
-    if (typeof addLog === 'function') {
-      addLog({
-        type: 'info',
-        message: `[Phase ${ev.phase} · ${tag}] [${ev.severity}] ${ev.device} — ${ev.title}`,
-      });
-    }
-  } else if (ev.type === 'intrusion') {
-    _replayHighlightNode(ev.device, 'CRITICAL');
-    if (typeof addLog === 'function') {
-      addLog({
-        type: 'info',
-        message: `[Phase 5 · INTRUSION] ${ev.device} — ${ev.detail}`,
-      });
-    }
-  } else if (ev.type === 'replay_done') {
+  if (ev.type === 'replay_done') {
     const s = ev.summary || {};
     if (typeof addLog === 'function') {
       addLog({
@@ -5216,6 +5357,20 @@ function _replayStep() {
     return;
   }
 
+  _replayApplyEvent(ev, false);
+  _replayUpdateUI();
+
+  // Optional auto-pause on CRITICAL confirmed finding or Phase 5 intrusion
+  const pauseCrit = document.getElementById('chk-replay-pause-crit');
+  if (
+    pauseCrit && pauseCrit.checked &&
+    ((ev.type === 'finding' && ev.verified && ev.severity === 'CRITICAL') || ev.type === 'intrusion')
+  ) {
+    _replay.paused = true;
+    _replayUpdateUI();
+    return;
+  }
+
   const speedEl = document.getElementById('sel-replay-speed');
   const delay = Number(speedEl ? speedEl.value : 180) || 180;
   _replay.timer = setTimeout(_replayStep, delay);
@@ -5229,7 +5384,12 @@ function stopRunReplay() {
   _replay.active = false;
   _replay.paused = false;
   _replay.events = [];
+  _replay.phaseOffsets = {};
+  _replay.curPhase = 0;
   _replay.idx = 0;
+  _replay.kpis = { tools: 0, hyp: 0, conf: 0, comp: 0 };
+  const feed = document.getElementById('replay-feed');
+  if (feed) feed.innerHTML = '';
   if (typeof window !== 'undefined' && window.Topology3D && typeof window.Topology3D.clearHighlights === 'function') {
     window.Topology3D.clearHighlights();
   }
@@ -5258,7 +5418,11 @@ async function startRunReplay(runId) {
     _replay.paused = false;
     _replay.runId = runId;
     _replay.events = data.events;
+    _replay.phaseOffsets = data.phase_offsets || {};
+    _replay.curPhase = 0;
     _replay.idx = 0;
+    _replay.kpis = { tools: 0, hyp: 0, conf: 0, comp: 0 };
+    _replayRenderChapters();
     _replayUpdateUI();
     _replayStep();
   } catch (err) {
@@ -5290,6 +5454,15 @@ async function startRunReplay(runId) {
       if (rid && typeof fetchVulnResults === 'function') {
         fetchVulnResults(rid).catch(() => {});
       }
+    });
+  }
+  const prog = document.getElementById('replay-progress');
+  if (prog && typeof prog.addEventListener === 'function') {
+    prog.addEventListener('click', e => {
+      if (!_replay.active || !_replay.events.length || typeof prog.getBoundingClientRect !== 'function') return;
+      const r = prog.getBoundingClientRect();
+      const ratio = r.width > 0 ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0;
+      replaySeekTo(Math.floor(ratio * (_replay.events.length - 1)));
     });
   }
 })();
