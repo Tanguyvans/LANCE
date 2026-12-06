@@ -120,6 +120,16 @@ def is_missing_user_query_error(exc: Exception) -> bool:
     )
 
 
+def is_malformed_tool_call_error(exc: Exception) -> bool:
+    """Detect provider-side malformed/truncated tool-call XML parse errors (e.g. Ollama HTTP 500)."""
+    if _status_code_for_exception(exc) not in {400, 500}:
+        return False
+    return (
+        (_exception_has_text(exc, "incomplete") and _exception_has_text(exc, "tool call"))
+        or _exception_has_text(exc, "xml syntax error")
+    )
+
+
 def deadline_remaining(deadline: float | None) -> float | None:
     """Return seconds remaining, or raise before a deadline-bounded call."""
     if deadline is None:

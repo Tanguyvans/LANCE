@@ -1198,9 +1198,22 @@ class LLMProvider:
                 ):
                     terminal_success = self._terminal_tool_succeeded(res)
                     if not terminal_success:
-                        completion_only = True
-                        finalization_only = True
-                        enter_finalization("rejected_save", turn + 1)
+                        if (
+                            isinstance(result_payload, dict)
+                            and result_payload.get("error_kind") == "intrusion_no_action"
+                        ):
+                            # The Phase 5 no-op gate refused a premature save
+                            # because no intrusion action has been attempted yet.
+                            # Reopen the full tool surface so the model can
+                            # execute an entry point instead of deadlocking in
+                            # save-only finalization mode.
+                            completion_only = False
+                            finalization_only = False
+                            force_any_tool_next_turn = True
+                        else:
+                            completion_only = True
+                            finalization_only = True
+                            enter_finalization("rejected_save", turn + 1)
                 if required_tool and tc.function.name == required_tool and terminal_success:
                     required_tool_called = True
                 if tc.function.name in {"save_deliverable", required_tool}:

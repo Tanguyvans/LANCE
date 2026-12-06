@@ -354,7 +354,7 @@ def analyze_full_device(
     if context.max_duration_s is not None and context.run_started is not None:
         audit_deadline = context.run_started + context.max_duration_s
         device_deadline = min(device_deadline, audit_deadline) if device_deadline is not None else audit_deadline
-    from src.agent.core.provider_transport import is_timeout_error
+    from src.agent.core.provider_transport import is_malformed_tool_call_error, is_timeout_error
     full_completion: dict = {}
     context.tracker.start_phase(f"analyze_{device_id}")
     try:
@@ -382,14 +382,20 @@ def analyze_full_device(
             completion_metadata=full_completion,
         )
     except Exception as exc:
-        if context.compact_local or not is_timeout_error(exc):
+        timed_out = is_timeout_error(exc)
+        malformed_tc = is_malformed_tool_call_error(exc)
+        if context.compact_local or not (timed_out or malformed_tc):
             raise
+        reason_label = "timed out" if timed_out else "hit malformed tool-call XML error"
         log.warning(
-            "Phase 3 analysis for %s timed out (%s); attempting bounded block recovery",
-            device_id, type(exc).__name__,
+            "Phase 3 analysis for %s %s (%s); attempting bounded block recovery",
+            device_id, reason_label, type(exc).__name__,
         )
-        full_completion["timed_out"] = True
-        result_text = f"(phase 3 timed out: {type(exc).__name__})"
+        if timed_out:
+            full_completion["timed_out"] = True
+        else:
+            full_completion["tool_call_error"] = True
+        result_text = f"(phase 3 {reason_label}: {type(exc).__name__})"
     usage = context.tracker.end_phase()
     promoted, validation_error = context.services.promoted_deliverable(
         device_id, deliverable_file, save_receipts[-1] if save_receipts else None
@@ -400,11 +406,14 @@ def analyze_full_device(
     if not promoted:
         if (not context.compact_local
                 and (block_recovery.had_truncation(full_completion)
-                     or bool(full_completion.get("timed_out")))):
+                     or bool(full_completion.get("timed_out"))
+                     or bool(full_completion.get("tool_call_error")))):
             log.warning(
                 "Phase 3 analysis for %s hit %s; attempting bounded block recovery",
                 device_id,
-                "request timeout" if full_completion.get("timed_out") else "output-budget truncation",
+                "request timeout" if full_completion.get("timed_out")
+                else ("malformed tool-call error" if full_completion.get("tool_call_error")
+                      else "output-budget truncation"),
             )
             context.services.recover_device(
                 device=device,
