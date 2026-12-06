@@ -278,6 +278,34 @@ def _request_timeout_for(provider: str) -> float:
     return API_TIMEOUT
 
 
+def _compact_messages_for_finalization(messages: list[dict]) -> int:
+    """Trim verbose tool/assistant payloads in-place when context is saturated.
+
+    Preserves message ordering and ``tool_call_id`` pairing so the next
+    finalization turn fits comfortably inside bounded local context windows
+    (e.g. 32k Ollama models on 15-device scenarios) with room to emit the
+    terminal ``save_deliverable`` call.
+    """
+    saved_chars = 0
+    for idx in range(2, len(messages)):
+        msg = messages[idx]
+        if not isinstance(msg, dict):
+            continue
+        role = msg.get("role")
+        content = msg.get("content")
+        if not isinstance(content, str):
+            continue
+        if role == "tool" and len(content) > 300:
+            trimmed = content[:220] + "\n... [compacted for finalization]"
+            saved_chars += len(content) - len(trimmed)
+            msg["content"] = trimmed
+        elif role == "assistant" and not msg.get("tool_calls") and len(content) > 400:
+            trimmed = content[:300] + "\n... [compacted]"
+            saved_chars += len(content) - len(trimmed)
+            msg["content"] = trimmed
+    return saved_chars
+
+
 class LLMProvider:
     """Unified LLM interface with synchronous tool-calling loop."""
 
@@ -557,6 +585,13 @@ class LLMProvider:
             completion_only = True
             finalization_only = True
             enter_finalization(response_category, current_turn)
+            if response_category == "length":
+                freed = _compact_messages_for_finalization(messages)
+                if freed > 0:
+                    log.info(
+                        "Compacted %d chars of prior tool/assistant outputs for finalization after length truncation",
+                        freed,
+                    )
             messages.append({
                 "role": "user",
                 "content": (

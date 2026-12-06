@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from src.agent.core.provider_transport import is_malformed_tool_call_error
 from src.agent.execution_profiles import EXECUTION_PROFILES
-from src.agent.provider import LLMProvider
+from src.agent.provider import LLMProvider, _compact_messages_for_finalization
 
 
 class _FakeHTTP500(Exception):
@@ -127,3 +127,23 @@ def test_intrusion_no_action_reopens_action_tools_instead_of_deadlocking():
     assert saved == ["05_intrusion.json"]
     # After intrusion_no_action on Turn 2, Turn 3 must keep/reopen ssh_login (not lock save-only).
     assert "ssh_login" in seen_tool_surfaces[2]
+
+
+def test_compact_messages_for_finalization_trims_verbose_tool_outputs():
+    messages = [
+        {"role": "system", "content": "S" * 1000},
+        {"role": "user", "content": "U" * 1000},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "X" * 5000},
+        {"role": "assistant", "content": "Y" * 1000},
+    ]
+    freed = _compact_messages_for_finalization(messages)
+    assert freed > 5000
+    # System and initial user prompts remain untouched
+    assert len(messages[0]["content"]) == 1000
+    assert len(messages[1]["content"]) == 1000
+    # Tool output compacted while preserving tool_call_id
+    assert messages[3]["tool_call_id"] == "c1"
+    assert "[compacted for finalization]" in messages[3]["content"]
+    assert len(messages[3]["content"]) < 300
+    assert "[compacted]" in messages[4]["content"]
