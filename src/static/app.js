@@ -5214,7 +5214,17 @@ function _replayPulseNode(deviceKey, colorHex) {
   }
 }
 
-function _replayHighlightNode(deviceKey, severity) {
+function _replayAddCredChip(label, isAccess) {
+  const box = document.getElementById('replay-creds');
+  if (!box) return;
+  box.hidden = false;
+  const chip = document.createElement('span');
+  chip.className = 'replay-cred-chip' + (isAccess ? ' access' : '');
+  chip.textContent = label;
+  box.appendChild(chip);
+}
+
+function _replayHighlightNode(deviceKey, severity, optsFlag) {
   if (!deviceKey) return;
   const needle = String(deviceKey).toLowerCase();
   const sev = String(severity || 'INFO').toUpperCase();
@@ -5236,7 +5246,7 @@ function _replayHighlightNode(deviceKey, severity) {
     });
   }
   if (typeof window !== 'undefined' && window.Topology3D && typeof window.Topology3D.setNodeSeverity === 'function') {
-    window.Topology3D.setNodeSeverity(deviceKey, sev);
+    window.Topology3D.setNodeSeverity(deviceKey, sev, optsFlag);
   }
   _replayPulseNode(deviceKey, color);
 }
@@ -5269,7 +5279,7 @@ function _replayApplyEvent(ev, silent) {
   } else if (ev.type === 'finding') {
     if (ev.verified) _replay.kpis.conf += 1;
     else _replay.kpis.hyp += 1;
-    _replayHighlightNode(ev.device, ev.severity);
+    _replayHighlightNode(ev.device, ev.severity, { verified: !!ev.verified });
     const svcPort = ev.service ? `${ev.service}${ev.port ? ':' + ev.port : ''}` : '';
     const sub = [ev.device, svcPort].filter(Boolean).join(' · ');
     _replayPrependCard(
@@ -5287,9 +5297,22 @@ function _replayApplyEvent(ev, silent) {
         message: `[Phase ${ev.phase} · ${tag}] [${ev.severity}] ${ev.device} — ${ev.title}`,
       });
     }
+  } else if (ev.type === 'credential') {
+    const pair = ev.secret ? `${ev.user}:${ev.secret}` : ev.user;
+    _replayAddCredChip(`🔑 ${pair} ← ${ev.source}`, false);
+    if (!silent) _replayPulseNode(ev.source, '#fbbf24');
+    _replayPrependCard(
+      'HIGH',
+      '🔑 CREDENTIAL',
+      'hyp',
+      `${pair}`,
+      `Récolté sur ${ev.source}${ev.service ? ' (' + ev.service + ')' : ''}`,
+      ''
+    );
   } else if (ev.type === 'intrusion') {
     _replay.kpis.comp += 1;
-    _replayHighlightNode(ev.device, 'CRITICAL');
+    _replayHighlightNode(ev.device, 'CRITICAL', { compromised: true });
+    _replayAddCredChip(`⚡ ${ev.device} (${ev.detail})`, true);
     _replayPrependCard(
       'CRITICAL',
       '⚡ INTRUSION',
@@ -5319,6 +5342,8 @@ function replaySeekTo(targetIdx) {
   if (typeof clearPhasePills === 'function') clearPhasePills();
   const feed = document.getElementById('replay-feed');
   if (feed) feed.innerHTML = '';
+  const creds = document.getElementById('replay-creds');
+  if (creds) { creds.innerHTML = ''; creds.hidden = true; }
   _replay.kpis = { tools: 0, hyp: 0, conf: 0, comp: 0 };
   _replay.curPhase = 0;
   for (let i = 0; i < clamped; i++) {
@@ -5390,6 +5415,8 @@ function stopRunReplay() {
   _replay.kpis = { tools: 0, hyp: 0, conf: 0, comp: 0 };
   const feed = document.getElementById('replay-feed');
   if (feed) feed.innerHTML = '';
+  const creds = document.getElementById('replay-creds');
+  if (creds) { creds.innerHTML = ''; creds.hidden = true; }
   if (typeof window !== 'undefined' && window.Topology3D && typeof window.Topology3D.clearHighlights === 'function') {
     window.Topology3D.clearHighlights();
   }

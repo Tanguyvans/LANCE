@@ -342,12 +342,31 @@
     const colors = [pal.right, pal.left, pal.top, pal.top, pal.right, pal.left];
     for (let i = 0; i < 6; i++) mesh.material[i].color.set(colors[i]);
   }
-  function setNodeSeverity(deviceKey, severity) {
+  function _updateNodeBadge(n) {
+    if (!n || !n.label || !n.label.element) return;
+    let pill = n.label.element.querySelector('.t3d-sev-pill');
+    const txt = n._replayCompromised
+      ? `⚡ COMPROMIS${n._replayConf ? ' · ' + n._replayConf + '✓' : ''}`
+      : (n._replayConf ? `${n._replaySev || 'VULN'} · ${n._replayConf}✓` : '');
+    if (!txt) {
+      if (pill) pill.remove();
+      return;
+    }
+    if (!pill) {
+      pill = document.createElement('div');
+      n.label.element.appendChild(pill);
+    }
+    pill.className = 't3d-sev-pill' + (n._replayCompromised || n._replaySev === 'CRITICAL' ? ' crit' : '');
+    pill.textContent = txt;
+  }
+  function setNodeSeverity(deviceKey, severity, optsFlag) {
     if (!state || !deviceKey) return;
     const needle = String(deviceKey).toLowerCase();
     const sev = String(severity || 'INFO').toUpperCase();
     const rank = SEV_RANK[sev] || 1;
     const pal = SEV_PAL[sev] || SEV_PAL.INFO;
+    const verified = !!(optsFlag && optsFlag.verified);
+    const compromised = !!(optsFlag && optsFlag.compromised);
     for (const n of state.L.nodes) {
       const id = String(n.id || '').toLowerCase();
       const ip = String(n.ip || '').toLowerCase();
@@ -359,6 +378,9 @@
           n._replaySev = sev;
           applyBoxPalette(n.mesh, pal);
         }
+        if (verified) n._replayConf = (n._replayConf || 0) + 1;
+        if (compromised) n._replayCompromised = true;
+        _updateNodeBadge(n);
       }
     }
   }
@@ -433,6 +455,9 @@
     if (!state) return;
     for (const n of state.L.nodes) {
       delete n._replaySev;
+      delete n._replayConf;
+      delete n._replayCompromised;
+      _updateNodeBadge(n);
       const f = FAM[n.fam];
       if (f) applyBoxPalette(n.mesh, f);
     }

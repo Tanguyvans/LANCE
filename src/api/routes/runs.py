@@ -1365,6 +1365,9 @@ def get_run_replay(run_id: str):
     compromised = p5_data.get("compromised_devices") if isinstance(p5_data, dict) else []
     if not isinstance(compromised, list):
         compromised = []
+    cred_pool = p5_data.get("credential_pool") if isinstance(p5_data, dict) else []
+    if not isinstance(cred_pool, list):
+        cred_pool = []
     has_report = (run_dir / "06_report.md").is_file()
 
     events: list[dict[str, Any]] = []
@@ -1402,6 +1405,20 @@ def get_run_replay(run_id: str):
             for f in p4_confirmed[:30]:
                 events.append({"type": "finding", "phase": 4, **f})
         elif p_num == 5:
+            for cred in cred_pool[:15]:
+                if isinstance(cred, dict):
+                    user = str(cred.get("user") or cred.get("username") or "?")
+                    secret = str(cred.get("password") or cred.get("secret") or cred.get("token") or "")
+                    src_dev = str(cred.get("source_device") or cred.get("source_ip") or "target")
+                    svc = str(cred.get("service") or "")
+                    events.append({
+                        "type": "credential",
+                        "phase": 5,
+                        "user": user[:48],
+                        "secret": secret[:48],
+                        "source": src_dev[:64],
+                        "service": svc[:32],
+                    })
             for comp in compromised[:15]:
                 if isinstance(comp, dict):
                     dev = str(comp.get("device_id") or comp.get("device_ip") or comp.get("ip") or comp.get("host") or "target")

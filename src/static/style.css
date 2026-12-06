@@ -2331,6 +2331,46 @@ button:disabled { opacity: .35; cursor: default; }
 }
 .replay-kpi.rkpi-ok { color: #22c55e; background: rgba(34, 197, 94, 0.14); }
 .replay-kpi.rkpi-crit { color: #ef4444; background: rgba(239, 68, 68, 0.16); }
+.replay-creds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0 4px 0;
+  padding: 5px 6px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.08);
+}
+.replay-cred-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(15, 23, 42, 0.72);
+  color: #fde68a;
+  animation: replayCardIn 0.22s ease-out;
+}
+.replay-cred-chip.access {
+  border-color: rgba(239, 68, 68, 0.75);
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.45);
+}
+.t3d-sev-pill {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: rgba(249, 115, 22, 0.92);
+}
+.t3d-sev-pill.crit { background: rgba(239, 68, 68, 0.95); }
 .replay-feed {
   max-height: 210px;
   overflow-y: auto;
