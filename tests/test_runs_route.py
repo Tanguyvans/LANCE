@@ -697,3 +697,38 @@ class TestAuditInventoryRunVisibility:
         run.mkdir()
         (run / "run_meta.json").write_text(json.dumps({"status": "completed"}))
         assert runs._benchmark_candidate(run) is None
+
+    def test_benchmark_exposes_audit_modes_and_filters_by_mode(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(runs, "OUTPUT_DIR", tmp_path)
+        full_run = tmp_path / "2026-12-07_100000"
+        full_run.mkdir()
+        (full_run / "scenario_meta.json").write_text(json.dumps({"scenario_id": "3", "model": "inkling-2-mini:latest"}))
+        (full_run / "run_meta.json").write_text(json.dumps({"runner_kind": "lance", "execution_profile": "full"}))
+
+        hybrid_run = tmp_path / "2026-12-07_110000"
+        hybrid_run.mkdir()
+        (hybrid_run / "scenario_meta.json").write_text(json.dumps({"scenario_id": "3", "model": "inkling-2-mini:latest"}))
+        (hybrid_run / "run_meta.json").write_text(json.dumps({"runner_kind": "lance", "execution_profile": "full"}))
+        (hybrid_run / "03_hybrid_routing.json").write_text(json.dumps({"summary": {"llm_devices_saved_pct": 25.0}}))
+        (hybrid_run / "04_hybrid_routing.json").write_text(json.dumps({"summary": {"llm_candidates_saved_pct": 90.0}}))
+
+        rules_run = tmp_path / "2026-12-07_120000"
+        rules_run.mkdir()
+        (rules_run / "scenario_meta.json").write_text(json.dumps({"scenario_id": "3"}))
+        (rules_run / "run_meta.json").write_text(json.dumps({"runner_kind": "rules", "status": "completed"}))
+
+        page = get_benchmark(limit=10, compact=True)
+        by_id = {row["id"]: row for row in page["items"]}
+        assert by_id["2026-12-07_100000"]["audit_mode"] == "full"
+        assert by_id["2026-12-07_110000"]["audit_mode"] == "hybrid"
+        assert by_id["2026-12-07_110000"]["hybrid_summary"]["phase4"]["llm_candidates_saved_pct"] == 90.0
+        assert by_id["2026-12-07_120000"]["audit_mode"] == "rules"
+        assert set(page["modes"]) == {"full", "hybrid", "rules"}
+
+        only_hybrid = get_benchmark(limit=10, compact=True, mode="hybrid")
+        assert [row["id"] for row in only_hybrid["items"]] == ["2026-12-07_110000"]
+
+        only_rules = get_benchmark(limit=10, compact=True, mode="rules")
+        assert [row["id"] for row in only_rules["items"]] == ["2026-12-07_120000"]

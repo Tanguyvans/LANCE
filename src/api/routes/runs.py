@@ -379,6 +379,46 @@ def _extract_runner_kind(run_dir: Path) -> str:
     return kind if kind in {"lance", "rules", "vanilla", "scripted"} else "lance"
 
 
+def _extract_audit_mode(run_dir: Path) -> str:
+    """Classify the run approach for benchmark display: full, hybrid, rules, compact, or scripted."""
+    kind = _extract_runner_kind(run_dir)
+    if kind == "rules":
+        return "rules"
+    if kind == "scripted":
+        return "scripted"
+    try:
+        metadata = _read_run_meta(run_dir) or {}
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        metadata = {}
+    recorded = str(metadata.get("audit_mode") or "").strip().lower()
+    if recorded in {"full", "hybrid", "rules", "compact", "scripted"}:
+        return recorded
+    if metadata.get("hybrid_routing") is True or metadata.get("decision_policy") == "hybrid":
+        return "hybrid"
+    if (run_dir / "03_hybrid_routing.json").exists() or (run_dir / "04_hybrid_routing.json").exists():
+        return "hybrid"
+    if _extract_execution_profile(run_dir) == "compact":
+        return "compact"
+    return "full"
+
+
+def _extract_hybrid_summary(run_dir: Path) -> dict[str, Any] | None:
+    """Return compact Phase 3 / Phase 4 hybrid savings telemetry when present."""
+    summary: dict[str, Any] = {}
+    for key, filename in (("phase3", "03_hybrid_routing.json"), ("phase4", "04_hybrid_routing.json")):
+        path = run_dir / filename
+        if not path.exists():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, TypeError, ValueError, json.JSONDecodeError):
+            continue
+        section = payload.get("summary") if isinstance(payload, dict) else None
+        if isinstance(section, dict) and section:
+            summary[key] = section
+    return summary or None
+
+
 def _extract_runner_details(run_dir: Path) -> dict[str, str]:
     """Return bounded public labels for runs (target_network / script_id), never arbitrary metadata."""
     try:
@@ -631,6 +671,8 @@ def list_runs():
             "commit": _extract_commit(d),
             "execution_profile": _extract_execution_profile(d),
             "runner_kind": _extract_runner_kind(d),
+            "audit_mode": _extract_audit_mode(d),
+            "hybrid_summary": None if sealed else _extract_hybrid_summary(d),
             **_extract_runner_details(d),
             "sealed": sealed,
         })
@@ -640,17 +682,20 @@ def list_runs():
 def _benchmark_candidate(run_dir: Path) -> dict[str, Any] | None:
     if not _is_safe_run_dir(run_dir):
         return None
-    if _extract_runner_kind(run_dir) != "lance":
+    kind = _extract_runner_kind(run_dir)
+    if kind not in {"lance", "rules"}:
         return None
     try:
         metadata = _read_scenario_meta(run_dir)
     except Exception:
         return None
+    audit_mode = _extract_audit_mode(run_dir)
     if metadata is not None and metadata.get("scenario_id") is not None:
         return {
             "run_dir": run_dir,
             "scenario": f"S{_normalized_scenario_id(metadata['scenario_id'])}",
-            "model": metadata.get("model"),
+            "model": metadata.get("model") or ("rules" if kind == "rules" else None),
+            "audit_mode": audit_mode,
             "sealed": _is_sealed_run(run_dir),
         }
     # CLI audit-inventory runs carry their scenario in the experiment
@@ -665,7 +710,8 @@ def _benchmark_candidate(run_dir: Path) -> dict[str, Any] | None:
     return {
         "run_dir": run_dir,
         "scenario": f"S{fallback}",
-        "model": run_meta.get("model"),
+        "model": run_meta.get("model") or ("rules" if kind == "rules" else None),
+        "audit_mode": audit_mode,
         "sealed": _is_sealed_run(run_dir),
     }
 
@@ -685,6 +731,8 @@ def _benchmark_entry(candidate: dict[str, Any], *, compact: bool) -> dict[str, A
         "commit": _extract_commit(run_dir),
         "execution_profile": _extract_execution_profile(run_dir),
         "runner_kind": _extract_runner_kind(run_dir),
+        "audit_mode": candidate.get("audit_mode") or _extract_audit_mode(run_dir),
+        "hybrid_summary": None if sealed else _extract_hybrid_summary(run_dir),
         "sealed": sealed,
     }
     if not sealed:
@@ -759,6 +807,7 @@ def get_benchmark(
     compact: Annotated[bool, Query()] = False,
     scenario: Annotated[str | None, Query(max_length=128)] = None,
     model: Annotated[str | None, Query(max_length=256)] = None,
+    mode: Annotated[str | None, Query(max_length=32)] = None,
 ):
     """Return benchmark scores, optionally filtered and paginated.
 
@@ -767,7 +816,7 @@ def get_benchmark(
     complete benchmark history at once.
     """
     if not OUTPUT_DIR.exists():
-        if limit is None and not compact and offset == 0 and not scenario and not model:
+        if limit is None and not compact and offset == 0 and not scenario and not model and not mode:
             return []
         return {
             "items": [],
@@ -776,6 +825,7 @@ def get_benchmark(
             "offset": offset,
             "models": [],
             "scenarios": [],
+            "modes": [],
         }
 
     candidates = [
@@ -789,14 +839,20 @@ def get_benchmark(
         if isinstance(candidate["model"], str) and candidate["model"]
     })
     all_scenarios = sorted({candidate["scenario"] for candidate in candidates})
+    all_modes = sorted({
+        candidate["audit_mode"]
+        for candidate in candidates
+        if isinstance(candidate.get("audit_mode"), str) and candidate["audit_mode"]
+    })
 
     filtered = [
         candidate
         for candidate in candidates
         if (not scenario or candidate["scenario"] == scenario)
         and (not model or candidate["model"] == model)
+        and (not mode or candidate.get("audit_mode") == mode)
     ]
-    paginated = limit is not None or compact or offset > 0 or bool(scenario) or bool(model)
+    paginated = limit is not None or compact or offset > 0 or bool(scenario) or bool(model) or bool(mode)
     if not paginated:
         return [_benchmark_entry(candidate, compact=False) for candidate in filtered]
 
@@ -809,6 +865,7 @@ def get_benchmark(
         "offset": offset,
         "models": all_models,
         "scenarios": all_scenarios,
+        "modes": all_modes,
     }
 
 
@@ -826,6 +883,8 @@ def get_run(run_id: str):
         "status": _run_status(run_dir),
         "commit": _extract_commit(run_dir),
         "runner_kind": _extract_runner_kind(run_dir),
+        "audit_mode": _extract_audit_mode(run_dir),
+        "hybrid_summary": None if sealed else _extract_hybrid_summary(run_dir),
         **_extract_runner_details(run_dir),
         "sealed": sealed,
     }
@@ -835,7 +894,7 @@ def get_run(run_id: str):
 def score_run(run_id: str):
     """Score a run against its scenario ground truth using the benchmark evaluator."""
     run_dir = _resolve_run_dir(run_id)
-    if _extract_runner_kind(run_dir) != "lance":
+    if _extract_runner_kind(run_dir) not in {"lance", "rules"}:
         raise HTTPException(status_code=404, detail="Simple runs have no benchmark score")
 
     try:

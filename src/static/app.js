@@ -1153,6 +1153,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     _bmOffset = 0;
     loadBenchmark();
   });
+  document.getElementById('bm-filter-mode')?.addEventListener('change', () => {
+    _bmOffset = 0;
+    loadBenchmark();
+  });
   document.getElementById('bm-prev').addEventListener('click', () => {
     if (_bmOffset <= 0) return;
     _bmOffset = Math.max(0, _bmOffset - BM_PAGE_SIZE);
@@ -3612,6 +3616,7 @@ async function loadBenchmark() {
 
   const scenarioFilter = document.getElementById('bm-filter-scenario').value;
   const modelFilter = document.getElementById('bm-filter-model').value;
+  const modeFilter = document.getElementById('bm-filter-mode')?.value || '';
   const query = new URLSearchParams({
     compact: 'true',
     limit: String(BM_PAGE_SIZE),
@@ -3619,6 +3624,7 @@ async function loadBenchmark() {
   });
   if (scenarioFilter) query.set('scenario', scenarioFilter);
   if (modelFilter) query.set('model', modelFilter);
+  if (modeFilter) query.set('mode', modeFilter);
 
   const page = await fetchJSON(`/api/runs/benchmark?${query}`);
   if (requestId !== _bmRequestId) return;
@@ -3923,6 +3929,34 @@ function bmRunLabel(runId) {
   return String(runId ?? '').replace(/^(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})(\d{2})$/, '$1 · $2:$3:$4');
 }
 
+function bmAuditMode(r) {
+  const mode = String(r?.audit_mode || '').trim().toLowerCase();
+  if (mode === 'full' || mode === 'hybrid' || mode === 'rules' || mode === 'compact' || mode === 'scripted') return mode;
+  if (r?.runner_kind === 'rules') return 'rules';
+  if (r?.runner_kind === 'scripted') return 'scripted';
+  if (r?.execution_profile === 'compact') return 'compact';
+  return 'full';
+}
+
+function renderBenchmarkModeBadge(r, { showSavings = true } = {}) {
+  const mode = bmAuditMode(r);
+  const labels = {
+    full: 'Full',
+    hybrid: 'Hybride',
+    rules: 'Rules',
+    compact: 'Compact',
+    scripted: 'Scripted',
+  };
+  const badge = `<span class="bm-mode-badge bm-mode-${escapeHtml(mode)}">${escapeHtml(labels[mode] || mode)}</span>`;
+  if (!showSavings || mode !== 'hybrid' || !r?.hybrid_summary) return badge;
+  const parts = [];
+  const p3 = r.hybrid_summary.phase3?.llm_devices_saved_pct;
+  const p4 = r.hybrid_summary.phase4?.llm_candidates_saved_pct;
+  if (Number.isFinite(Number(p3))) parts.push(`P3 -${Math.round(Number(p3))}%`);
+  if (Number.isFinite(Number(p4))) parts.push(`P4 -${Math.round(Number(p4))}%`);
+  return parts.length ? `${badge}<span class="bm-hybrid-meta">${escapeHtml(parts.join(' · '))}</span>` : badge;
+}
+
 // One selected run, outside the comparison table. Audit and intrusion stay independent.
 function renderBenchmarkDetails(r, s, sealed) {
   if (sealed) return `<div class="bm-panel-head"><h3>Run scellé</h3></div><div class="bm-tab-content"><p>Score agrégé signé uniquement — détails scellés.</p><p>Tokens ${bmNumber(s.metrics?.total_tokens)}</p>${renderBenchmarkContract(s)}</div>`;
@@ -3949,7 +3983,7 @@ function renderBenchmarkDetails(r, s, sealed) {
     intrusion: renderFunnelDiagnostics(null, s, 'intrusion'),
     execution: `<div class="bm-consumption"><div><small>Coût${s.cost_is_estimate === true ? ' estimé' : ''}</small><strong>${bmDollars(r.cost ?? s.total_cost_usd)}</strong></div><div><small>Tokens</small><strong>${bmNumber(s.total_tokens)}</strong></div><div><small>Efficacité</small><span>${bmDollars(efficiency?.cost_per_valid_confirmation)} / VP final<br>${bmNumber(efficiency?.turns_per_valid_confirmation, 1)} tours / VP final</span></div></div>${renderFunnelDiagnostics(null, s, 'execution')}${renderBenchmarkContract(s)}`
   };
-  return `<div class="bm-panel-head"><div><h3>${escapeHtml(r.scenario || 'Run')} <span> / ${escapeHtml(bmRunLabel(r.id))}</span></h3><small>${escapeHtml(r.model || '—')} · ${escapeHtml(r.execution_profile === 'full' ? 'Profil complet' : r.execution_profile || 'Profil non renseigné')}${r.commit ? ' · Commit ' + escapeHtml(r.commit) : ''}</small></div><div>${renderBenchmarkStatus(r, s, false)}</div></div>
+  return `<div class="bm-panel-head"><div><h3>${escapeHtml(r.scenario || 'Run')} <span> / ${escapeHtml(bmRunLabel(r.id))}</span></h3><small>${renderBenchmarkModeBadge(r)} · ${escapeHtml(r.model || (bmAuditMode(r) === 'rules' ? 'Déterministe (sans LLM)' : '—'))} · ${escapeHtml(r.execution_profile === 'full' ? 'Profil complet' : r.execution_profile || 'Profil non renseigné')}${r.commit ? ' · Commit ' + escapeHtml(r.commit) : ''}</small></div><div>${renderBenchmarkStatus(r, s, false)}</div></div>
   ${r.status === 'running' ? '<p class="bm-note" role="status">Exécution en cours. Les données affichées sont intermédiaires.</p>' : ''}
   <div class="bm-tabs" role="tablist" aria-label="Détails du run">${tabs.map(([key,label]) => `<button type="button" role="tab" id="${panelId}-tab-${key}" data-bm-tab="${key}" aria-selected="${_bmActiveTab === key}" tabindex="${_bmActiveTab === key ? 0 : -1}" aria-controls="${panelId}-${key}">${label}</button>`).join('')}</div>
   ${tabs.map(([key]) => `<div role="tabpanel" class="bm-tab-content" id="${panelId}-${key}" aria-labelledby="${panelId}-tab-${key}" tabindex="0"${_bmActiveTab === key ? '' : ' hidden'}>${content[key]}</div>`).join('')}`;
@@ -3989,9 +4023,15 @@ function toggleBenchmarkDetails(runId) {
 function renderBenchmarkTable() {
   const scenarioEl = document.getElementById('bm-filter-scenario');
   const modelEl = document.getElementById('bm-filter-model');
+  const modeEl = document.getElementById('bm-filter-mode');
   const scenario = scenarioEl?.value || '';
   const model = modelEl?.value || '';
-  const rows = (_bmData || []).filter(r => (!scenario || r.scenario === scenario) && (!model || r.model === model));
+  const mode = modeEl?.value || '';
+  const rows = (_bmData || []).filter(r =>
+    (!scenario || r.scenario === scenario) &&
+    (!model || r.model === model) &&
+    (!mode || bmAuditMode(r) === mode)
+  );
   const tbody = document.getElementById('bm-tbody');
   // Park the persistent panel before replacing the rows that may contain it.
   const panel = document.getElementById('bm-selected-run');
@@ -4009,11 +4049,12 @@ function renderBenchmarkTable() {
     if (sealed) audit = `<div class="bm-funnel-stage">Score agrégé signé : ${bmRate(s.metrics?.overall_score)}<small>Détails scellés</small></div>`;
     else if (r.score_error) audit = `<div class="bm-unavailable">Évaluation indisponible<small>${escapeHtml(r.score_error)}</small></div>`;
     else audit = renderAuditSummary(s, r);
+    const modelLabel = bmAuditMode(r) === 'rules' && (!r.model || r.model === 'rules') ? 'Déterministe' : (r.model || '—');
     const mainRow = `<tr${open ? ' class="bm-row-open"' : ''}>`
       + `<td><button type="button" class="bm-run-link" data-bm-run="${runId}">${escapeHtml(bmRunLabel(r.id))}</button>`
       + `<small class="bm-scenario">${escapeHtml(r.scenario)}${sealed ? ' · scellé' : ''}</small>`
       + `</td>`
-      + `<td class="bm-model" data-label="Modèle">${escapeHtml(r.model || '—')}</td>`
+      + `<td class="bm-model" data-label="Modèle"><div>${escapeHtml(modelLabel)}</div><div class="bm-mode-row">${renderBenchmarkModeBadge(r)}</div></td>`
       + `<td data-label="Audit final">${audit}</td>`
       + `<td data-label="Précision">${bmRate(stage?.precision)}</td>`
       + `<td data-label="Rappel">${bmRate(stage?.recall)}</td>`

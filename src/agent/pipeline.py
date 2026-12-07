@@ -645,7 +645,20 @@ class Pipeline(
         if self.rules_scenario_audit:
             from src.agent.audit_experiment import RULES_VERSION
             run_meta.update({"runner_kind": "rules", "decision_policy": "rules",
+                             "audit_mode": "rules", "hybrid_routing": False,
                              "audit_scope": "scenario-analysis-verification", "rules_version": RULES_VERSION})
+        else:
+            from src.agent.phases.analysis.hybrid_router import is_hybrid_enabled
+            hybrid_active = is_hybrid_enabled(self.decision_policy)
+            run_meta["hybrid_routing"] = hybrid_active
+            if self.decision_policy == "rules":
+                run_meta["audit_mode"] = "rules"
+            elif hybrid_active:
+                run_meta["audit_mode"] = "hybrid"
+            elif self.execution_profile.name == "compact":
+                run_meta["audit_mode"] = "compact"
+            else:
+                run_meta["audit_mode"] = "full"
         if self.unlimited_device_timeout:
             run_meta["unlimited_device_timeout"] = True
         contract_hash = getattr(self.execution_context, "contract_hash", None)
