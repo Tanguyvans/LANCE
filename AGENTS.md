@@ -14,13 +14,10 @@ volet distinct du projet.
 
 ## Par où commencer
 
-Lire d'abord [`objectifs/ETAT-COURANT.md`](objectifs/ETAT-COURANT.md) : il dit
-ce qui est vrai aujourd'hui, ce qui bloque et ce qui vient ensuite. La priorité
-courante et le cahier des charges de la prochaine session y sont liés.
-
-Ne pas déduire l'état du projet du code seul : plusieurs blocages sont des
-décisions de méthode, pas des tâches. Les écritures antérieures qui décrivent
-un état dépassé sont datées ; la plus récente fait foi.
+Lire d'abord [`objectifs/README.md`](objectifs/README.md) pour la ligne directrice
+du projet et [`research/README.md`](research/README.md) pour les études actives et
+les résultats mesurés. Les écritures antérieures qui décrivent un état dépassé sont
+datées ; la plus récente fait foi.
 
 ## Organisation
 
@@ -55,9 +52,8 @@ un état dépassé sont datées ; la plus récente fait foi.
 - **Un rapport d'état est un checkpoint.** Il photographie l'état à une date,
   ne se révise pas, se remplace, et son successeur le cite en tête ; l'ancien
   reste et conserve le détail que le nouveau a déplacé. Il dit ce qui a changé
-  depuis le précédent, renvoie à `objectifs/ETAT-COURANT.md` pour l'état sans
-  le recopier, et ajoute le seul élément que ce tableau ne porte pas : **ce qui
-  franchirait chaque blocage**, comme critère observable. Seule une erreur
+  depuis le précédent, renvoie à `objectifs/README.md` pour les priorités sans
+  les recopier, et ajoute **ce qui franchirait chaque blocage**, comme critère observable. Seule une erreur
   factuelle se corrige sur place, datée et déclarée dans l'index. Les
   rapports d'état vivent dans `report/checkpoint-<n>/`, sous `etat.tex` et `etat.pdf`.
   Le numéro est séquentiel et ne se réutilise jamais ; la date est en couverture, ainsi
@@ -113,10 +109,8 @@ le raisonnement et les limites.
 
 **Ordre de mise à jour d'un résultat.** Toujours dans cet ordre : (1) la
 source — protocole ou README du dossier daté ; (2) la ligne de l'index
-`research/README.md` ; (3) le tableau « État vérifié » de
-`objectifs/ETAT-COURANT.md` ; (4) la ligne directrice, seulement si une
-décision change. S'arrêter à l'étape 1 fait mentir l'index ; sauter à l'étape 3
-produit une recopie.
+`research/README.md` ; (3) `objectifs/README.md`, seulement si une priorité ou
+une décision change. S'arrêter à l'étape 1 fait mentir l'index.
 
 **Synchronisation de la documentation.** À chaque changement qui modifie un
 comportement, un port, un modèle, une variable d'environnement, une commande ou

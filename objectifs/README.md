@@ -1,30 +1,37 @@
-# Objectifs du projet
+# Objectifs du projet LANCE
 
-Ce dossier porte la **ligne directrice** : où va le projet, pourquoi, et à
-quelles conditions une décision est prise. Il ne contient ni analyse, ni
-résultat expérimental, ni mode d'emploi de l'application.
+LANCE est un **outil d'audit de sécurité de réseaux IoT/OT autorisés**, conçu pour
+combiner le meilleur des approches déterministes (rapides, reproductibles, sans coût
+token) et des agents LLM locaux open-weight (capables de raisonner sur des surfaces
+applicatives, des protocoles métier et des chaînes d'attaque multi-étapes).
 
-## Contenu
+## 1. Priorités
 
-| Fichier | Rôle |
-| --- | --- |
-| [ETAT-COURANT.md](ETAT-COURANT.md) | Point de reprise : ce qui est vrai, ce qui bloque, ce qui vient ensuite |
-| [PISTES.md](PISTES.md) | Doctrine de sélection des pistes et anti-patrons |
+1. **Architecture Hybride (`Fast-Path` déterministe + `Deep-Path` LLM ciblé)** :
+   - Résoudre sans LLM tout ce que les sondes déterministes couvrent proprement
+     (signatures standard, contrôles de durcissement, vérifications concluantes),
+   - Réserver le LLM aux surfaces complexes où il apporte une vraie valeur ajoutée
+     (API authentifiées, logique d'autorisation, OTA/PKI, SSRF, interfaces IoT/OT
+     custom, post-exploitation et pivots Phase 5),
+   - Exposer les modes **`Full`**, **`Hybride`** et **`Rules`** de première classe
+     dans l'API, le formulaire de lancement et le tableau Benchmark.
+2. **Évaluation rigoureuse et honnête sur des cas d'usage réalistes** :
+   - Cartographier empiriquement **où les scripts (`Rules`) suffisent**, **où le
+     mode `Hybride` égale ou dépasse le `Full` à moindre coût**, et **où le LLM
+     lui-même atteint ses limites** (réseaux classiques S1/S3/S11, réseaux durcis
+     S14, API authentifiées S15, PKI/mTLS S16, Signed OTA S17, SSRF/IAM S18,
+     multi-protocoles OT S19, pivots multi-sauts).
+   - Consigner toutes les mesures, artefacts et limites dans
+     [`research/`](../research/README.md) (étude active :
+     [routage hybride vs règles et Full LLM](../research/2026-12-07-routage-hybride-vs-regles-llm/README.md)).
+3. **Expérience opérationnelle & démonstration terrain** :
+   - Déploiement fiable en laboratoire virtualisé (Proxmox) et sur réseau physique
+     autorisé (`LANCE_MODE=audit`, Raspberry Pi / Docker),
+   - Traçabilité complète des preuves, visualisation topologique 2D/3D et mode
+     Replay hors ligne.
 
-Les supports de présentation ne sont pas une ligne directrice : ils vivent dans
-[`presentations/`](../presentations/README.md).
+## 2. Où chercher quoi
 
-## Règles
-
-- Pas de date d'échéance : une étape commence quand la précédente est vérifiée.
-- Ne pas recopier ici une étude : pointer vers `research/` et laisser la
-  recherche porter les sources, les mesures et les limites.
-- Un fait de statut n'a qu'un domicile ; les autres pages le citent sans le
-  réécrire.
-- Une analyse de corpus ou de résultats n'est pas un objectif : elle va dans un
-  dossier daté de `research/`.
-
-## Où chercher quoi
-
-- Comportement de l'application, contrats, procédures → [docs/](../docs/README.md)
-- Questions étudiées, mesures, verdicts → [research/](../research/README.md)
+- **Études, benchmarks, résultats et limites** → [`research/`](../research/README.md)
+- **Architecture, guides d'installation et infrastructure** → [`docs/`](../docs/README.md)
+- **Supports de présentation** → [`presentations/`](../presentations/README.md)

@@ -18,7 +18,7 @@ spec.loader.exec_module(scope)
 @pytest.mark.parametrize("path", [
     "README.md", "AGENTS.md", "tests/README.md", "src/agent/phases/README.md",
     "docs/architecture/run-artifacts.md", "docs/images/example.svg",
-    "objectifs/ETAT-COURANT.md", "objectifs/PISTES.md",
+    "objectifs/README.md",
     "research/study/report.tex", "research/study/report.pdf", "research/study/sources.bib",
     "benchmarks/README.md", "benchmarks/experiments/api-reference/README.md",
     "model_training/README.md", "docker/README.md",
