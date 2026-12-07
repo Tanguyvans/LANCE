@@ -108,6 +108,7 @@ class Pipeline(
         max_duration_s: float | None = None,
         comparison_unlimited: bool = False,  # Opt-in reserved for the guided public pair controller.
         unlimited_device_timeout: bool = False,  # Interactive runs: no per-device analysis deadline.
+        hybrid_routing: bool = False,  # Enable Phase 3/4 Fast-Path deterministic + Deep-Path LLM routing.
     ):
         from src.agent.audit_experiment import validate_configuration
         self.rules_scenario_audit = (
@@ -133,6 +134,7 @@ class Pipeline(
         if decision_policy == "rules" and provider is not None:
             raise ValueError("The rules policy must not receive a provider")
         self.decision_policy = decision_policy
+        self.hybrid_routing = bool(hybrid_routing) and decision_policy != "rules"
         self.experiment_scope = experiment_scope
         self.max_duration_s = max_duration_s
         self.comparison_unlimited = comparison_unlimited
@@ -649,7 +651,7 @@ class Pipeline(
                              "audit_scope": "scenario-analysis-verification", "rules_version": RULES_VERSION})
         else:
             from src.agent.phases.analysis.hybrid_router import is_hybrid_enabled
-            hybrid_active = is_hybrid_enabled(self.decision_policy)
+            hybrid_active = is_hybrid_enabled(self.decision_policy, hybrid_routing=self.hybrid_routing)
             run_meta["hybrid_routing"] = hybrid_active
             if self.decision_policy == "rules":
                 run_meta["audit_mode"] = "rules"

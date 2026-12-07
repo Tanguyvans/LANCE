@@ -489,7 +489,7 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
 
     fast_path_results: list[DeviceResult] = []
     llm_devices = list(scan.devices)
-    if is_hybrid_enabled(context.decision_policy):
+    if is_hybrid_enabled(context.decision_policy, hybrid_routing=context.hybrid_routing):
         plan = route_devices(scan.devices, scan.observations)
         save_routing_plan(context.run_dir, plan)
         fast_ids = plan.fast_path_ids

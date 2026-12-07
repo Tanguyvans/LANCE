@@ -2222,6 +2222,7 @@ async function startRun(options = {}) {
 
   const blindMode = !audit && !!(document.getElementById("cb-blind-mode")?.checked && mode === "preset" && scenario);
   const executionProfile = audit ? 'auto' : (document.querySelector("input[name=execution-profile]:checked")?.value || "auto");
+  const hybridRouting = (document.querySelector("input[name=hybrid-routing]:checked")?.value || "full") === "hybrid";
 
   const body = {
     runner_kind: 'lance',
@@ -2237,6 +2238,7 @@ async function startRun(options = {}) {
     max_cost_usd: maxCost,
     phase_models: phaseModels,
     execution_profile: executionProfile,
+    hybrid_routing: hybridRouting,
   };
 
   // Add custom mode fields
@@ -2374,7 +2376,15 @@ async function startBatch() {
   const res = await adminFetch('/api/pipeline/batch', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ batch_ids: ids, model, provider, phases: phases.length < 5 ? phases : null, blind, execution_profile: executionProfile }),
+    body: JSON.stringify({
+      batch_ids: ids,
+      model,
+      provider,
+      phases: phases.length < 5 ? phases : null,
+      blind,
+      execution_profile: executionProfile,
+      hybrid_routing: (document.querySelector("input[name=hybrid-routing]:checked")?.value || "full") === "hybrid",
+    }),
   });
   if (!res.ok) {
     const err = await res.json();

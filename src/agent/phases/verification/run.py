@@ -139,7 +139,10 @@ class VerificationPhase:
         )
         from src.agent.phases.verification.rules import _verify_candidate as _rules_verify_candidate
 
-        hybrid_phase4 = is_hybrid_enabled(getattr(self, "decision_policy", "llm"))
+        hybrid_phase4 = is_hybrid_enabled(
+            getattr(self, "decision_policy", "llm"),
+            hybrid_routing=bool(getattr(self, "hybrid_routing", False)),
+        )
         tools_by_name = {t["name"]: t for t in tools if isinstance(t, dict) and t.get("name")}
         hybrid_p4_lock = threading.Lock()
         hybrid_p4_decisions: list[dict] = []

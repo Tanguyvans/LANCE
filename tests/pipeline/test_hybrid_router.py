@@ -133,3 +133,64 @@ def test_phase4_hybrid_conclusive_types_and_artifact(tmp_path):
         "deep_path_escalated": 1,
         "llm_candidates_saved_pct": 75.0,
     }
+
+
+def test_v3_hardened_signature_and_mqtt_hosts_stay_on_fast_path():
+    # Hardened SSH & Redis with clean Phase 3a probes and 0 findings -> fast_path (avoid S14 FPs)
+    ssh_sec = classify_device(
+        {"id": "s14-ssh-secure", "ip": "192.168.100.12", "services": [{"name": "ssh", "port": 22}]},
+        {"findings": [], "scan_results": [{"tool": "ssh_audit", "stdout": "publickey only"}]},
+    )
+    assert ssh_sec.route == "fast_path"
+    assert ssh_sec.reasons == ("hardened_signature_surface_clean",)
+
+    redis_sec = classify_device(
+        {"id": "s14-redis-secure", "ip": "192.168.100.18", "services": [{"name": "redis", "port": 6379}]},
+        {"findings": [], "scan_results": [{"tool": "redis_cmd", "stdout": "NOAUTH Authentication required"}]},
+    )
+    assert redis_sec.route == "fast_path"
+    assert redis_sec.reasons == ("hardened_signature_surface_clean",)
+
+    # Hardened MQTT broker (auth enforced, 0 messages, 0 findings) -> fast_path
+    mqtt_sec = classify_device(
+        {"id": "s14-mqtt-secure", "ip": "192.168.100.14", "services": [{"name": "mqtt", "port": 1883}]},
+        {"findings": [], "scan_results": [{"tool": "mqtt_listen", "messages": [], "stdout": "Not authorized"}]},
+    )
+    assert mqtt_sec.route == "fast_path"
+    assert mqtt_sec.reasons == ("mqtt_auth_enforced_no_payload",)
+
+    # Open MQTT broker with captured messages -> stays deep_path
+    mqtt_open = classify_device(
+        {"id": "s14-mqtt-open", "ip": "192.168.100.13", "services": [{"name": "mqtt", "port": 1883}]},
+        {"findings": [], "scan_results": [{"tool": "mqtt_listen", "messages": ["sensor/temp: 22.4"]}]},
+    )
+    assert mqtt_open.route == "deep_path"
+    assert "semantic_iot_payload" in mqtt_open.reasons
+
+    # Probe error on SSH with 0 findings -> still escalates (fail-safe)
+    ssh_err = classify_device(
+        {"id": "s14-ssh-err", "ip": "192.168.100.19", "services": [{"name": "ssh", "port": 22}]},
+        {"findings": [], "scan_results": [], "error": "timeout"},
+    )
+    assert ssh_err.route == "deep_path"
+    assert "ambiguous_zero_deterministic_findings" in ssh_err.reasons
+
+
+def test_start_request_hybrid_routing_contract(monkeypatch):
+    import pytest
+    from pydantic import ValidationError
+    from src.api.routes.pipeline import StartRequest
+
+    monkeypatch.delenv("LANCE_HYBRID_ROUTING", raising=False)
+    assert is_hybrid_enabled("llm", hybrid_routing=True) is True
+    assert is_hybrid_enabled("rules", hybrid_routing=True) is False
+
+    req = StartRequest(runner_kind="lance", scenario_id="14", model="inkling-2-mini:latest", provider="ollama-umons", hybrid_routing=True)
+    assert req.hybrid_routing is True
+
+    with pytest.raises(ValidationError):
+        StartRequest(runner_kind="rules", scenario_id="14", hybrid_routing=True)
+    with pytest.raises(ValidationError):
+        StartRequest(runner_kind="scripted", script_id="smoke-v1", hybrid_routing=True)
+    with pytest.raises(ValidationError):
+        StartRequest(runner_kind="lance", scenario_id="14", deploy_only=True, hybrid_routing=True)

@@ -53,6 +53,7 @@ class AnalysisContext:
     target_network: str | None = None
     stop_event: Event | None = None
     decision_policy: str = "llm"
+    hybrid_routing: bool = False
     benchmark_split: str = "unassigned"
     experiment_scope: str | None = None
     tool_policy: Mapping = field(default_factory=dict)

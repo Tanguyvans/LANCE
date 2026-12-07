@@ -188,6 +188,7 @@ class StartRequest(BaseModel):
     selected_packs: list[str] | None = None
     excluded_vulns: list[str] | None = None  # vuln IDs to exclude from GT
     execution_profile: Literal["auto", "compact", "full"] = "auto"
+    hybrid_routing: bool = False
     submitted_by: str | None = None
     enqueue_if_busy: bool = False
 
@@ -210,7 +211,7 @@ class StartRequest(BaseModel):
                 raise ValueError("Une comparaison exige un scénario public, un fournisseur et un modèle.")
             if (any(value is not None for value in (self.script_id, self.target_network, self.architecture,
                     self.posture, self.selected_packs, self.excluded_vulns, self.phase_models))
-                    or self.blind or self.deploy_only or not self.auto_teardown
+                    or self.blind or self.deploy_only or self.hybrid_routing or not self.auto_teardown
                     or self.phases not in (None, [3, 4]) or self.execution_profile not in {"auto", "full"}):
                 raise ValueError("La comparaison utilise les phases 3–4, le profil complet et le nettoyage final obligatoire.")
             self.max_tool_calls = 200 if self.max_tool_calls is None else self.max_tool_calls
@@ -227,8 +228,8 @@ class StartRequest(BaseModel):
             if self.scenario_id is None and self.architecture is None:
                 raise ValueError("Rules audits require a selected scenario or architecture")
             if any(value is not None for value in (self.model, self.provider, self.script_id,
-                                                   self.target_network, self.phase_models, self.max_cost_usd)) or self.blind or self.deploy_only:
-                raise ValueError("Rules audits do not accept a model, direct network, blind mode or deployment-only settings")
+                                                   self.target_network, self.phase_models, self.max_cost_usd)) or self.blind or self.deploy_only or self.hybrid_routing:
+                raise ValueError("Rules audits do not accept a model, direct network, blind mode, hybrid routing or deployment-only settings")
             if self.phases is not None and self.phases != [3, 4]:
                 raise ValueError("Rules audits execute analysis and verification (phases 3 and 4)")
             if self.execution_profile not in {"auto", "full"}:
@@ -247,6 +248,8 @@ class StartRequest(BaseModel):
                 raise ValueError("This runner requires an explicit provider and model")
             if self.deploy_only and bool(self.model) != bool(self.provider):
                 raise ValueError("Deployment requires either both provider and model or neither")
+            if self.deploy_only and self.hybrid_routing:
+                raise ValueError("hybrid_routing is not valid for deploy-only runs")
             if self.script_id is not None:
                 raise ValueError("script_id is only valid for the scripted runner")
             if self.max_tool_calls is not None or self.max_duration_s is not None:
@@ -291,6 +294,8 @@ class StartRequest(BaseModel):
             raise ValueError("Scripted runners do not accept scenario or deployment settings")
         if self.runner_kind == "scripted" and (self.provider is not None or self.model is not None):
             raise ValueError("The scripted runner does not use a provider or model")
+        if self.runner_kind == "scripted" and self.hybrid_routing:
+            raise ValueError("hybrid_routing applies only to the LANCE runner")
         if self.execution_profile != "auto":
             raise ValueError("Execution profiles apply only to the LANCE runner")
         if self.max_tool_calls is not None and self.max_tool_calls > 100:
@@ -460,6 +465,7 @@ def _pipeline_thread(req: StartRequest):
             audit_topology=parsed_audit_topology,
             blind=req.blind,
             execution_profile=req.execution_profile,
+            hybrid_routing=req.hybrid_routing if req.runner_kind == "lance" else False,
             max_tool_calls=req.max_tool_calls if req.runner_kind == "rules" else None,
             max_duration_s=req.max_duration_s if req.runner_kind == "rules" else None,
             # Interactive launches are not bounded by the per-device analysis
@@ -926,6 +932,7 @@ class BatchRequest(ModelSelection):
     phases: list[int] | None = None
     blind: bool = False        # Deploy each scenario but hide topology from agent
     execution_profile: Literal["auto", "compact", "full"] = "auto"
+    hybrid_routing: bool = False
 
 
 def _batch_thread(req: BatchRequest):
@@ -1012,6 +1019,7 @@ def _batch_thread(req: BatchRequest):
                     blind=req.blind,
                     benchmark_split=benchmark_split,
                     execution_profile=req.execution_profile,
+                    hybrid_routing=req.hybrid_routing,
                     manage_scenario=True,
                 )
                 _state["run_dir"] = str(pipeline.run_dir)

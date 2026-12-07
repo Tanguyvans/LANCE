@@ -162,6 +162,14 @@
           <div><label for="inp-rules-duration">Durée des contrôles (s)</label><input id="inp-rules-duration" type="number" min="1" max="3600" step="1" placeholder="Sans limite"></div>
         </div>
       </div>
+      <div id="hybrid-routing-config">
+      <label>Mode d'analyse</label>
+      <div class="mode-toggle" id="hybrid-routing-toggle">
+        <label title="Pipeline LLM complet sur tous les appareils et candidats"><input type="radio" name="hybrid-routing" value="full" checked> Full (LLM)</label>
+        <label title="Fast-Path déterministe sur signatures standard + escalade LLM sur surfaces complexes"><input type="radio" name="hybrid-routing" value="hybrid"> Hybride</label>
+      </div>
+      </div>
+
       <div id="execution-profile-config">
       <label>Profil d'exécution</label>
       <div class="mode-toggle" id="execution-profile-toggle">

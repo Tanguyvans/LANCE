@@ -43,9 +43,18 @@ WEB_API_SERVICES = frozenset({
 WEB_API_PORTS = frozenset({80, 443, 1880, 3000, 5000, 8000, 8080, 8443, 8888, 9000})
 
 SEMANTIC_IOT_SERVICES = frozenset({
-    "mqtt", "mqtts", "coap", "coaps", "opcua", "opc-ua", "bacnet", "lorawan",
+    "coap", "coaps", "opcua", "opc-ua", "bacnet", "lorawan",
 })
-SEMANTIC_IOT_PORTS = frozenset({1883, 8883, 5683, 5684, 4840, 47808})
+SEMANTIC_IOT_PORTS = frozenset({5683, 5684, 4840, 47808})
+
+MQTT_SERVICES = frozenset({"mqtt", "mqtts"})
+MQTT_PORTS = frozenset({1883, 8883})
+
+# Non-web, non-semantic services with exhaustive deterministic probes in Phase 3a.
+SIGNATURE_COVERED_SERVICES = frozenset({
+    "ssh", "redis", "ftp", "telnet", "mysql", "mariadb", "snmp", "modbus", "ldap", "dns",
+})
+SIGNATURE_COVERED_PORTS = frozenset({21, 22, 23, 53, 161, 389, 502, 3306, 6379})
 
 PIVOT_ROLES = frozenset({
     "router", "gateway", "iot_gateway", "pivot", "jump", "bastion", "bridge",
@@ -101,15 +110,47 @@ class HybridRoutingPlan:
         }
 
 
-def is_hybrid_enabled(decision_policy: str | None) -> bool:
+def is_hybrid_enabled(decision_policy: str | None, hybrid_routing: bool = False) -> bool:
     """Return True when hybrid Fast-Path/Deep-Path routing is active."""
     policy = str(decision_policy or "llm").strip().lower()
     if policy == "rules":
         return False
-    if policy == "hybrid":
+    if hybrid_routing or policy == "hybrid":
         return True
     env_flag = os.environ.get("LANCE_HYBRID_ROUTING", "").strip().lower()
     return env_flag in {"1", "true", "yes", "on"}
+
+
+def _has_clean_deterministic_probes(scan_data: Mapping | None) -> bool:
+    """Return True when Phase 3a executed deterministic probes without a top-level scan error."""
+    if not isinstance(scan_data, Mapping):
+        return False
+    if scan_data.get("error"):
+        return False
+    results = scan_data.get("scan_results")
+    return isinstance(results, (list, dict)) and bool(results)
+
+
+def _mqtt_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> bool:
+    """Return True when MQTT probes ran cleanly, found 0 vulns, and saw no readable payload."""
+    if findings_count > 0 or not _has_clean_deterministic_probes(scan_data):
+        return False
+    results = scan_data.get("scan_results")
+    entries = list(results.values()) if isinstance(results, Mapping) else list(results or [])
+    saw_mqtt_probe = False
+    for entry in entries:
+        text = json.dumps(entry, ensure_ascii=False).lower() if not isinstance(entry, str) else entry.lower()
+        if "mqtt" not in text:
+            continue
+        saw_mqtt_probe = True
+        # If any topic/message payload was actually captured, escalate to LLM for semantic inspection.
+        if isinstance(entry, Mapping):
+            msgs = entry.get("messages") or entry.get("topics") or []
+            if msgs:
+                return False
+        if '"messages": [' in text and '"messages": []' not in text:
+            return False
+    return saw_mqtt_probe
 
 
 def _service_names_and_ports(device: Mapping) -> tuple[set[str], set[int], tuple[str, ...]]:
@@ -156,6 +197,14 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
     if (names & SEMANTIC_IOT_SERVICES) or (ports & SEMANTIC_IOT_PORTS):
         reasons.append("semantic_iot_payload")
 
+    has_mqtt = bool((names & MQTT_SERVICES) or (ports & MQTT_PORTS))
+    mqtt_hardened = False
+    if has_mqtt:
+        if _mqtt_surface_is_hardened(scan_data, findings_count):
+            mqtt_hardened = True
+        else:
+            reasons.append("semantic_iot_payload")
+
     role = str(device.get("role") or "").strip().lower()
     dev_type = str(device.get("type") or "").strip().lower()
     is_dual_homed = bool(device.get("ip2") or device.get("secondary_ip"))
@@ -167,8 +216,21 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
     ):
         reasons.append("pivot_or_gateway_role")
 
+    fast_reason = "standard_signature_surface_covered"
     if not reasons and (names or ports) and findings_count == 0:
-        reasons.append("ambiguous_zero_deterministic_findings")
+        clean_probes = _has_clean_deterministic_probes(scan_data)
+        allowed_names = SIGNATURE_COVERED_SERVICES | (MQTT_SERVICES if mqtt_hardened else frozenset())
+        allowed_ports = SIGNATURE_COVERED_PORTS | (MQTT_PORTS if mqtt_hardened else frozenset())
+        all_names_covered = bool(names) and names.issubset(allowed_names)
+        all_ports_covered = (not names) and bool(ports) and ports.issubset(allowed_ports)
+        if clean_probes and (all_names_covered or all_ports_covered):
+            fast_reason = (
+                "mqtt_auth_enforced_no_payload"
+                if mqtt_hardened
+                else "hardened_signature_surface_clean"
+            )
+        else:
+            reasons.append("ambiguous_zero_deterministic_findings")
 
     if reasons:
         return HybridDecision(
@@ -184,7 +246,7 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
         device_id=device_id,
         device_ip=device_ip,
         route="fast_path",
-        reasons=("standard_signature_surface_covered",),
+        reasons=(fast_reason,),
         services=service_labels,
         fast_path_findings_count=findings_count,
     )

@@ -541,9 +541,12 @@ def make_runner(
         if kind == "rules":
             if provider is not None or target_network is not None or max_cost_usd is not None:
                 raise ValueError("Rules audits require a scenario and no model or direct network")
+            if pipeline_kwargs.get("hybrid_routing"):
+                raise ValueError("Rules audits do not accept hybrid_routing")
             if scenario_id is None and not pipeline_kwargs.get("custom_config"):
                 raise ValueError("Rules audits require a selected scenario or architecture")
             pipeline_kwargs["decision_policy"] = "rules"
+            pipeline_kwargs["hybrid_routing"] = False
             pipeline_kwargs["phases"] = [3, 4]
             execution_profile = "full"
             # Interactive rules audits run without a default action or time
