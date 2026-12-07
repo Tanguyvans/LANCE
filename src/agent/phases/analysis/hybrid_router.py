@@ -17,6 +17,24 @@ from pathlib import Path
 from typing import Mapping
 
 HYBRID_ROUTING_ARTIFACT = "03_hybrid_routing.json"
+HYBRID_PHASE4_ROUTING_ARTIFACT = "04_hybrid_routing.json"
+
+# Phase 4 vulnerability types where a clean deterministic probe (no plan/tool error)
+# is conclusive even when negative, avoiding redundant LLM re-probing and FPs.
+PHASE4_FAST_PATH_CONCLUSIVE_TYPES = frozenset({
+    "missing_header",
+    "weak_cipher",
+    "weak_tls",
+    "tls_weak_cipher",
+    "self_signed_cert",
+    "insecure_protocol",
+    "cleartext_protocol",
+    "info_disclosure",
+    "banner_disclosure",
+    "version_disclosure",
+    "directory_listing",
+    "known_cve",
+})
 
 WEB_API_SERVICES = frozenset({
     "http", "https", "http-alt", "https-alt", "http-proxy",
@@ -189,6 +207,38 @@ def save_routing_plan(run_dir: Path, plan: HybridRoutingPlan) -> Path:
     out_path = Path(run_dir) / HYBRID_ROUTING_ARTIFACT
     out_path.write_text(
         json.dumps(plan.to_dict(), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return out_path
+
+
+def is_phase4_fast_path_conclusive_type(vuln_type: str | None) -> bool:
+    """Return True if a clean negative deterministic probe suffices without LLM escalation."""
+    return str(vuln_type or "").strip().lower() in PHASE4_FAST_PATH_CONCLUSIVE_TYPES
+
+
+def save_phase4_hybrid_routing(run_dir: Path, decisions: list[dict]) -> Path:
+    """Persist ``04_hybrid_routing.json`` summarizing Phase 4 Fast-Path vs Deep-Path."""
+    total = len(decisions)
+    confirmed = sum(1 for d in decisions if d.get("route") == "fast_path_confirmed")
+    conclusive = sum(1 for d in decisions if d.get("route") == "fast_path_conclusive")
+    escalated = sum(1 for d in decisions if d.get("route") == "deep_path_escalated")
+    saved = confirmed + conclusive
+    saved_pct = round((saved / total) * 100.0, 1) if total > 0 else 0.0
+    payload = {
+        "schema_version": 1,
+        "summary": {
+            "total_candidates": total,
+            "fast_path_confirmed": confirmed,
+            "fast_path_conclusive": conclusive,
+            "deep_path_escalated": escalated,
+            "llm_candidates_saved_pct": saved_pct,
+        },
+        "candidates": decisions,
+    }
+    out_path = Path(run_dir) / HYBRID_PHASE4_ROUTING_ARTIFACT
+    out_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     return out_path

@@ -132,6 +132,22 @@ class VerificationPhase:
             with _locks_guard:
                 return device_locks[device_ip]
 
+        from src.agent.phases.analysis.hybrid_router import (
+            is_hybrid_enabled,
+            is_phase4_fast_path_conclusive_type,
+            save_phase4_hybrid_routing,
+        )
+        from src.agent.phases.verification.rules import _verify_candidate as _rules_verify_candidate
+
+        hybrid_phase4 = is_hybrid_enabled(getattr(self, "decision_policy", "llm"))
+        tools_by_name = {t["name"]: t for t in tools if isinstance(t, dict) and t.get("name")}
+        hybrid_p4_lock = threading.Lock()
+        hybrid_p4_decisions: list[dict] = []
+
+        def _record_hybrid_p4(entry: dict) -> None:
+            with hybrid_p4_lock:
+                hybrid_p4_decisions.append(entry)
+
         def _run_single_exploit(task: dict):
             vuln = task["vuln"]
             category = task["category"]
@@ -220,6 +236,63 @@ class VerificationPhase:
                     "endpoint": vuln.get("endpoint", ""),
                     "product": vuln.get("product", ""),
                 }
+                if hybrid_phase4 and not _stop_requested():
+                    try:
+                        _rules_verify_candidate(self, vuln, tools_by_name)
+                        fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
+                        fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
+                        fp_had_err = vuln_id in self._phase4_execution_errors
+                        fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
+                        fp_conclusive = (not fp_had_err) and is_phase4_fast_path_conclusive_type(vuln_type)
+                        if fp_confirmed or fp_conclusive:
+                            route_tag = "fast_path_confirmed" if fp_confirmed else "fast_path_conclusive"
+                            deliverable_path.parent.mkdir(parents=True, exist_ok=True)
+                            deliverable_path.write_text(json.dumps(fp_verdict, indent=2), encoding="utf-8")
+                            _record_hybrid_p4({
+                                "vuln_id": vuln_id,
+                                "device_id": device_id,
+                                "vuln_type": vuln_type,
+                                "service": service,
+                                "route": route_tag,
+                                "status": fp_verdict.get("status"),
+                            })
+                            print(f"  [Fast-Path P4] {phase_name} ({device_ip}): {route_tag}")
+                            if stream_callback:
+                                stream_callback({
+                                    "type": "exploit_done",
+                                    "device_id": device_id,
+                                    "device_ip": device_ip,
+                                    "vuln_type": vuln_type,
+                                    "vuln_id": vuln_id,
+                                    "phase": 4,
+                                    "turns": 0,
+                                    "route": route_tag,
+                                })
+                            self._exploit_tool_context.vulnerability = None
+                            return
+                        # Escalate to LLM worker: clear temporary rules diagnostic so LLM starts clean.
+                        self._phase4_execution_errors.pop(vuln_id, None)
+                        _record_hybrid_p4({
+                            "vuln_id": vuln_id,
+                            "device_id": device_id,
+                            "vuln_type": vuln_type,
+                            "service": service,
+                            "route": "deep_path_escalated",
+                            "status": fp_verdict.get("status"),
+                        })
+                    except (BudgetExceeded, EvidenceWriteError):
+                        self._exploit_tool_context.vulnerability = None
+                        raise
+                    except Exception:
+                        self._phase4_execution_errors.pop(vuln_id, None)
+                        _record_hybrid_p4({
+                            "vuln_id": vuln_id,
+                            "device_id": device_id,
+                            "vuln_type": vuln_type,
+                            "service": service,
+                            "route": "deep_path_escalated",
+                            "status": "fast_path_error",
+                        })
                 self.tracker.start_phase(phase_name)
                 result_text = ""
                 provider_error = ""
@@ -530,6 +603,19 @@ class VerificationPhase:
                 len(worker_errors),
                 "; ".join(worker_errors[:3]),
             )
+
+        if hybrid_phase4:
+            p4_path = save_phase4_hybrid_routing(self.run_dir, hybrid_p4_decisions)
+            try:
+                s = json.loads(p4_path.read_text(encoding="utf-8")).get("summary", {})
+                print(
+                    f"  [Hybrid P4] {s.get('fast_path_confirmed', 0)} confirmed + "
+                    f"{s.get('fast_path_conclusive', 0)} conclusive on Fast-Path · "
+                    f"{s.get('deep_path_escalated', 0)} escalated to LLM "
+                    f"({s.get('llm_candidates_saved_pct', 0)}% LLM calls saved)"
+                )
+            except OSError:
+                pass
 
         print(f"\n{'=' * 60}")
         print(f"  All {len(exploit_tasks)} exploit agents finished.")

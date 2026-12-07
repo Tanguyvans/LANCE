@@ -4,10 +4,13 @@ from __future__ import annotations
 import json
 
 from src.agent.phases.analysis.hybrid_router import (
+    HYBRID_PHASE4_ROUTING_ARTIFACT,
     HYBRID_ROUTING_ARTIFACT,
     classify_device,
     is_hybrid_enabled,
+    is_phase4_fast_path_conclusive_type,
     route_devices,
+    save_phase4_hybrid_routing,
     save_routing_plan,
 )
 
@@ -102,3 +105,31 @@ def test_realistic_s11_fleet_saves_significant_llm_calls_and_writes_artifact(tmp
     assert "s11-monitor" in plan.deep_path_ids
     assert "s11-router" in plan.deep_path_ids
     assert "s11-mqtt" in plan.deep_path_ids
+
+
+def test_phase4_hybrid_conclusive_types_and_artifact(tmp_path):
+    assert is_phase4_fast_path_conclusive_type("missing_header") is True
+    assert is_phase4_fast_path_conclusive_type("weak_cipher") is True
+    assert is_phase4_fast_path_conclusive_type("known_cve") is True
+    # Adaptive / semantic types must escalate to LLM if deterministic probe does not confirm
+    assert is_phase4_fast_path_conclusive_type("code_injection") is False
+    assert is_phase4_fast_path_conclusive_type("insecure_update") is False
+    assert is_phase4_fast_path_conclusive_type("no_auth") is False
+    assert is_phase4_fast_path_conclusive_type("default_credentials") is False
+
+    decisions = [
+        {"vuln_id": "V1", "route": "fast_path_confirmed"},
+        {"vuln_id": "V2", "route": "fast_path_confirmed"},
+        {"vuln_id": "V3", "route": "fast_path_conclusive"},
+        {"vuln_id": "V4", "route": "deep_path_escalated"},
+    ]
+    out = save_phase4_hybrid_routing(tmp_path, decisions)
+    assert out == tmp_path / HYBRID_PHASE4_ROUTING_ARTIFACT
+    saved = json.loads(out.read_text(encoding="utf-8"))
+    assert saved["summary"] == {
+        "total_candidates": 4,
+        "fast_path_confirmed": 2,
+        "fast_path_conclusive": 1,
+        "deep_path_escalated": 1,
+        "llm_candidates_saved_pct": 75.0,
+    }
