@@ -3,11 +3,11 @@
 
 \subsection{À quoi sert LANCE ?}
 
-\textbf{LANCE} est une plateforme d'audit de sécurité pour des \textbf{réseaux d'objets connectés et industriels (IoT/OT) autorisés}, développée à l'UMONS dans le cadre du programme OTAN SPS G6259. Son objectif n'est pas de « prouver qu'un LLM bat toujours un script », mais de fournir un outil \textbf{exécutable localement et hors ligne} (sur un GPU sur site comme la Dell L40 de l'UMONS, sans envoyer de données vers un cloud externe) capable d'auditer un réseau, d'archiver chaque preuve technique, et de comparer honnêtement plusieurs approches d'audit dans des conditions strictement identiques.
+\textbf{LANCE} est une plateforme d'audit de sécurité pour des \textbf{réseaux d'objets connectés et industriels (IoT/OT) autorisés}, développée à l'UMONS dans le cadre du programme OTAN SPS G6259. Son objectif n'est pas de « prouver qu'un LLM bat toujours un script », mais de fournir un outil \textbf{exécutable localement et hors ligne} (sur un serveur GPU sur site comme la Dell L40 de l'UMONS, sans envoyer de données vers un cloud externe) capable d'auditer un réseau, d'archiver chaque preuve technique, et de comparer honnêtement plusieurs approches d'audit dans des conditions strictement identiques.
 
 Concrètement, LANCE fonctionne dans deux contextes :
 \begin{itemize}
-  \item \textbf{En laboratoire de benchmark} : on déploie automatiquement un réseau virtuel reproductible sur Proxmox (via Ansible) contenant des machines, des services (SSH, HTTP, MQTT, Modbus, API REST, PKI, serveur OTA…) et des failles connues d'avance (la \emph{vérité terrain}). Une approche audite ce réseau, puis un évaluateur hors ligne recalcule sa note à partir des preuves archivées.
+  \item \textbf{En laboratoire de benchmark} : on déploie automatiquement un réseau virtuel reproductible sur Proxmox (via Ansible) contenant des machines, des services (SSH, HTTP, MQTT, Modbus, API REST, PKI, serveur de mises à jour OTA…) et des failles connues d'avance (la \emph{vérité terrain}). Une approche audite ce réseau, puis un évaluateur hors ligne recalcule sa note à partir des preuves archivées.
   \item \textbf{En mode audit terrain (\code{LANCE\_MODE=audit})} : le même pipeline peut auditer un réseau physique autorisé (ex. banc Raspberry Pi / Docker) sans vérité terrain, et produire un rapport structuré ainsi qu'un bundle de \textbf{Replay 2D/3D hors ligne}.
 \end{itemize}
 
@@ -54,16 +54,17 @@ Tout audit LANCE suit un pipeline séquentiel en \textbf{six phases}. Chaque pha
 \begin{enumerate}
   \item \textbf{Le journal d'outils fait foi, jamais la prose du LLM.} Chaque commande réseau exécutée est archivée dans \code{tool\_calls.jsonl} avec un identifiant unique. Une faille affirmée par le modèle sans preuve correspondante dans le journal est rejetée par l'évaluateur (\code{strict-v3.16}).
   \item \textbf{L'oracle précède l'exécution.} En benchmark, la vérité terrain (failles réelles + contrôles négatifs sur les hôtes durcis) est figée avant le lancement dans un fichier que l'agent ne reçoit jamais.
-  \item \textbf{La métrique clé est le \code{vF1} (F1 vérifié).} Repérer une piste en Phase~3 ne suffit pas : pour compter dans le \code{vF1}, la faille doit être \emph{effectivement prouvée} en Phase~4 sans violer les contrôles négatifs.
+  \item \textbf{La métrique clé est le \code{vF1} (F1 vérifié).} Repérer une piste en Phase~3 ne suffit pas : pour compter dans le \code{vF1}, la faille doit être \emph{effectivement prouvée} en Phase~4, tout en limitant les \textbf{faux positifs (FP)} et sans violer les contrôles négatifs.
 \end{enumerate}
 \end{encadre}
 
+\clearpage
 \subsection{Les trois modes d'audit disponibles}
 
-LANCE expose désormais trois modes de première classe dans l'API, le formulaire de lancement et le tableau Benchmark :
+LANCE expose désormais trois modes de première classe dans l'API, le formulaire de lancement (interface web) et le tableau Benchmark :
 \begin{enumerate}
   \item \textbf{\code{Rules} (déterministe, 0 token)} : scanne et vérifie uniquement par règles et sondes scriptées. Rapide, reproductible et gratuit en calcul LLM, mais aveugle dès qu'une faille dépend d'une logique applicative ou d'une authentification multi-étapes.
-  \item \textbf{\code{Full} (tout-LLM)} : le LLM local analyse chaque machine en Phase~3 et re-vérifie chaque candidat en Phase~4. Très gourmand (4 à 8 millions de tokens par réseau) et sujet aux faux positifs sur les services standards.
+  \item \textbf{\code{Full} (tout-LLM)} : le LLM local analyse chaque machine en Phase~3 et re-vérifie chaque candidat en Phase~4. Très gourmand (4 à 8 millions de tokens par réseau) et sujet aux faux positifs (FP) sur les services standards.
   \item \textbf{\code{Hybride} (Fast-Path déterministe + Deep-Path LLM)} : le cœur de l'architecture actuelle. Il laisse les sondes déterministes résoudre en 0 token tout ce qui est standard ou concluant, et réserve le LLM local aux surfaces complexes, ambiguës ou multi-étapes.
 \end{enumerate}
 
@@ -76,16 +77,16 @@ Le Tableau~\ref{tab:delta} résume le saut accompli entre le Checkpoint~3 (3 nov
 \centering
 \small
 \setlength{\tabcolsep}{5pt}
-\renewcommand{\arraystretch}{1.2}
-\begin{tabularx}{\textwidth}{@{}p{3.0cm}YY@{}}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.0cm}YY@{}}
 \toprule
 \textbf{Axe} & \textbf{Checkpoint 3 (3 nov.\ 2026, \code{546b911})} & \textbf{Checkpoint 4 (8 déc.\ 2026, \code{090c590})} \\
 \midrule
-\textbf{Architecture d'audit} & Pipeline monolithique \code{Full LLM} face à des \code{Rules} basiques ; aucun routage par phase. & \textbf{Hybride V1--V3} (Fast-Path en Phases~3 et 4) + \textbf{Phase~4 en 2 vagues} (\code{Phase4ArtifactStore}), sélectionnable dans l'API et l'UI. \\
-\textbf{Baseline déterministe} & \code{Rules} simples (manquaient MySQL sans mot de passe, Dropbear CVE, Node-RED \code{:1880}, listings HTTP). & \textbf{Strong Rules} (\code{6331540}) : égale le rappel du LLM sur S3 (13/18) et S11 (17/23) à 0 token, tout en renforçant le Fast-Path hybride. \\
-\textbf{Séparation empirique} & \textbf{Aucune} : aucun cas mesuré où les règles échouaient et le LLM réussissait. & \textbf{Prouvée sur S15 (\code{vF1 0,444} vs.\ \code{0,000}) et S17 (\code{vF1 0,500} vs.\ \code{0,000})}, 0 violation négative ; SSRF S18 exécuté et confirmé. \\
-\textbf{Coût et efficacité} & \code{Full LLM} consommait 4,2\,M--8,0\,M tokens (dont $\sim$80\,\% en Phase~4). & \textbf{-61,6\,\% à -63,2\,\% de tokens} sur S3/S11 (Hybride V2) et \textbf{-33,1\,\%} sur S14 durci (Hybride V3). \\
-\textbf{Production \& dépôt} & Travail en cours, anciens brouillons (\code{paper/}, 12 dossiers d'octobre). & \textbf{Mergé sur \code{main} (\code{090c590})}, actif sur \code{nato-master:8501} (CI verte) ; Replay 3D livré ; \code{objectifs/} et \code{research/} nettoyés. \\
+\textbf{Architecture d'audit} & Pipeline monolithique \code{Full LLM} face à des \code{Rules} basiques ; aucun routage par phase. & \textbf{Hybride V1--V3} (Fast-Path en Phases~3 et 4) + \textbf{Phase~4 en 2 vagues} (\code{Phase4ArtifactStore}), sélectionnable dans l'API et l'interface web. \\
+\textbf{Baseline déterministe} & \code{Rules} simples (manquaient MySQL sans mot de passe, Dropbear CVE, Node-RED \code{:1880}, listings HTTP). & \textbf{Strong Rules} : égale le rappel du LLM sur les réseaux classiques S3 (13/18) et S11 (17/23) à 0 token, tout en renforçant le Fast-Path hybride. \\
+\textbf{Séparation empirique} & \textbf{Aucune} : aucun cas mesuré où les règles échouaient et le LLM réussissait. & \textbf{Prouvée sur S15} (API authentifiée, \code{vF1 0,444} vs.\ \code{0,000}) et \textbf{S17} (OTA signée, \code{vF1 0,500} vs.\ \code{0,000}), 0 violation négative ; SSRF S18 exécuté et confirmé. \\
+\textbf{Coût et efficacité} & \code{Full LLM} consommait 4,2\,M--8,0\,M tokens (dont $\sim$80\,\% en Phase~4). & \textbf{-61,6\,\% à -63,2\,\% de tokens} sur S3/S11 (réseaux classiques) et \textbf{-33,1\,\%} sur S14 (réseau durci). \\
+\textbf{Production \& dépôt} & Travail en cours, anciens brouillons (\code{paper/}, 12 dossiers d'octobre). & \textbf{Mergé sur \code{main} (\code{090c590})}, actif sur \code{nato-master:8501} (validation continue verte) ; Replay 3D livré ; \code{objectifs/} et \code{research/} nettoyés. \\
 \bottomrule
 \end{tabularx}
 \caption{Évolution entre le Checkpoint~3 et le Checkpoint~4. Les priorités du projet restent centralisées dans \code{objectifs/README.md}.}
@@ -95,7 +96,7 @@ Le Tableau~\ref{tab:delta} résume le saut accompli entre le Checkpoint~3 (3 nov
 \subsection{État opérationnel des machines au 8 décembre 2026}
 
 \begin{itemize}
-  \item \textbf{Production (\code{nato-master:8501}, branche \code{main})} : active sur \code{090c590}, validée par la suite complète CI (\code{Benchmark integrity} \#48108762751, 100\,\% verte). L'interface expose le choix \code{Full / Hybride / Rules}, les filtres Benchmark par mode et le Replay 3D.
+  \item \textbf{Production (\code{nato-master:8501}, branche \code{main})} : active sur \code{090c590}, validée par la suite complète de tests et le déploiement automatique. L'interface web expose le choix \code{Full / Hybride / Rules}, les filtres Benchmark par mode et le Replay 3D.
   \item \textbf{Développement (\code{nato-master:8502}, branche \code{dev/1})} : synchronisée sur \code{090c590}.
-  \item \textbf{Nœuds de campagne (\code{lance-bravo:8501}, \code{lance-charlie:8501})} : deux runs multi-zones sont actuellement en cours — \textbf{S7 Hybride V3 + Lot~2} (Phase~4 sur \code{charlie}) et \textbf{S8 Hybride V3 + Lot~2} (Phase~3 sur \code{bravo}) — en offload CPU tant qu'un autre job occupe la VRAM de la Dell L40.
+  \item \textbf{Nœuds de campagne (\code{lance-bravo:8501}, \code{lance-charlie:8501})} : deux runs multi-zones (\textbf{S7} Edge-Cloud et \textbf{S8} IT/IoT/OT) en mode \textbf{Hybride V3 + Phase~4 en 2 vagues} sont en cours (Phase~4 sur \code{charlie}, Phase~3 sur \code{bravo}), exécutés sur CPU (donc ralentis) tant qu'un autre job occupe la mémoire GPU de la Dell L40.
 \end{itemize}
