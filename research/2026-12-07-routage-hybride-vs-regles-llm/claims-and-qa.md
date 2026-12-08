@@ -1,6 +1,6 @@
 # Claims vérifiés, justifications et réponses Q&A
 
-**Date de vérification** : `2026-12-08 13:51 (Europe/Brussels, UTC+01:00)`  
+**Date de vérification** : `2026-12-08 13:51 (Europe/Brussels, UTC+01:00)`
 **Périmètre** : Runs mesurés sur `nato-master:8502`, `lance-bravo:8501` et `lance-charlie:8501` avec le modèle local open-weight `inkling-2-mini:latest` (`ollama-umons`, Dell L40), évaluateur `strict-v3.16` / `evidence-v16`, commits `85f93ae` → `02a9ca7` (`dev/1`).
 
 Ce document recense uniquement les **affirmations directement soutenues par nos artefacts** (`run_meta.json`, `cost_summary.json`, `03_hybrid_routing.json`, `04_hybrid_routing.json`, `04_exploitation.json`), ainsi que les **limites honnêtes** à anticiper lors d'une présentation ou d'une relecture critique.
