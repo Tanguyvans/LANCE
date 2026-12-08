@@ -11,7 +11,8 @@ Les supports de présentation datés vont dans `presentations/`, pas ici.
 
 | # | Période / date de l'état | Commit du code décrit | Statut | Rapport |
 | --- | --- | --- | --- | --- |
-| checkpoint-3 | état au 3 novembre 2026 | `546b911` (30 oct. 2026) | **courant** | [etat.tex](checkpoint-3/etat.tex) |
+| checkpoint-4 | état au 8 décembre 2026 | `090c590` (8 déc. 2026, `main`) | **courant** | [etat.pdf](checkpoint-4/etat.pdf) ([etat.tex](checkpoint-4/etat.tex)) |
+| checkpoint-3 | état au 3 novembre 2026 | `546b911` (30 oct. 2026) | remplacé par checkpoint-4 | [etat.pdf](checkpoint-3/etat.pdf) ([etat.tex](checkpoint-3/etat.tex)) |
 
 ## Notes
 

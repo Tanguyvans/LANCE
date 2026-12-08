@@ -1,0 +1,34 @@
+\section{Where the project stands}
+\label{sec:etat}
+
+\subsection{What changed since Checkpoint 3 (3 November $\rightarrow$ 8 December 2026)}
+
+Checkpoint~3 (\code{546b911}) recorded a sound evidence pipeline whose benchmark could not yet separate an LLM from a deterministic script. Over the last five weeks, five structural changes altered both the software and the empirical picture:
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\textwidth}{@{}lYY@{}}
+\toprule
+\textbf{Dimension} & \textbf{Checkpoint 3 (3 Nov.\ 2026, \code{546b911})} & \textbf{Checkpoint 4 (8 Dec.\ 2026, \code{090c590})} \\
+\midrule
+\textbf{Audit architecture} & Monolithic \code{Full LLM} vs.\ basic \code{Rules}; no phase-level routing. & \textbf{Hybrid V1--V3} (Phase~3 + Phase~4 Fast-Path) + \textbf{Two-Wave Phase~4} (\code{Phase4ArtifactStore}), exposed in API \& UI. \\
+\textbf{Deterministic baseline} & Basic \code{Rules} (missed MySQL empty root, Dropbear CVE, Node-RED \code{:1880}, dir listing). & \textbf{Strong Rules} (\code{6331540}): matches LLM recall on S3 (13/18) and S11 (17/23) at 0 tokens, strengthening Hybrid Fast-Path. \\
+\textbf{Empirical separation} & None: no measured scenario where rules failed and LLM succeeded. & \textbf{Established on S15 (\code{vF1 0.444} vs.\ \code{0.000}) and S17 (\code{vF1 0.500} vs.\ \code{0.000})}, with 0 negative violations; S18 SSRF executed. \\
+\textbf{Efficiency} & Full LLM spent 4.2M--8.0M tokens on S3/S11 (80\% in Phase~4). & \textbf{-61.6\% to -63.2\% tokens} on S3/S11 (Hybrid V2), \textbf{-33.1\%} on hardened S14 (Hybrid V3). \\
+\textbf{Operations \& repo} & Active work split across legacy drafts (\code{paper/}, 12 Oct.\ folders). & Merged to \code{main} (\code{090c590}), live on \code{nato-master:8501}; 3D Replay/HUD shipped; \code{objectifs/} and \code{research/} cleaned. \\
+\bottomrule
+\end{tabularx}
+\caption{Key state delta between Checkpoint~3 and Checkpoint~4. Project priorities are maintained exclusively in \code{objectifs/README.md}.}
+\label{tab:delta}
+\end{table}
+
+\subsection{Executive reading of the current state}
+
+\begin{itemize}
+  \item \textbf{What is now established}: Under the strict evidence-grounded evaluator (\code{strict-v3.16}), a local open-weight 26B model (\code{inkling-2-mini:latest} on the UMONS Dell L40) coupled with deterministic Fast-Path routing and runner-verified cross-host artifact propagation (\code{Phase4ArtifactStore}) solves realistic stateful chains (S15 authenticated API, S17 signed OTA rollback) where deterministic rules confirm zero findings, while cutting LLM token consumption by 62--63\% on classic networks.
+  \item \textbf{What is live in production}: Commit \code{090c590} is merged on \code{main}, validated by full CI (\code{Benchmark integrity} \#48108762751, green), and deployed on \code{nato-master:8501}. The UI exposes \code{Full (LLM)}, \code{Hybride}, and \code{Rules} modes, benchmark mode badges/filters, and offline 3D Replay.
+  \item \textbf{What is running right now}: Multi-zone pivot runs \textbf{S7 Hybride V3 + Lot~2} (\code{lance-charlie:8501}, Phase~4) and \textbf{S8 Hybride V3 + Lot~2} (\code{lance-bravo:8501}, Phase~3) are executing in parallel on CPU offload due to shared L40 GPU VRAM contention.
+\end{itemize}

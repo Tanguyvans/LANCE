@@ -1,0 +1,44 @@
+\section{What remains}
+\label{sec:reste}
+
+Project priorities are maintained in \code{objectifs/README.md} and are not duplicated here. This section states honestly what cannot yet be claimed and pairs every open blocker with the exact observable criterion required to settle it.
+
+\subsection{What cannot yet be claimed}
+
+\begin{itemize}
+  \item \textbf{Statistical significance or model generality}: All Hybrid measurements currently have $n=1$ run per cell on a single local 26B model (\code{inkling-2-mini:latest}). Variance across runs and behaviour on a second local model (\code{gemma4:26b} or \code{qwen3.8:27b}) are unmeasured.
+  \item \textbf{Precision parity on hardened HTTP networks}: On S14, \code{Hybrid V3} still emits 25 false positives vs.\ 10 for \code{Rules} because hardened HTTP surfaces remain escalated to the Deep-Path.
+  \item \textbf{Scored evaluator win on S18, S16, and S19}: S18's confirmed SSRF token theft is not yet credited in \code{vF1} due to category mismatch (\code{privilege\_escalation} vs.\ \code{code\_injection}); S16 and S19 remain at the same \code{vF1} plateau as \code{Rules}.
+  \item \textbf{Multi-zone pivot gain and field audit validation}: S7 and S8 Hybrid runs are still executing, and \code{main} (\code{090c590}) has not yet been exercised in \code{LANCE\_MODE=audit} on a physical Raspberry Pi network.
+\end{itemize}
+
+\subsection{Open blockers and observable criteria to settle each}
+\label{sec:blocages}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}p{3.0cm}YY@{}}
+\toprule
+\textbf{Open blocker} & \textbf{Current limitation} & \textbf{Observable criterion that settles it} \\
+\midrule
+\textbf{B1. S18 SSRF \& Wave~1 bucket chain} & LLM steals \code{metadata-object-admin-token} (\code{CONFIRMED}) but labels it \code{privilege\_escalation}; Wave~1 does not read private bucket. & \code{S18 Hybride V3} achieves \code{vF1 >= 0.40} under unmodified \code{strict-v3.16} with \code{code\_injection} SSRF + bucket read confirmed. \\
+\textbf{B2. S14 hardened HTTP false positives} & \code{Hybrid V3} emits 25 FP vs.\ 10 FP for \code{Rules} on S14 hardened HTTP hosts. & \code{S14 Hybride} drops to \code{<= 15 FP} and \code{vF1 >= 0.375} while keeping \code{S15 vF1 >= 0.44} and \code{S17 vF1 >= 0.50} intact. \\
+\textbf{B3. S7/S8 multi-zone pivot runs} & Running slowly on CPU offload due to shared Dell L40 GPU VRAM contention. & Both runs complete 6/6 phases, scored under \code{strict-v3.16}, and recorded in \code{research/2026-12-07-.../} comparing recall/vF1 vs.\ Strong Rules (9/14, 8/14). \\
+\textbf{B4. Statistical power ($n=1$, 1 model)} & Single run per cell on \code{inkling-2-mini:latest}; no confidence intervals or cross-model check. & $n \ge 3$ replications on S3, S15, S17 plus at least one run per scenario on a second local model (\code{gemma4:26b} or \code{qwen3.8:27b}) once L40 VRAM is free. \\
+\textbf{B5. Operational field run (\code{audit} mode)} & \code{090c590} is deployed on \code{nato-master:8501} (virtual lab) but not yet validated in physical \code{LANCE\_MODE=audit}. & One end-to-end \code{Hybride} audit on an authorised physical/Raspberry Pi testbed producing archived proofs and a working offline 3D Replay bundle. \\
+\bottomrule
+\end{tabularx}
+\caption{Open blockers as of 8 December 2026 and the exact observable test that closes each one.}
+\label{tab:blocages}
+\end{table}
+
+\begin{samepage}
+\section{Conclusion}
+
+Between Checkpoint~3 and Checkpoint~4, LANCE moved from a verified benchmark harness without empirical separation to a \textbf{deployed Hybrid Deterministic--LLM platform (\code{main} @ \code{090c590})} with a clear, honest boundary: \code{Strong Rules} solves classic signature-heavy surfaces at zero tokens, \code{Hybrid V2/V3} cuts LLM token consumption by 62--63\% on classic networks and 33\% on hardened networks, and \textbf{Two-Wave Phase~4 (\code{Phase4ArtifactStore})} unlocks realistic stateful exploits on S15 (\code{vF1 = 0.444}) and S17 (\code{vF1 = 0.500}) where deterministic scripts score \code{0.000}.
+
+Closing the five observable criteria in Table~\ref{tab:blocages} — starting with B1 (S18 SSRF) and B3 (completing S7/S8) — is the direct path to full scientific and operational sign-off.
+\end{samepage}
