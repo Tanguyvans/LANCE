@@ -1,8 +1,10 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false,AutoSpacePunctuation=false}
 \usepackage{lmodern,microtype,amsmath}
-\usepackage[margin=22mm]{geometry}
+\usepackage[margin=20mm]{geometry}
 \usepackage{booktabs,array,tabularx,longtable}
 \usepackage{xcolor,tikz,enumitem,float}
 \usepackage{hyperref}
@@ -19,61 +21,72 @@
 \definecolor{hybridline}{HTML}{157A57}
 \definecolor{determ}{HTML}{F5F2EB}
 \definecolor{determline}{HTML}{9C6B16}
-\definecolor{warn}{HTML}{8A5A00}
+\definecolor{calloutbg}{HTML}{F7F9FC}
 
 \hypersetup{
-  colorlinks=true,linkcolor=black,citecolor=black,urlcolor=agentline,
-  pdftitle={LANCE: Checkpoint 4 — State report as of 8 December 2026},
-  pdfauthor={LANCE project — UMONS},
-  pdflang={en-GB}
+  colorlinks=true,linkcolor=ink,citecolor=ink,urlcolor=agentline,
+  pdftitle={LANCE : Checkpoint 4 — État du projet au 8 décembre 2026},
+  pdfauthor={Projet LANCE — UMONS},
+  pdflang={fr-BE}
 }
 \urlstyle{same}
 \def\UrlBreaks{\do\/\do\-\do\_\do\.\do\:}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \DeclareRobustCommand{\code}[1]{{\small\texttt{#1}}}
-\newcommand{\revision}{2026-12-08 18:00 (Europe/Brussels, UTC+01:00)}
-\setlength{\parskip}{3.5pt}
+\newcommand{\revision}{2026-12-08 18:10 (Europe/Brussels, UTC+01:00)}
+\setlength{\parskip}{4pt}
 \setlength{\emergencystretch}{2em}
-\setlist{nosep,leftmargin=5mm,topsep=3pt}
+\setlist{nosep,leftmargin=5.5mm,topsep=3.5pt}
 \clubpenalty=10000 \widowpenalty=10000
-\setcounter{tocdepth}{1}
+\setcounter{tocdepth}{2}
 
 \usepackage{titlesec}
 \titleformat{\section}[block]
   {\normalfont\sffamily\bfseries\Large\color{ink}}
-  {\colorbox{ink}{\makebox[1.1em][c]{\color{white}\thesection}}}
+  {\colorbox{ink}{\makebox[1.2em][c]{\color{white}\thesection}}}
   {0.8em}{}[{\vspace{3pt}{\color{line}\titlerule[0.6pt]}}]
 \titlespacing*{\section}{0pt}{16pt}{10pt}
 \titleformat{\subsection}[block]
   {\normalfont\sffamily\bfseries\large\color{agentline}}
   {\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{11pt}{5pt}
+
+% Encadré pédagogique lisible (compatible listes)
+\newsavebox{\encadrebox}
+\newenvironment{encadre}[1]{%
+  \par\vspace{6pt}\noindent
+  \begin{lrbox}{\encadrebox}%
+  \begin{minipage}{\dimexpr\textwidth-22pt\relax}%
+    {\sffamily\bfseries\color{agentline}#1}\par\vspace{4pt}\small%
+}{%
+  \end{minipage}\end{lrbox}%
+  \begin{tikzpicture}
+    \node[draw=agentline!40,fill=calloutbg,rounded corners=3pt,inner sep=9pt] (box) {\usebox{\encadrebox}};
+    \fill[agentline] (box.north west) rectangle ([xshift=3pt]box.south west);
+  \end{tikzpicture}\par\vspace{6pt}%
+}
 
 \title{\textbf{LANCE}\\[4pt]
-\large Where the project stands\\[2pt]
-\normalsize Checkpoint 4: state report as of 8 December 2026}
-\author{LANCE project — University of Mons (UMONS)\\\small NATO SPS G6259 programme}
-\date{Last revision: \revision\\[3pt]
-\small Replaces \code{report/checkpoint-3/etat.pdf} (3 November 2026, commit \code{546b911}).\\
-Code described: \code{main} at \code{090c590} (8 December 2026, deployed on \code{nato-master:8501}).\\
-Priorities and direction: see \code{objectifs/README.md}. Detailed empirical study: \code{research/2026-12-07-routage-hybride-vs-regles-llm/report.pdf}.}
+\large État du projet et fonctionnement du système\\[2pt]
+\normalsize Checkpoint 4 — Photographie au 8 décembre 2026}
+\author{Projet LANCE — Université de Mons (UMONS)\\\small Programme OTAN SPS G6259}
+\date{Dernière révision : \revision\\[4pt]
+\small Remplace \code{report/checkpoint-3/etat.pdf} (état au 3 novembre 2026, commit \code{546b911}).\\
+Code décrit : branche \code{main} au commit \code{090c590} (déployé sur \code{nato-master:8501}).\\
+Ligne directrice et priorités : \code{objectifs/README.md} \;|\; Étude détaillée : {\small\path{research/2026-12-07-routage-hybride-vs-regles-llm/report.pdf}}.}
 
 \begin{document}
 \maketitle
-\vspace{-0.8em}
+\vspace{-0.6em}
 
 \begin{abstract}
-This checkpoint replaces \code{report/checkpoint-3/etat.pdf} (state as of 3 November 2026, commit \code{546b911}) and records the state of LANCE as of \textbf{8 December 2026} at commit \code{090c590} on \code{main} (deployed on \code{nato-master:8501}).
+\noindent Ce checkpoint remplace \code{report/checkpoint-3/etat.pdf} (3 novembre 2026) et présente de manière autonome \textbf{ce qu'est LANCE}, \textbf{comment il fonctionne aujourd'hui}, \textbf{ce qui a été construit et mesuré} jusqu'au \textbf{8 décembre 2026} (\code{main} @ \code{090c590}), et \textbf{ce qu'il reste à franchir}.
 
-At Checkpoint~3, the platform and evidence chain were built, but the core benchmark question remained open: no measured case yet showed a scripted rule failing while multi-step LLM reasoning succeeded under identical evidence-grounded scoring. Between 3 November and 8 December 2026, \textbf{that threshold was crossed on two realistic stateful scenarios}, while the architecture shifted from monolithic Full-LLM auditing to a \textbf{Hybrid Deterministic--LLM Router (V1--V3 + Two-Wave Phase~4)}:
-\begin{enumerate}
-  \item \textbf{Deterministic vs.\ Hybrid boundary established}: On classic signature-heavy networks (S3, S11), strengthened rules (\code{Strong Rules}) match LLM recall at zero tokens, and \code{Hybrid V2/V3} cuts LLM tokens by \textbf{61.6--63.2\%} vs.\ \code{Full LLM} (and \textbf{-33.1\%} on hardened S14).
-  \item \textbf{Two verified cases where rules score \code{vF1 = 0.000} and Hybrid confirms real exploits}: \textbf{S15 Authenticated Multi-Tenant API} (\code{vF1 = 0.444}, 0/4 negative violations) and \textbf{S17 Stateful Signed OTA Rollback} (\code{vF1 = 0.500}, +50\,pts via the runner-owned \code{Phase4ArtifactStore}, 0/4 negative violations), plus confirmed SSRF token theft on \textbf{S18} (pending category normalisation).
-  \item \textbf{Production promotion and cleanup}: All modes (\code{Full}, \code{Hybride}, \code{Rules}), Benchmark mode filters, 3D Replay/HUD, and documentation cleanup are merged and live on \code{main} (\code{090c590}, CI green).
-\end{enumerate}
-
-Five concrete blockers remain (S18 SSRF evaluator alignment, S14 hardened HTTP false positives, S7/S8 multi-zone Phase~5 runs in progress, multi-run statistical replication $n \ge 3$ with a second local model, and field validation in \code{LANCE\_MODE=audit}). Each is paired in Section~\ref{sec:reste} with the exact observable criterion that settles it.
+\medskip
+\noindent \textbf{En une phrase :} au Checkpoint~3, la plateforme d'audit et sa chaîne de preuve étaient en place, mais aucune mesure ne montrait encore un cas réel où le raisonnement d'un LLM résolvait une faille que des règles déterministes échouaient à confirmer. Entre le 3 novembre et le 8 décembre 2026, \textbf{ce verrou a été franchi sur deux scénarios réalistes multi-étapes} (API authentifiée \textbf{S15} et mise à jour OTA signée \textbf{S17}), tout en passant d'un agent « tout-LLM » coûteux à une \textbf{architecture Hybride (Fast-Path déterministe + LLM local ciblé + Phase~4 en 2 vagues)} qui réduit de \textbf{62--63\,\%} la consommation de tokens sur les réseaux classiques et qui est désormais \textbf{déployée en production sur \code{main}}.
 \end{abstract}
 
+\vspace{-0.3em}
 {\small\tableofcontents}
 \clearpage
 

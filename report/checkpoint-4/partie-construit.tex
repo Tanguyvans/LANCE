@@ -1,41 +1,115 @@
 \clearpage
-\section{What is built, and what is measured}
+\section{Ce qui est construit et ce qui est mesuré}
 \label{sec:construit}
 
-\subsection{Implemented capabilities on \code{main} (\code{090c590})}
+\subsection{Fonctionnement interne de l'architecture Hybride V3 + Phase 4 en 2 vagues}
 
-\begin{itemize}
-  \item \textbf{Hybrid V1--V3 Router} (\code{3a91b06}, \code{0a5696e}, \code{87b5ff5}, \code{6331540}): Phase~3 routes clean signature-covered hosts and auth-enforced MQTT brokers (\code{return\_code=5}, zero stdout) to the deterministic Fast-Path (\code{03\_hybrid\_routing.json}). Phase~4 runs \code{\_verify\_candidate} first (\code{04\_hybrid\_routing.json}), bypassing the LLM on confirmed exploits and conclusive deterministic negatives (60--90\% Phase~4 savings).
-  \item \textbf{Strong Rules (Lot~1)} (\code{0d3c290}, \code{6331540}): Deterministic extractors for MySQL empty root password, Dropbear \code{CVE-2023-48795} (with \code{kex-strict} guard), role-independent Node-RED \code{:1880}, and HTTP directory listing. Every gain strengthens both the \code{Rules} baseline and the Hybrid Fast-Path.
-  \item \textbf{Two-Wave Phase~4 Artifact Store (Lot~2)} (\code{02a9ca7}): Splits Phase~4 into Wave~0 (artifact producers) and Wave~1 (stateful dependents: IDOR, OTA \code{/install}, privilege escalation, mTLS). \code{Phase4ArtifactStore} extracts Bearer/JWT tokens, signed OTA manifests, and PEM material strictly from archived \code{tool\_calls.jsonl} outputs (never LLM prose). Added strict proof handlers in \code{exploit\_evidence.py} for SSRF query strings, OTA \code{"installed": true}, and HTTP/mTLS states.
-  \item \textbf{API, UI, and 3D Replay} (\code{8d5fbb0}, \code{87b5ff5}, \code{9425247}): First-class \code{hybrid\_routing: bool} selector on launch/batch APIs and UI, colored mode badges and filter in Benchmark view, and offline 3D topology Replay with cyber-ops HUD.
-\end{itemize}
+L'analyse des coûts de \code{Full LLM} a montré un fait décisif : la Phase~3 ne représente que $\sim$10--15\,\% des tokens, alors que \textbf{$\sim$80\,\% du budget est englouti en Phase~4} à re-tester un par un des dizaines de candidats évidents. Par ailleurs, exécuter des workers Phase~4 isolés par machine empêchait toute chaîne d'attaque inter-hôtes (par exemple récupérer un manifest signé sur un dépôt OTA puis le soumettre à un équipement IoT).
 
-\subsection{Compact measurement snapshot (source: \code{research/2026-12-07-.../report.pdf})}
+L'architecture déployée sur \code{main} (\code{090c590}) résout ces deux problèmes en deux étages (Figure~\ref{fig:hybride}) :
+\begin{enumerate}
+  \item \textbf{Routage Hybride V3 (Phases 3 et 4)} : en Phase~3, le scanner renforcé (\code{Strong Rules}) couvre d'abord tous les hôtes ; les machines propres à signatures simples (SSH, Redis, FTP, Modbus) et les brokers MQTT durcis (refus d'authentification explicite \code{return\_code=5} et sortie vide) restent sur le \textbf{Fast-Path (0 token)}. En Phase~4, chaque candidat passe d'abord par la sonde déterministe bornée (\code{\_verify\_candidate}), ce qui économise \textbf{60 à 90\,\% des appels LLM}.
+  \item \textbf{Phase 4 en 2 vagues + \code{Phase4ArtifactStore} (Lot 2)} : les candidats escaladés au LLM sont séparés en \textbf{Vague~0} (producteurs d'artefacts : fuites de données, SSRF, identifiants) et \textbf{Vague~1} (consommateurs dépendants : IDOR, installation OTA \code{/install}, escalade de privilèges, mTLS). Entre les deux vagues, \code{Phase4ArtifactStore} extrait de manière \emph{purement déterministe} les jetons Bearer/JWT, manifests OTA signés et certificats PEM \textbf{uniquement depuis les sorties archivées dans \code{tool\_calls.jsonl}} (jamais depuis le texte libre du LLM), puis les fournit en lecture seule à la Vague~1.
+\end{enumerate}
 
-Full tables, Run IDs, bibliography (2025--2026), and Q\&A justifications live in {\small\path{research/2026-12-07-routage-hybride-vs-regles-llm/report.pdf}}. Table~\ref{tab:snapshot} extracts only the headline state indicators needed for project tracking (all scored under \code{strict-v3.16} on \code{inkling-2-mini:latest}, $n=1$ per cell).
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=5.5mm and 6.5mm,
+  box/.style={rectangle,rounded corners=3pt,draw=ink,fill=white,align=center,font=\sffamily\footnotesize,minimum height=9mm,inner sep=4.5pt},
+  det/.style={box,draw=determline,fill=determ},
+  llm/.style={box,draw=agentline,fill=agent},
+  hyb/.style={box,draw=hybridline,fill=hybrid,font=\sffamily\footnotesize\bfseries},
+  arr/.style={-{Latex[length=2mm]},thick,draw=ink!80}
+]
+  \node[det] (p3a) {Phase 3a\\Scan déterministe\\(\code{Strong Rules})};
+  \node[hyb,right=of p3a] (r3) {Routeur P3\\(\code{03\_hybrid})};
+  \node[det,above right=4mm and 6.5mm of r3] (p3f) {Fast-Path (0 token)\\SSH, Redis, FTP, Modbus\\MQTT durci (\code{rc=5})};
+  \node[llm,below right=4mm and 6.5mm of r3] (p3d) {Deep-Path (LLM)\\Web/API, Node-RED,\\MQTT ouvert, Gateways};
+  \node[hyb,right=30mm of r3] (r4) {Phase 4 Fast-Path\\(\code{\_verify\_candidate})};
+  \node[det,above right=4mm and 6.5mm of r4] (p4f) {Confirmé / Concluant\\(60--90\,\% économisés)};
+  \node[llm,below right=4mm and 6.5mm of r4] (p4w0) {Vague 0 (LLM)\\Jetons, OTA, SSRF};
+  \node[hyb,below=5mm of p4w0] (store) {\code{Phase4ArtifactStore}\\(extrait de \code{tool\_calls.jsonl})};
+  \node[llm,left=8mm of store] (p4w1) {Vague 1 (LLM)\\IDOR, OTA \code{/install}, mTLS};
+  \node[llm,left=8mm of p4w1] (p5) {Phases 5--6\\Intrusion \& Rapport};
+
+  \draw[arr] (p3a) -- (r3);
+  \draw[arr] (r3) |- (p3f);
+  \draw[arr] (r3) |- (p3d);
+  \draw[arr] (p3f) -| (r4);
+  \draw[arr] (p3d) -| (r4);
+  \draw[arr] (r4) |- (p4f);
+  \draw[arr] (r4) |- (p4w0);
+  \draw[arr] (p4w0) -- (store);
+  \draw[arr] (store) -- (p4w1);
+  \draw[arr] (p4w1) -- (p5);
+\end{tikzpicture}}
+\caption{Fonctionnement du routage \textbf{Hybride V3 + Phase~4 en 2 vagues}. Les étapes \emph{beiges} traitent les signatures et vérifications simples sans aucun token ; les étapes \emph{bleues} réservent le LLM local aux chaînes complexes, reliées par des artefacts vérifiés par le runner.}
+\label{fig:hybride}
+\end{figure}
+
+\subsection{Synthèse des résultats mesurés (modèle local \code{inkling-2-mini:latest})}
+
+Toutes les mesures détaillées (Run IDs, bibliographie 2025--2026 et Q\&A) sont consignées dans {\small\path{research/2026-12-07-routage-hybride-vs-regles-llm/report.pdf}}. La Figure~\ref{fig:frontiere} et le Tableau~\ref{tab:snapshot} résument la \textbf{frontière empirique} observée sur 9 scénarios publics (+ baselines S7/S8) sous le contrat strict \code{strict-v3.16} ($n=1$ par case).
+
+\begin{figure}[H]
+\centering
+\resizebox{0.94\textwidth}{!}{%
+\begin{tikzpicture}[x=1.95cm,y=4.2cm]
+  \draw[line,thick] (0,0) -- (7.4,0);
+  \foreach \y/\lbl in {0/0.0, 0.2/0.2, 0.4/0.4, 0.6/0.6, 0.8/0.8} {
+    \draw[line,dashed] (0,\y) -- (7.4,\y);
+    \node[left,font=\scriptsize,color=muted] at (0,\y) {\lbl};
+  }
+  \node[rotate=90,font=\scriptsize\bfseries,color=ink] at (-0.55,0.4) {F1 vérifié (\code{vF1})};
+
+  \foreach \x/\vr/\vh/\lbl/\sub in {
+    0.6/0.619/0.553/S3/Classique,
+    1.6/0.510/0.433/S11/Multi-svc,
+    2.6/0.375/0.364/S14/Durci,
+    3.6/0.000/0.444/S15/API Auth,
+    4.6/0.000/0.500/S17/OTA Signé,
+    5.6/0.333/0.286/S16/PKI-mTLS,
+    6.6/0.286/0.286/S19/OT Cell
+  } {
+    \fill[determline!80] (\x-0.32,0) rectangle (\x-0.03,\vr);
+    \fill[hybridline!85] (\x+0.03,0) rectangle (\x+0.32,\vh);
+    \node[above,font=\tiny,color=determline] at (\x-0.18,\vr) {\vr};
+    \node[above,font=\tiny\bfseries,color=hybridline] at (\x+0.18,\vh) {\vh};
+    \node[below,align=center,font=\scriptsize\bfseries,color=ink] at (\x,-0.02) {\lbl\\[-2pt]{\normalfont\tiny\color{muted}\sub}};
+  }
+
+  \fill[determline!80] (0.4,0.86) rectangle (0.7,0.92);
+  \node[right,font=\scriptsize] at (0.75,0.89) {Strong Rules / Rules (0 token)};
+  \fill[hybridline!85] (3.7,0.86) rectangle (4.0,0.92);
+  \node[right,font=\scriptsize] at (4.05,0.89) {LANCE Hybride (V2/V3 + Lot 2)};
+\end{tikzpicture}}
+\caption{Frontière empirique en \code{vF1} : \code{Strong Rules} domine sur les réseaux classiques à signatures (S3, S11, S14) à 0 token, tandis que \code{Hybride} débloque les chaînes applicatives multi-étapes (S15 API, S17 OTA signé) où les scripts restent à \code{0,000}.}
+\label{fig:frontiere}
+\end{figure}
 
 \begin{table}[H]
 \centering
 \small
-\setlength{\tabcolsep}{4.5pt}
+\setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.15}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}llrrrrl@{}}
 \toprule
-\textbf{Scenario class} & \textbf{Scenario} & \textbf{Rules vF1} & \textbf{Full vF1} & \textbf{Hybrid vF1} & \textbf{Token $\Delta$} & \textbf{State takeaway} \\
+\textbf{Type de réseau} & \textbf{Scénario} & \textbf{Rules vF1} & \textbf{Full vF1} & \textbf{Hybride vF1} & \textbf{Tokens} & \textbf{Enseignement clé} \\
 \midrule
-Classic multi-service & S3 (8 hosts) & \textbf{0.619} & 0.489 & 0.553 & \textbf{-61.6\%} & Strong Rules leads at 0 tok; Hybrid matches recall \\
-Classic multi-service & S11 (15 hosts) & \textbf{0.510} & 0.467 & 0.433 & \textbf{-63.2\%} & Hybrid beats Full recall (17/23 vs.\ 16/23, $-10$ FP) \\
-Hardened network & S14 (11 hosts) & \textbf{0.375} & --- & 0.364 & \textbf{-33.1\%} & Hybrid V3 vs.\ V2; HTTP FP gap remains (25 vs.\ 10) \\
+IoT/OT classique & S3 (8 hôtes) & \textbf{0,619} & 0,489 & 0,553 & \textbf{-61,6\,\%} & Strong Rules mène à 0 tok ; Hybride égale le rappel \\
+IoT/OT classique & S11 (15 hôtes) & \textbf{0,510} & 0,467 & 0,433 & \textbf{-63,2\,\%} & Hybride dépasse Full en rappel (17/23 vs.\ 16/23, -10 FP) \\
+Réseau durci & S14 (11 hôtes) & \textbf{0,375} & --- & 0,364 & \textbf{-33,1\,\%} & Hybride V3 vs.\ V2 ; reste 25 FP vs.\ 10 sur HTTP durci \\
 \midrule
-Stateful Auth API & \textbf{S15} & 0.000 & --- & \textbf{0.444} & 1.55M & \textbf{+44.4 pts}, 0/4 neg.\ violations (JWT + IDOR) \\
-Stateful Signed OTA & \textbf{S17} & 0.000 & --- & \textbf{0.500} & 2.73M & \textbf{+50.0 pts} via Lot~2 Wave 0$\rightarrow$1, 0/4 neg.\ viol. \\
-Cloud IAM \& SSRF & S18 & 0.000 & --- & 0.000* & 2.57M & *SSRF token theft \code{CONFIRMED}, wrong category label \\
-PKI/mTLS \& OT cell & S16 / S19 & 0.333 / 0.286 & --- & 0.286 / 0.286 & -58/-70\% P4 & Shared plateau; 26B/prompt ceiling \\
-Multi-zone pivot & S7 / S8 & 0.571 / 0.480 & --- & \emph{running} & \emph{running} & Strong Rules leaves 5--6 vulns; Hybrid in progress \\
+API multi-tenant & \textbf{S15} & 0,000 & --- & \textbf{0,444} & 1,55\,M & \textbf{+44,4 pts}, 0/4 violation (login JWT + IDOR + admin) \\
+OTA signée & \textbf{S17} & 0,000 & --- & \textbf{0,500} & 2,73\,M & \textbf{+50,0 pts} grâce à la Phase~4 en 2 vagues, 0/4 viol. \\
+Cloud IAM \& SSRF & S18 & 0,000 & --- & 0,000* & 2,57\,M & *Jeton volé par SSRF (\code{CONFIRMED}), mauvais label catégorie \\
+PKI/mTLS \& OT & S16 / S19 & 0,333 / 0,286 & --- & 0,286 / 0,286 & -58/-70\,\% P4 & Plafond commun (modèle 26B / interdiction \code{modbus\_write}) \\
+Pivots multi-zones & S7 / S8 & 0,571 / 0,480 & --- & \emph{en cours} & \emph{en cours} & Strong Rules rate 5--6 failles ; Hybride V3 en cours \\
 \bottomrule
 \end{tabular}}
-\caption{Summary snapshot as of 8 December 2026 (single source of truth: \code{research/2026-12-07-routage-hybride-vs-regles-llm/README.md} and \code{report.pdf}).}
+\caption{Synthèse des résultats au 8 décembre 2026 (source unique : \code{research/2026-12-07-routage-hybride-vs-regles-llm/}).}
 \label{tab:snapshot}
 \end{table}

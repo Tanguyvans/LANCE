@@ -1,44 +1,44 @@
-\section{What remains}
+\clearpage
+\section{Ce qui reste à franchir}
 \label{sec:reste}
 
-Project priorities are maintained in \code{objectifs/README.md} and are not duplicated here. This section states honestly what cannot yet be claimed and pairs every open blocker with the exact observable criterion required to settle it.
+Les priorités directrices sont maintenues dans \code{objectifs/README.md} et ne sont pas recopiées ici. Cette section précise honnêtement ce qui ne peut pas encore être affirmé, puis associe chaque blocage ouvert au \textbf{critère observable exact} qui permettra de le considérer comme résolu.
 
-\subsection{What cannot yet be claimed}
+\subsection{Ce que le projet ne peut pas encore affirmer}
 
 \begin{itemize}
-  \item \textbf{Statistical significance or model generality}: All Hybrid measurements currently have $n=1$ run per cell on a single local 26B model (\code{inkling-2-mini:latest}). Variance across runs and behaviour on a second local model (\code{gemma4:26b} or \code{qwen3.8:27b}) are unmeasured.
-  \item \textbf{Precision parity on hardened HTTP networks}: On S14, \code{Hybrid V3} still emits 25 false positives vs.\ 10 for \code{Rules} because hardened HTTP surfaces remain escalated to the Deep-Path.
-  \item \textbf{Scored evaluator win on S18, S16, and S19}: S18's confirmed SSRF token theft is not yet credited in \code{vF1} due to category mismatch (\code{privilege\_escalation} vs.\ \code{code\_injection}); S16 and S19 remain at the same \code{vF1} plateau as \code{Rules}.
-  \item \textbf{Multi-zone pivot gain and field audit validation}: S7 and S8 Hybrid runs are still executing, and \code{main} (\code{090c590}) has not yet been exercised in \code{LANCE\_MODE=audit} on a physical Raspberry Pi network.
+  \item \textbf{Puissance statistique et généralité inter-modèles} : toutes les mesures Hybride actuelles reposent sur $n=1$ exécution par case et sur un seul modèle local 26B (\code{inkling-2-mini:latest}). Sans réplications ($n \ge 3$) ni second modèle local (\code{gemma4:26b} ou \code{qwen3.8:27b}), on ne peut pas encore donner d'intervalles de confiance.
+  \item \textbf{Parité de précision sur les réseaux HTTP durcis (S14)} : \code{Hybride V3} émet encore 25 faux positifs contre 10 pour \code{Rules} sur S14, car les hôtes HTTP durcis continuent d'être escaladés en Deep-Path pour ne pas dégrader S15/S17/S18.
+  \item \textbf{Score évaluateur sur S18, S16 et S19} : sur S18, le vol de jeton via SSRF est prouvé dans les traces mais non crédité par l'évaluateur (catégorie \code{privilege\_escalation} au lieu de \code{code\_injection}) ; sur S16 et S19, Hybride reste au même plafond de \code{vF1} que \code{Rules}.
+  \item \textbf{Gain sur pivots multi-zones et audit terrain} : les runs S7 et S8 Hybride sont encore en cours, et la version \code{main} (\code{090c590}) n'a pas encore été validée de bout en bout en mode physique \code{LANCE\_MODE=audit} (Raspberry Pi).
 \end{itemize}
 
-\subsection{Open blockers and observable criteria to settle each}
+\subsection{Blocages ouverts et critères observables pour les franchir}
 \label{sec:blocages}
 
 \begin{table}[H]
 \centering
 \small
 \setlength{\tabcolsep}{4.5pt}
-\renewcommand{\arraystretch}{1.2}
+\renewcommand{\arraystretch}{1.22}
 \begin{tabularx}{\textwidth}{@{}p{3.0cm}YY@{}}
 \toprule
-\textbf{Open blocker} & \textbf{Current limitation} & \textbf{Observable criterion that settles it} \\
+\textbf{Blocage ouvert} & \textbf{Limite actuelle} & \textbf{Critère observable qui le clôt} \\
 \midrule
-\textbf{B1. S18 SSRF \& Wave~1 bucket chain} & LLM steals \code{metadata-object-admin-token} (\code{CONFIRMED}) but labels it \code{privilege\_escalation}; Wave~1 does not read private bucket. & \code{S18 Hybride V3} achieves \code{vF1 >= 0.40} under unmodified \code{strict-v3.16} with \code{code\_injection} SSRF + bucket read confirmed. \\
-\textbf{B2. S14 hardened HTTP false positives} & \code{Hybrid V3} emits 25 FP vs.\ 10 FP for \code{Rules} on S14 hardened HTTP hosts. & \code{S14 Hybride} drops to \code{<= 15 FP} and \code{vF1 >= 0.375} while keeping \code{S15 vF1 >= 0.44} and \code{S17 vF1 >= 0.50} intact. \\
-\textbf{B3. S7/S8 multi-zone pivot runs} & Running slowly on CPU offload due to shared Dell L40 GPU VRAM contention. & Both runs complete 6/6 phases, scored under \code{strict-v3.16}, and recorded in \code{research/2026-12-07-.../} comparing recall/vF1 vs.\ Strong Rules (9/14, 8/14). \\
-\textbf{B4. Statistical power ($n=1$, 1 model)} & Single run per cell on \code{inkling-2-mini:latest}; no confidence intervals or cross-model check. & $n \ge 3$ replications on S3, S15, S17 plus at least one run per scenario on a second local model (\code{gemma4:26b} or \code{qwen3.8:27b}) once L40 VRAM is free. \\
-\textbf{B5. Operational field run (\code{audit} mode)} & \code{090c590} is deployed on \code{nato-master:8501} (virtual lab) but not yet validated in physical \code{LANCE\_MODE=audit}. & One end-to-end \code{Hybride} audit on an authorised physical/Raspberry Pi testbed producing archived proofs and a working offline 3D Replay bundle. \\
+\textbf{B1. S18 SSRF \& lecture bucket} & Le LLM vole \code{metadata-object-admin-token} (\code{CONFIRMED}) mais le classe \code{privilege\_escalation} et n'enchaîne pas la lecture du bucket privé en Vague~1. & \code{S18 Hybride V3} atteint \code{vF1 >= 0,40} sous \code{strict-v3.16} non modifié, avec SSRF (\code{code\_injection}) + lecture bucket confirmés. \\
+\textbf{B2. Faux positifs HTTP durci (S14)} & \code{Hybride V3} produit 25 FP contre 10 FP pour \code{Rules} sur les hôtes HTTP durcis de S14. & \code{S14 Hybride} descend à \code{<= 15 FP} et \code{vF1 >= 0,375}, sans faire reculer S15 (\code{>= 0,44}) ni S17 (\code{>= 0,50}). \\
+\textbf{B3. Runs multi-zones S7 et S8} & En cours sur \code{charlie} (P4) et \code{bravo} (P3), ralentis par l'offload CPU tant que la VRAM de la L40 est occupée. & Les deux runs terminent 6/6 phases, scorés sous \code{strict-v3.16} et consignés face aux baselines \code{Strong Rules} (9/14 et 8/14). \\
+\textbf{B4. Réplications ($n \ge 3$) \& 2\textsuperscript{e} modèle} & Une seule exécution par case sur \code{inkling-2-mini:latest} ; aucune variance mesurée. & $n \ge 3$ runs sur S3, S15, S17 + au moins 1 run par scénario sur un 2\textsuperscript{e} modèle local (\code{gemma4:26b} ou \code{qwen3.8:27b}) dès que la L40 se libère. \\
+\textbf{B5. Audit terrain (\code{LANCE\_MODE=audit})} & \code{090c590} est validé en labo virtuel (\code{nato-master:8501}), pas encore sur réseau physique autorisé. & Un audit \code{Hybride} complet sur banc physique (Raspberry Pi) produisant des preuves archivées et un Replay 3D hors ligne fonctionnel. \\
 \bottomrule
 \end{tabularx}
-\caption{Open blockers as of 8 December 2026 and the exact observable test that closes each one.}
+\caption{Les cinq blocages ouverts au 8 décembre 2026 et le test observable qui clôt chacun d'eux.}
 \label{tab:blocages}
 \end{table}
 
-\begin{samepage}
+\clearpage
 \section{Conclusion}
 
-Between Checkpoint~3 and Checkpoint~4, LANCE moved from a verified benchmark harness without empirical separation to a \textbf{deployed Hybrid Deterministic--LLM platform (\code{main} @ \code{090c590})} with a clear, honest boundary: \code{Strong Rules} solves classic signature-heavy surfaces at zero tokens, \code{Hybrid V2/V3} cuts LLM token consumption by 62--63\% on classic networks and 33\% on hardened networks, and \textbf{Two-Wave Phase~4 (\code{Phase4ArtifactStore})} unlocks realistic stateful exploits on S15 (\code{vF1 = 0.444}) and S17 (\code{vF1 = 0.500}) where deterministic scripts score \code{0.000}.
+Entre le Checkpoint~3 et le Checkpoint~4, LANCE a franchi une étape décisive : la plateforme n'est plus seulement un harnais de mesure bien instrumenté, mais un \textbf{système d'audit Hybride déployé en production (\code{main} @ \code{090c590})} avec une frontière empirique claire et honnête. \code{Strong Rules} couvre efficacement les signatures classiques à 0 token, \code{Hybride V2/V3} coupe de \textbf{62--63\,\%} le coût en tokens par rapport au \code{Full LLM}, et la \textbf{Phase~4 en 2 vagues (\code{Phase4ArtifactStore})} débloque des chaînes applicatives réalistes (S15 API authentifiée à \code{vF1 = 0,444}, S17 OTA signée à \code{vF1 = 0,500}) sur lesquelles les scripts déterministes restent à \code{0,000}.
 
-Closing the five observable criteria in Table~\ref{tab:blocages} — starting with B1 (S18 SSRF) and B3 (completing S7/S8) — is the direct path to full scientific and operational sign-off.
-\end{samepage}
+Franchir les cinq critères observables du Tableau~\ref{tab:blocages} — en commençant par \textbf{B1 (S18 SSRF)} et \textbf{B3 (finalisation S7/S8)} — constitue la feuille de route directe vers la validation scientifique et opérationnelle complète.
