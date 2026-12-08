@@ -4,6 +4,7 @@
 - **Statut** : **Actif** (ouvert le `2026-12-07`, dernière révision `2026-12-08 01:44 Europe/Brussels, UTC+01:00`).
 - **Branche / Commits de référence** : `dev/1` (`3a91b06` Hybride V1 Phase 3 → `0a5696e` Hybride V2 Phase 4 → `8d5fbb0` badges/filtre Benchmark → `87b5ff5` Hybride V3 anti-FP hôtes durcis + sélecteur API/UI `hybrid_routing`).
 - **Travaux antérieurs liés** : [Agent / automatisation (2026-09-27)](../2026-09-27-agent-vs-automation/README.md), [Registre d'hypothèses (2026-10-21)](../2026-10-21-hypotheses-benchmark/README.md).
+- **Documents du dossier** : [bibliography.md](bibliography.md) (revue 2025–2026 : PentestEval, CVE-Bench, PentestGPT v2, ALIoTh, VEXA_IoT, et positionnement Strong Rules vs Hybride).
 
 ## 1. Architecture évaluée
 
