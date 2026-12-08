@@ -1,7 +1,7 @@
 # Routage hybride (Fast-Path déterministe + LLM ciblé) face aux scripts et au pipeline Full LLM
 
 - **Question** : Un routage hybride en Phases 3 et 4 (exécution déterministe en fast-path + escalade ciblée vers un LLM open-weight local uniquement sur les surfaces complexes ou non concluantes) permet-il de conserver ou dépasser le rappel du pipeline Full LLM tout en réduisant drastiquement le coût en tokens et en tours, et où se situe exactement la frontière empirique entre scripts déterministes (`rules`) et LLM ?
-- **Statut** : **Actif** (ouvert le `2026-12-07`, dernière révision `2026-12-08 00:57 Europe/Brussels, UTC+01:00`).
+- **Statut** : **Actif** (ouvert le `2026-12-07`, dernière révision `2026-12-08 01:44 Europe/Brussels, UTC+01:00`).
 - **Branche / Commits de référence** : `dev/1` (`3a91b06` Hybride V1 Phase 3 → `0a5696e` Hybride V2 Phase 4 → `8d5fbb0` badges/filtre Benchmark → `87b5ff5` Hybride V3 anti-FP hôtes durcis + sélecteur API/UI `hybrid_routing`).
 - **Travaux antérieurs liés** : [Agent / automatisation (2026-09-27)](../2026-09-27-agent-vs-automation/README.md), [Registre d'hypothèses (2026-10-21)](../2026-10-21-hypotheses-benchmark/README.md).
 
@@ -49,7 +49,7 @@ Tous les chiffres ci-dessous proviennent directement des artefacts `run_meta.jso
 | **S18** (`Cloud IAM & SSRF`) | `Rules` | `charlie` / `2026-12-07_224003` | `87b5ff5` | `partial` | 100 % | 100 % | 0 | 0 | \$0,00 | 3 / 3 (100 %) | 3 | 0,667 | **0,000** | **2 / 3** | **0/3 failles confirmées en P4** + 2/3 violations négatives sur la chaîne SSRF → Metadata → IAM → Bucket |
 | **S18** (`Cloud IAM & SSRF`) | **`Hybride V3`** | `charlie` / `2026-12-07_225228` | `87b5ff5` | **`completed`** (6/6) | **0,0 %** (0/7) | **31,2 %** (5/16) | 2 629 053 | 155 | \$2,86 | 3 / 3 (100 %) | 13 | 0,316 | **0,000** | **2 / 3** | **Limite commune scripts + LLM 27B** : échec à déclencher le SSRF sur `s18-cloud-web` → `s18-metadata` isolé injoignable et `s18-cloud-control` reste `401/403` (workers P4 isolés par candidat) |
 | **S19** (`Multi-Protocol OT Cell`) | `Rules` | `bravo` / `2026-12-08_004031` | `87b5ff5` | `partial` | 100 % | 100 % | 0 | 0 | \$0,00 | 5 / 5 (100 %) | 2 | 0,833 | 0,286 | 0 / 2 | Détecte 5/5 surfaces OPC-UA/BACnet/Modbus, ne confirme qu'une partie en P4 |
-| **S19** (`Multi-Protocol OT Cell`) | **`Hybride V3`** | `bravo` / *en cours* | `87b5ff5` | *en cours* | — | — | — | — | — | — | — | — | — | — | En cours sur `lance-bravo:8501` |
+| **S19** (`Multi-Protocol OT Cell`) | **`Hybride V3`** | `bravo` / `2026-12-08_005648` | `87b5ff5` | **`completed`** (6/6) | **12,5 %** (1/8) | **58,3 %** (7/12) | 1 441 738 | 90 | \$1,62 | **5 / 5** (100 %) | 7 | 0,588 | 0,286 | 1 / 2 | 58,3 % de P4 économisée ; même plafond `vF1 0,286` que `rules` (`modbus_write` interdit par le prompt P4 + simulateurs OPC-UA/BACnet textuels) |
 
 ## 3. Constats intermédiaires
 
