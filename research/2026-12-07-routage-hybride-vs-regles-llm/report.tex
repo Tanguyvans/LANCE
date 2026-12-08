@@ -1,0 +1,354 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,amsmath}
+\usepackage[margin=20mm]{geometry}
+\usepackage{booktabs,array,tabularx,longtable}
+\usepackage{xcolor,tikz,enumitem,float}
+\usepackage{hyperref}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+
+\definecolor{ink}{HTML}{1F242C}
+\definecolor{muted}{HTML}{5C626C}
+\definecolor{line}{HTML}{D9DEE5}
+\definecolor{accent}{HTML}{AF0032}
+\definecolor{rose}{HTML}{FDF0F4}
+\definecolor{agent}{HTML}{EDF1F8}
+\definecolor{agentline}{HTML}{4A638D}
+\definecolor{hybrid}{HTML}{E7F6EF}
+\definecolor{hybridline}{HTML}{157A57}
+\definecolor{determ}{HTML}{F5F2EB}
+\definecolor{determline}{HTML}{9C6B16}
+
+\hypersetup{
+  colorlinks=true,linkcolor=ink,citecolor=ink,urlcolor=agentline,
+  pdftitle={LANCE: Hybrid Deterministic-LLM Routing vs Strong Rules and Full LLM},
+  pdfauthor={LANCE Project — UMONS},
+  pdflang={en-GB}
+}
+\urlstyle{same}
+\def\UrlBreaks{\do\/\do\-\do\_\do\.\do\:}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{{\small\texttt{#1}}}
+\newcommand{\revision}{2026-12-08 17:00 (Europe/Brussels, UTC+01:00)}
+\setlength{\parskip}{3.5pt}
+\setlength{\emergencystretch}{2em}
+\setlist{nosep,leftmargin=5mm,topsep=3pt}
+\clubpenalty=10000 \widowpenalty=10000
+\setcounter{tocdepth}{2}
+
+\usepackage{titlesec}
+\titleformat{\section}[block]
+  {\normalfont\sffamily\bfseries\Large\color{ink}}
+  {\colorbox{ink}{\makebox[1.2em][c]{\color{white}\thesection}}}
+  {0.8em}{}[{\vspace{3pt}{\color{line}\titlerule[0.6pt]}}]
+\titlespacing*{\section}{0pt}{16pt}{10pt}
+\titleformat{\subsection}[block]
+  {\normalfont\sffamily\bfseries\large\color{agentline}}
+  {\thesubsection}{0.6em}{}
+
+\title{\textbf{LANCE}\\[4pt]
+\large Hybrid Deterministic--LLM Routing vs.\ Strong Rules and Full LLM\\[2pt]
+\normalsize Empirical Evaluation on IoT/OT and Stateful Multi-Step Scenarios (S1--S19)}
+\author{LANCE Project — University of Mons (UMONS)\\\small NATO SPS G6259 Programme}
+\date{Last revision: \revision\\[3pt]
+\small Code baseline: \code{dev/1} (\code{0ffd256}; hybrid V1--V3 \code{3a91b06}--\code{87b5ff5}, Strong Rules \code{6331540}, Phase 4 two-wave \code{02a9ca7}).\\
+Model under test: local open-weight \code{inkling-2-mini:latest} (26.1B/A5B, \code{IQ4\_NL}) on UMONS Dell L40.}
+
+\begin{document}
+\maketitle
+\vspace{-1.2em}
+
+\begin{abstract}
+Autonomous penetration-testing agents powered by Large Language Models (LLMs) spend most of their token and wall-clock budget re-verifying routine infrastructure exposures that deterministic scanners solve in seconds. Conversely, purely deterministic scanners fail on stateful, multi-step, application-specific vulnerabilities where authentication workflows, object semantics, or cross-host artifact chaining cannot be hardcoded in advance.
+
+This study designs, implements, and empirically evaluates \textbf{LANCE Hybrid (V1--V3 + Two-Wave Phase 4)}, a routing architecture combining a strengthened deterministic \emph{Fast-Path} (\code{Strong Rules}) with targeted escalation to a local open-weight 26B LLM (\code{inkling-2-mini:latest}) strictly on complex or inconclusive surfaces. Evaluated under a single evidence-grounded contract (\code{strict-v3.16}) across nine public scenarios (S1, S3, S11, S14, S15, S16, S17, S18, S19) plus multi-zone baselines (S7, S8), our measurements establish four concrete findings:
+\begin{enumerate}
+  \item \textbf{Token and turn reduction}: Hybrid V2/V3 cuts LLM tokens by \textbf{61.6\% on S3} (4.22M $\rightarrow$ 1.62M) and \textbf{63.2\% on S11} (8.03M $\rightarrow$ 2.95M) and turns by 56--58\% versus Full LLM, while matching or improving recall (S11: 17/23 vs.\ 16/23, $-10$ false positives).
+  \item \textbf{Honest deterministic baseline}: Strengthening \code{Rules} into \code{Strong Rules} (MySQL empty password, Dropbear banner CVE, Node-RED \code{:1880}, HTTP directory listing) matches LLM recall on classic signature-heavy networks (S3: 13/18, $\text{vF1}=0.619$; S11: 17/23, $\text{vF1}=0.510$) at zero tokens — while simultaneously strengthening the Hybrid Fast-Path.
+  \item \textbf{Where targeted LLM escalation wins}: On stateful multi-step scenarios where deterministic rules confirm zero findings ($\text{vF1}=0.000$), Hybrid confirms real exploits with \textbf{zero negative-control violations}: \textbf{S15 Authenticated Multi-Tenant API} ($\text{vF1}=0.444$, +44.4\,pts) and \textbf{S17 Stateful Signed OTA Rollback} ($\text{vF1}=0.500$, +50.0\,pts).
+  \item \textbf{Scaffolding matters as much as model size}: Introducing a two-wave Phase 4 with a runner-owned \code{Phase4ArtifactStore} (strictly populated from \code{tool\_calls.jsonl}) lifted S17 from $\text{vF1}=0.000$ to $0.500$ on the exact same 26B model.
+\end{enumerate}
+All measurements, run identifiers, and remaining limitations ($n=1$ per cell, hardened HTTP false positives on S14, label mismatch on S18 SSRF, and S16/S19 ceilings) are reported transparently.
+\end{abstract}
+
+\vspace*{-0.6em}
+\setcounter{tocdepth}{1}
+{\small\tableofcontents}
+\clearpage
+
+% ============================================================================
+\section{Context, Objectives, and Positioning}
+% ============================================================================
+
+LANCE is an authorised IoT/OT network security auditing platform built around a six-phase pipeline: (P1) topology graph analysis, (P2) network reconnaissance, (P3) vulnerability analysis, (P4) active verification/exploitation, (P5) post-exploitation and lateral movement, and (P6) structured report generation. Unlike cloud-only agent prototypes, LANCE targets \textbf{offline / on-premise execution on local open-weight models} (UMONS Dell L40 GPU or partner appliances) with strict evidence provenance (\code{strict-v3.16} / \code{evidence-v16}).
+
+\subsection{Positioning Against 2025--2026 Literature}
+Recent autonomous security benchmarks and frameworks converge on three lessons that directly motivate our design:
+\begin{itemize}
+  \item \textbf{Modular stage decomposition outperforms monolithic agents}: \emph{PentestEval} (\code{arXiv:2512.14233}, Dec.\ 2025) decomposes penetration testing into six stages across 346 tasks and shows modular pipelines consistently beat unstructured end-to-end loops.
+  \item \textbf{Deterministic scaffolding dominates raw model scaling}: \emph{PentestGPT v2} (Feb.\ 2026) and \emph{CVE-Bench} (\code{arXiv:2503.17332}, 2025) classify agent failures into tooling/execution errors (Type~A) and planning/context-saturation errors (Type~B), demonstrating that deterministic state management and verification guardrails weigh heavily on success rates.
+  \item \textbf{Gap in IoT-specific agents}: Recent IoT LLM frameworks such as \emph{ALIoTh} (Nov.\ 2026) and \emph{VEXA\_IoT} (Jul.\ 2026) remain 100\% LLM-driven, without Fast-Path deterministic routing or head-to-head comparison against a strengthened deterministic baseline.
+\end{itemize}
+
+LANCE's original contribution sits at this intersection: \textbf{a hybrid deterministic--LLM router running on a local open-weight 26B model}, evaluated honestly against both a \code{Full LLM} pipeline and a non-strawman \code{Strong Rules} baseline across classic, hardened, and stateful multi-step networks.
+
+% ============================================================================
+\section{Hybrid Architecture and Method}
+% ============================================================================
+
+\subsection{Why Hybrid V1 Alone Was Not Enough}
+Phase-level telemetry on S3 (\code{cost\_summary.json}) revealed that Phase~3 (\code{vuln\_analysis}) accounts for only $\sim$10--15\% of total LLM token consumption, whereas \textbf{$\sim$80\% of tokens and turns are spent in Phase~4 (\code{exploitation})} re-probing 30--60 candidate findings one by one. Consequently:
+\begin{itemize}
+  \item \textbf{Hybrid V1} (\code{3a91b06}) routed Phase~3 devices only (\code{03\_hybrid\_routing.json}), saving 25\% of Phase~3 LLM calls on S3 but leaving total tokens unchanged (4.58M vs.\ 4.22M).
+  \item \textbf{Hybrid V2} (\code{0a5696e}) extended the Fast-Path to \textbf{Phase~4} (\code{04\_hybrid\_routing.json}): each candidate first runs the bounded deterministic verifier (\code{\_verify\_candidate}). A confirmed exploit (\code{fast\_path\_confirmed}) or clean negative on a deterministic type (\code{fast\_path\_conclusive}) short-circuits the LLM; only ambiguous or adaptive types escalate (\code{deep\_path\_escalated}).
+  \item \textbf{Hybrid V3} (\code{87b5ff5}, \code{6331540}) hardened the Phase~3 router against false positives on hardened hosts (routing clean SSH/Redis/signature hosts and auth-enforced MQTT brokers with \code{return\_code=5} and zero stdout to Fast-Path), exposed \code{hybrid\_routing: bool} as a first-class API/UI selector (\code{Full} / \code{Hybride} / \code{Rules}), and added mode badges and filters to the Benchmark view (\code{8d5fbb0}).
+  \item \textbf{Phase~4 Two-Wave Artifact Store (Lot~2)} (\code{02a9ca7}) solved cross-host isolation by splitting Phase~4 into \textbf{Wave~0} (artifact producers: \code{data\_exposure}, \code{code\_injection}, \code{misconfiguration}, \code{default\_credentials}) and \textbf{Wave~1} (stateful dependents: \code{broken\_access\_control}, \code{insecure\_update}, \code{privilege\_escalation}, mTLS \code{weak\_cipher}). Between waves, \code{Phase4ArtifactStore} deterministically extracts Bearer/JWT tokens, signed OTA manifests, and PEM material \emph{strictly from archived runner outputs in \code{tool\_calls.jsonl}} (never LLM prose) and passes them read-only to Wave~1 workers.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=6mm and 7mm,
+  box/.style={rectangle,rounded corners=3pt,draw=ink,fill=white,align=center,font=\small,minimum height=8mm,inner sep=4pt},
+  det/.style={box,draw=determline,fill=determ},
+  llm/.style={box,draw=agentline,fill=agent},
+  hyb/.style={box,draw=hybridline,fill=hybrid,font=\small\bfseries},
+  arr/.style={-{Latex[length=2.2mm]},thick,draw=ink}
+]
+  \node[det] (p3a) {Phase 3a\\Deterministic Scan\\(\code{Strong Rules})};
+  \node[hyb,right=of p3a] (r3) {P3 Router\\(\code{03\_hybrid\_routing})};
+  \node[det,above right=4mm and 7mm of r3] (p3f) {Fast-Path (0 tok)\\SSH, Redis, FTP, Modbus\\Hardened MQTT (\code{rc=5})};
+  \node[llm,below right=4mm and 7mm of r3] (p3d) {Deep-Path (LLM)\\Web/API, Node-RED,\\Open MQTT, Gateways};
+  \node[hyb,right=32mm of r3] (r4) {Phase 4 Fast-Path\\(\code{\_verify\_candidate})};
+  \node[det,above right=5mm and 7mm of r4] (p4f) {Confirmed / Conclusive\\(60--90\% saved, 0 tok)};
+  \node[llm,below right=5mm and 7mm of r4] (p4w0) {Wave 0 LLM\\Tokens, OTA, SSRF};
+  \node[hyb,below=5mm of p4w0] (store) {\code{Phase4ArtifactStore}\\(\code{tool\_calls.jsonl} only)};
+  \node[llm,left=8mm of store] (p4w1) {Wave 1 LLM\\IDOR, OTA \code{/install}, mTLS};
+  \node[llm,left=8mm of p4w1] (p5) {Phase 5--6\\Intrusion \& Report};
+
+  \draw[arr] (p3a) -- (r3);
+  \draw[arr] (r3) |- (p3f);
+  \draw[arr] (r3) |- (p3d);
+  \draw[arr] (p3f) -| (r4);
+  \draw[arr] (p3d) -| (r4);
+  \draw[arr] (r4) |- (p4f);
+  \draw[arr] (r4) |- (p4w0);
+  \draw[arr] (p4w0) -- (store);
+  \draw[arr] (store) -- (p4w1);
+  \draw[arr] (p4w1) -- (p5);
+\end{tikzpicture}}
+\caption{LANCE Hybrid V3 + Two-Wave Phase~4 architecture. Deterministic stages (\emph{beige}) absorb routine signatures and clean checks at zero tokens; LLM stages (\emph{blue}) handle semantic, stateful, and cross-host reasoning with runner-verified artifact propagation.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Experimental Protocol}
+\begin{itemize}
+  \item \textbf{Infrastructure}: Virtualised Proxmox hosts (\code{nato-master:8502}, \code{lance-bravo}, \code{lance-charlie}) executing identical Ansible scenario deployments with automated teardown.
+  \item \textbf{Model}: Single local open-weight model \code{inkling-2-mini:latest} (26.1B total / 5B active parameters, \code{IQ4\_NL}, 19.02\,GB GGUF + $\sim$7.6\,GB KV/compute buffer on UMONS Dell L40).
+  \item \textbf{Evaluation contract}: Every run is scored offline against immutable ground-truth YAML files under \code{strict-v3.16} / \code{evidence-v16}, reporting detection TP/GT, FP, F1, verified F1 (\code{vF1}, requiring accepted execution proof), evidence faithfulness, and negative-control violations.
+\end{itemize}
+
+% ============================================================================
+\section{Empirical Results (S1--S19)}
+% ============================================================================
+
+\subsection{Classic Multi-Service IoT/OT Networks (S1, S3, S11, S7, S8)}
+Table~\ref{tab:classic} summarises all runs on classic multi-service networks. On S3 and S11, \textbf{Hybrid V2 cuts LLM tokens by 61.6\% and 63.2\%} and turns by 55.9\% and 57.6\% compared to \code{Full LLM}, while matching S3 recall (13/18, +6.4\,pts \code{vF1}) and \textbf{surpassing Full LLM on S11} (17/23 vs.\ 16/23, $-10$ FP, +6.8\,pts F1).
+
+Simultaneously, upgrading \code{Rules} into \code{Strong Rules} (\code{6331540}: MySQL empty root password, Dropbear \code{CVE-2023-48795} with \code{kex-strict} guard, role-independent Node-RED \code{:1880}, HTTP directory listing) raised deterministic recall to \textbf{13/18 on S3} ($\text{vF1}=0.619$) and \textbf{17/23 on S11} ($\text{vF1}=0.510$) at zero tokens. On multi-zone pivot scenarios (\textbf{S7} Edge-Cloud, \textbf{S8} IT/IoT/OT), \code{Strong Rules} still leaves 5--6 vulnerabilities unfound (recall 64.3\% and 57.1\%).
+
+\begin{table}[H]
+\centering
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllrrrrrrrr@{}}
+\toprule
+\textbf{Scen.} & \textbf{Mode} & \textbf{Host / Run ID} & \textbf{P3 sav.} & \textbf{P4 sav.} & \textbf{Tokens} & \textbf{Turns} & \textbf{TP/GT} & \textbf{FP} & \textbf{F1} & \textbf{vF1} \\
+\midrule
+S1 & Rules & \code{bravo/2026-12-07\_120433} & 100\% & 100\% & 0 & 0 & 11/12 & 0 & 0.957 & 0.833 \\
+S1 & Full & \code{master/2026-12-06\_100900} & 0\% & 0\% & --- & --- & 12/12 & 6 & 0.800 & 0.800 \\
+S1 & Hybrid V1 & \code{bravo/2026-12-07\_092127} & 25.0\% & 0\% & --- & --- & 11/12 & 8 & --- & 0.815 \\
+\midrule
+S3 & Rules & \code{bravo/2026-12-07\_121153} & 100\% & 100\% & 0 & 0 & 12/18 & 7 & 0.649 & 0.585 \\
+S3 & \textbf{Strong Rules} & \code{bravo/2026-12-08\_102237} & 100\% & 100\% & 0 & 0 & \textbf{13/18} & \textbf{7} & \textbf{0.684} & \textbf{0.619} \\
+S3 & Full & \code{master/2026-12-06\_113256} & 0\% & 0\% & 4.22M & 261 & 13/18 & 21 & 0.500 & 0.489 \\
+S3 & Hybrid V1 & \code{bravo/2026-12-07\_100910} & 25.0\% & 0\% & 4.58M & 267 & 13/18 & 22 & 0.500 & 0.565 \\
+S3 & \textbf{Hybrid V2} & \code{bravo/2026-12-07\_135522} & 25.0\% & \textbf{90.0\%} & \textbf{1.62M} & \textbf{115} & 13/18 & 21 & 0.500 & \textbf{0.553} \\
+\midrule
+S11 & Rules & \code{charlie/2026-12-07\_120513} & 100\% & 100\% & 0 & 0 & 14/23 & 12 & 0.571 & 0.500 \\
+S11 & \textbf{Strong Rules} & \code{charlie/2026-12-08\_102258} & 100\% & 100\% & 0 & 0 & \textbf{17/23} & \textbf{11} & \textbf{0.667} & \textbf{0.510} \\
+S11 & Full & \code{master/2026-12-06\_164432} & 0\% & 0\% & 8.03M & 484 & 16/23 & 48 & 0.368 & 0.467 \\
+S11 & \textbf{Hybrid V2} & \code{charlie/2026-12-07\_135542} & \textbf{33.3\%} & \textbf{77.0\%} & \textbf{2.95M} & \textbf{205} & \textbf{17/23} & \textbf{38} & \textbf{0.436} & 0.433 \\
+\midrule
+S7 & Strong Rules & \code{charlie/2026-12-08\_151017} & 100\% & 100\% & 0 & 0 & 9/14 & 4 & 0.667 & 0.571 \\
+S8 & Strong Rules & \code{bravo/2026-12-08\_144842} & 100\% & 100\% & 0 & 0 & 8/14 & 4 & 0.615 & 0.480 \\
+\bottomrule
+\end{tabular}}
+\caption{Classic multi-service IoT/OT scenarios (\code{inkling-2-mini:latest}). S3 Hybrid V2 completed Phases~1--5 with P6 partial timeout (41/45 sections) due to shared GPU with S11; S11 Hybrid V2 completed 6/6.}
+\label{tab:classic}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.52cm]
+  % Axes
+  \draw[line,thick] (0,0) -- (12.5,0);
+  \foreach \y in {0,2,4,6,8} {
+    \draw[line,dashed] (0,\y) -- (12.5,\y);
+    \node[left,font=\scriptsize,color=muted] at (0,\y) {\y M};
+  }
+  \node[rotate=90,font=\scriptsize\bfseries,color=ink] at (-1.1,4.2) {Total LLM Tokens};
+
+  % S3 bars
+  \fill[agentline!80] (1.0,0) rectangle (2.1,4.22);
+  \node[above,font=\scriptsize,color=agentline] at (1.55,4.22) {4.22M};
+  \fill[hybridline!85] (2.3,0) rectangle (3.4,1.62);
+  \node[above,font=\scriptsize\bfseries,color=hybridline] at (2.85,1.62) {1.62M (-62\%)};
+  \node[below,font=\small\bfseries,color=ink] at (2.2,-0.3) {S3 (8 hosts)};
+
+  % S11 bars
+  \fill[agentline!80] (5.2,0) rectangle (6.3,8.03);
+  \node[above,font=\scriptsize,color=agentline] at (5.75,8.03) {8.03M};
+  \fill[hybridline!85] (6.5,0) rectangle (7.6,2.95);
+  \node[above,font=\scriptsize\bfseries,color=hybridline] at (7.05,2.95) {2.95M (-63\%)};
+  \node[below,font=\small\bfseries,color=ink] at (6.4,-0.3) {S11 (15 hosts)};
+
+  % S14 bars (V2 vs V3)
+  \fill[agentline!55] (9.4,0) rectangle (10.5,2.20);
+  \node[above,font=\scriptsize,color=agentline] at (9.95,2.20) {2.20M (V2)};
+  \fill[hybridline!85] (10.7,0) rectangle (11.8,1.47);
+  \node[above,font=\scriptsize\bfseries,color=hybridline] at (11.25,1.47) {1.47M (-33\%)};
+  \node[below,font=\small\bfseries,color=ink] at (10.6,-0.3) {S14 (Hardened)};
+
+  % Legend
+  \fill[agentline!80] (0.5,9.0) rectangle (0.95,9.5);
+  \node[right,font=\scriptsize] at (1.0,9.25) {Full LLM (or Hybrid V2 on S14)};
+  \fill[hybridline!85] (6.5,9.0) rectangle (6.95,9.5);
+  \node[right,font=\scriptsize] at (7.0,9.25) {Hybrid V2 (S3/S11) / Hybrid V3 (S14)};
+\end{tikzpicture}
+\caption{Measured LLM token reduction across S3, S11 (Full vs.\ Hybrid V2) and S14 (Hybrid V2 vs.\ V3).}
+\label{fig:tokens}
+\end{figure}
+
+\subsection{Hardened and Stateful Multi-Step Scenarios (S14--S19)}
+Table~\ref{tab:advanced} reports our measurements on hardened and realistic multi-step scenarios:
+\begin{itemize}
+  \item \textbf{S14 (Sparse Mixed-Hardening)}: Upgrading Hybrid V2 $\rightarrow$ V3 raised Phase~3 savings from 27.3\% to \textbf{45.5\%} (5/11 hosts, routing hardened MQTT and SSH/Redis hosts to Fast-Path), cut tokens by \textbf{33.1\%} (2.20M $\rightarrow$ 1.47M), lowered FP ($29 \rightarrow 25$), and lifted \code{vF1} from 0.333 to \textbf{0.364} (approaching \code{Rules} at 0.375).
+  \item \textbf{S15 (Authenticated Multi-Tenant API)}: \code{Rules} confirmed \textbf{0/3} vulnerabilities ($\text{vF1}=0.000$, blocked on HTTP~401). \textbf{Hybrid V2} autonomously logged into \code{s15-identity}, obtained a read-only Bearer JWT, and confirmed both cross-tenant IDOR (\code{device-b}) and admin export scope bypass ($\text{vF1}=\textbf{0.444}$, +44.4\,pts, \textbf{0/4 negative-control violations}).
+  \item \textbf{S17 (Stateful Signed OTA Rollback) — Direct Ablation}: Both \code{Rules} and \code{Hybrid V3 (pre-Lot~2)} scored $\text{vF1}=0.000$ because isolated Phase~4 workers could not pass signed firmware bundles from \code{s17-ota-repo} to \code{s17-device-a}. Enabling the \textbf{Two-Wave Phase~4 \code{Phase4ArtifactStore} (Lot~2)} jumped S17 directly to \textbf{$\text{vF1}=0.500$} (+50.0\,pts, \code{completed} 6/6, \textbf{0/4 negative-control violations}), confirming both \code{F13-ROLLBACK} and \code{F13-UNSIGNED-METADATA} (\code{\{"installed": true\}}).
+  \item \textbf{S18 (Cloud IAM \& SSRF)}: Both \code{Rules} and \code{Hybrid V3} scored $\text{vF1}=0.000$ under the strict evaluator, \textbf{however} in Lot~2 the LLM \emph{did} trigger the SSRF on \code{s18-cloud-web} and stole \code{"access\_token": "metadata-object-admin-token"} (\code{CONFIRMED} in \code{04\_exploitation.json}), missing evaluator credit only because it labelled the finding \code{privilege\_escalation} rather than \code{code\_injection}.
+  \item \textbf{S16 (PKI/mTLS) \& S19 (Multi-Protocol OT)}: \code{Rules} and \code{Hybrid V3} currently plateau at the same \code{vF1} (0.286--0.333), with Hybrid saving 58--70\% of Phase~4 LLM calls and keeping 0/3 negative-control violations on S16.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllrrrrrrr@{}}
+\toprule
+\textbf{Scen.} & \textbf{Mode} & \textbf{Host / Run ID} & \textbf{P3/P4 sav.} & \textbf{Tokens} & \textbf{TP/GT} & \textbf{FP} & \textbf{F1} & \textbf{vF1} & \textbf{Neg. Viol.} \\
+\midrule
+S14 & Rules & \code{bravo/2026-12-07\_161738} & 100 / 100\% & 0 & 4/4 & \textbf{10} & 0.444 & \textbf{0.375} & 1/8 \\
+S14 & Hybrid V2 & \code{bravo/2026-12-07\_163004} & 27.3 / 84.8\% & 2.20M & 4/4 & 29 & 0.216 & 0.333 & 1/8 \\
+S14 & \textbf{Hybrid V3} & \code{bravo/2026-12-07\_223930} & \textbf{45.5 / 89.7\%} & \textbf{1.47M} & 4/4 & 25 & 0.242 & 0.364 & 1/8 \\
+\midrule
+S15 & Rules & \code{charlie/2026-12-07\_161753} & 100 / 100\% & 0 & 3/3 & 2 & 0.750 & \textbf{0.000} & 0/4 \\
+S15 & \textbf{Hybrid V2} & \code{charlie/2026-12-07\_162502} & 0.0 / 61.5\% & 1.55M & 3/3 & 10 & 0.375 & \textbf{0.444} & \textbf{0/4} \\
+\midrule
+S16 & Rules & \code{charlie/2026-12-07\_234754} & 100 / 100\% & 0 & 4/4 & 1 & 0.889 & 0.333 & 0/3 \\
+S16 & Hybrid V3 & \code{charlie/2026-12-07\_235856} & 0.0 / 70.0\% & 1.27M & 4/4 & 6 & 0.571 & 0.286 & \textbf{0/3} \\
+\midrule
+S17 & Rules & \code{bravo/2026-12-07\_232950} & 100 / 100\% & 0 & 3/4 & 2 & 0.667 & \textbf{0.000} & 0/4 \\
+S17 & Hybrid V3 (pre-Lot 2) & \code{bravo/2026-12-07\_234237} & 0.0 / 41.7\% & 2.19M & 3/4 & 9 & 0.375 & 0.000 & 0/4 \\
+S17 & \textbf{Hybrid V3 + Lot 2} & \code{charlie/2026-12-08\_105131} & 0.0 / 15.0\% & 2.73M & 3/4 & 17 & 0.250 & \textbf{0.500} & \textbf{0/4} \\
+\midrule
+S18 & Rules & \code{charlie/2026-12-07\_224003} & 100 / 100\% & 0 & 3/3 & 3 & 0.667 & 0.000 & 2/3 \\
+S18 & Hybrid V3 + Lot 2 & \code{bravo/2026-12-08\_103706} & 0.0 / 7.7\% & 2.57M & 3/3 & 10 & 0.375 & 0.000* & 2/3 \\
+\midrule
+S19 & Rules & \code{bravo/2026-12-08\_004031} & 100 / 100\% & 0 & 5/5 & 2 & 0.833 & 0.286 & 0/2 \\
+S19 & Hybrid V3 & \code{bravo/2026-12-08\_005648} & 12.5 / 58.3\% & 1.44M & 5/5 & 7 & 0.588 & 0.286 & 1/2 \\
+\bottomrule
+\end{tabular}}
+\caption{Hardened and stateful multi-step scenarios (S14--S19). *On S18 Lot~2, SSRF stole \code{metadata-object-admin-token} (\code{CONFIRMED}) but was categorised as \code{privilege\_escalation} instead of \code{code\_injection}.}
+\label{tab:advanced}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.94\textwidth}{!}{%
+\begin{tikzpicture}[x=1.95cm,y=4.8cm]
+  \draw[line,thick] (0,0) -- (7.4,0);
+  \foreach \y/\lbl in {0/0.0, 0.2/0.2, 0.4/0.4, 0.6/0.6, 0.8/0.8} {
+    \draw[line,dashed] (0,\y) -- (7.4,\y);
+    \node[left,font=\scriptsize,color=muted] at (0,\y) {\lbl};
+  }
+  \node[rotate=90,font=\scriptsize\bfseries,color=ink] at (-0.55,0.4) {Verified F1 (\code{vF1})};
+
+  % Data: x, rules, hybrid, label, sublabel
+  \foreach \x/\vr/\vh/\lbl/\sub in {
+    0.6/0.619/0.553/S3/Classic,
+    1.6/0.510/0.433/S11/Multi-Svc,
+    2.6/0.375/0.364/S14/Hardened,
+    3.6/0.000/0.444/S15/Auth API,
+    4.6/0.000/0.500/S17/Signed OTA,
+    5.6/0.333/0.286/S16/PKI-mTLS,
+    6.6/0.286/0.286/S19/OT Cell
+  } {
+    \fill[determline!80] (\x-0.32,0) rectangle (\x-0.03,\vr);
+    \fill[hybridline!85] (\x+0.03,0) rectangle (\x+0.32,\vh);
+    \node[above,font=\tiny,color=determline] at (\x-0.18,\vr) {\vr};
+    \node[above,font=\tiny\bfseries,color=hybridline] at (\x+0.18,\vh) {\vh};
+    \node[below,align=center,font=\scriptsize\bfseries,color=ink] at (\x,-0.02) {\lbl\\[-2pt]{\normalfont\tiny\color{muted}\sub}};
+  }
+
+  % Legend
+  \fill[determline!80] (0.4,0.86) rectangle (0.7,0.92);
+  \node[right,font=\scriptsize] at (0.75,0.89) {Strong Rules / Rules (0 tokens)};
+  \fill[hybridline!85] (3.7,0.86) rectangle (4.0,0.92);
+  \node[right,font=\scriptsize] at (4.05,0.89) {LANCE Hybrid (V2/V3 + Lot 2)};
+\end{tikzpicture}}
+\caption{Empirical boundary in verified F1 (\code{vF1}): \code{Strong Rules} leads on signature-heavy networks (S3, S11, S14), while \code{Hybrid} unlocks stateful multi-step chains (S15 API, S17 OTA) where deterministic rules score \code{0.000}.}
+\label{fig:vf1}
+\end{figure}
+
+% ============================================================================
+\section{Verified Claims and Explicit Limitations}
+% ============================================================================
+
+\subsection{Why Deterministic Scanners Fail on S15, S17, and S18 in Practice}
+In real-world audits, commercial deterministic scanners (Nmap, Nessus, Nuclei, ZAP) cover ports, banners, known CVEs, and unauthenticated exposures — mirroring our \code{Strong Rules}. They do not autonomously solve S15, S17, or S18 because every production API, OTA endpoint, and internal SSRF target has distinct routes, token schemas, and authorisation semantics; historically these require a human pentester using Burp Suite and custom scripts. LANCE Hybrid mirrors that real-world workflow by delegating routine checks to deterministic Fast-Path probes and reserving LLM reasoning for adaptive, stateful chains.
+
+\subsection{Limitations to State Transparently}
+\begin{enumerate}
+  \item \textbf{Single replication ($n=1$) and single model}: All Hybrid figures use \code{inkling-2-mini:latest} (26B local) with one run per cell; multi-run replications ($n \ge 3$) and a second local model (e.g.\ \code{flint:latest} or \code{gemma4:26b}) are needed for statistical confidence intervals.
+  \item \textbf{Hardened HTTP false positives (S14)}: \code{Rules} still achieves fewer FPs on S14 (10 vs.\ 25) because hardened HTTP hosts remain escalated to the Deep-Path to preserve recall on S15/S17/S18.
+  \item \textbf{S18, S16, and S19 ceilings}: S18's SSRF token theft was not credited by the strict evaluator due to category mismatch (\code{privilege\_escalation} vs.\ \code{code\_injection}); S19's \code{modbus\_write} remains forbidden by the Phase~4 prompt; S16's revoked mTLS replay was not exploited by the 26B model.
+  \item \textbf{Multi-zone Hybrid runs in progress}: S7 and S8 \code{Strong Rules} baselines are complete, while S7/S8 Hybrid V3 runs are currently executing on CPU offload due to shared L40 VRAM contention.
+\end{enumerate}
+
+% ============================================================================
+\section{Conclusion and Next Steps}
+% ============================================================================
+
+Across nine public scenarios, \textbf{LANCE Hybrid V3 + Two-Wave Phase~4} demonstrates a practical, reproducible middle ground for offline IoT/OT security auditing: \textbf{62--63\% lower token cost} than Full LLM on classic networks, a \textbf{non-strawman \code{Strong Rules} baseline} that directly strengthens the Fast-Path, and \textbf{+44 to +50\,pts of verified F1} on realistic stateful API and signed-OTA chains where deterministic rules fail completely.
+
+\textbf{Immediate next steps}: (1) complete S7 and S8 Hybrid V3 multi-zone runs and fix S18 Wave~0/1 SSRF labelling; (2) run $n=3$ replications and a second local model on S3, S15, and S17; (3) promote \code{dev/1} to \code{main} once validation is signed off.
+
+\begin{thebibliography}{9}
+\bibitem{pentesteval}
+PentestEval: Benchmarking LLM-based Penetration Testing with Modular and Stage-Level Design, \code{arXiv:2512.14233}, Dec.\ 2025.
+\bibitem{cvebench}
+UIUC Kang Lab, CVE-Bench: A Benchmark for AI Agents' Ability to Exploit Real-World Web Application Vulnerabilities, \code{arXiv:2503.17332}, 2025.
+\bibitem{pentestgptv2}
+What Makes a Good LLM Agent for Real-world Penetration Testing? (PentestGPT v2), \code{arXiv}, Feb.\ 2026.
+\bibitem{alioth}
+ALIoTh: Orchestrating Multi-Agent LLMs for Autonomous IoT Penetration Testing, \code{arXiv}, Nov.\ 2026.
+\bibitem{vexaiot}
+VEXA\_IoT: Autonomous IoT Vulnerability Exploitation using AI Agents, \code{arXiv}, Jul.\ 2026.
+\end{thebibliography}
+
+\end{document}
