@@ -138,11 +138,17 @@ class VerificationPhase:
             save_phase4_hybrid_routing,
         )
         from src.agent.phases.verification.rules import _verify_candidate as _rules_verify_candidate
+        from src.agent.phases.verification.artifact_store import (
+            collect_wave0_artifacts,
+            format_shared_artifacts_note,
+            split_verification_waves,
+        )
 
         hybrid_phase4 = is_hybrid_enabled(
             getattr(self, "decision_policy", "llm"),
             hybrid_routing=bool(getattr(self, "hybrid_routing", False)),
         )
+        shared_wave_artifacts: list[dict] = []
         tools_by_name = {t["name"]: t for t in tools if isinstance(t, dict) and t.get("name")}
         hybrid_p4_lock = threading.Lock()
         hybrid_p4_decisions: list[dict] = []
@@ -189,7 +195,8 @@ class VerificationPhase:
             variables["service"] = service
             variables["port"] = str(port) if port else "0"
             variables["vuln_details"] = details
-            variables["vuln_evidence"] = evidence[:500]
+            shared_note = format_shared_artifacts_note(shared_wave_artifacts) if shared_wave_artifacts else ""
+            variables["vuln_evidence"] = evidence[:500] + shared_note
             variables["exploit_instructions"] = instructions
             variables["required_verification"] = json.dumps(requirement, ensure_ascii=False)
             variables["expected_deliverable"] = deliverable_file
@@ -572,29 +579,38 @@ class VerificationPhase:
         )
         if getattr(self, "experiment_scope", None):
             max_workers = 1
-        pool = ThreadPoolExecutor(max_workers=max(1, min(len(exploit_tasks), max_workers)))
-        futures = [
-            pool.submit(bind_graph_callable(graph_for(self), _run_with_stagger), item)
-            for item in enumerate(exploit_tasks)
-        ]
-        pending = set(futures)
-        try:
-            while pending:
-                if _stop_requested():
-                    for future in pending:
-                        future.cancel()
-                done, pending = wait(pending, timeout=0.25)
-                for future in done:
-                    try:
-                        future.result()
-                    except CancelledError:
-                        pass
-                    except (BudgetExceeded, EvidenceWriteError):
-                        raise
-                    except Exception as exc:
-                        _record_worker_error(f"phase4 worker: {exc}")
-        finally:
-            pool.shutdown(wait=True, cancel_futures=True)
+        def _execute_wave(tasks_batch: list[dict]) -> None:
+            if not tasks_batch or _stop_requested():
+                return
+            pool = ThreadPoolExecutor(max_workers=max(1, min(len(tasks_batch), max_workers)))
+            futures = [
+                pool.submit(bind_graph_callable(graph_for(self), _run_with_stagger), item)
+                for item in enumerate(tasks_batch)
+            ]
+            pending = set(futures)
+            try:
+                while pending:
+                    if _stop_requested():
+                        for future in pending:
+                            future.cancel()
+                    done, pending = wait(pending, timeout=0.25)
+                    for future in done:
+                        try:
+                            future.result()
+                        except CancelledError:
+                            pass
+                        except (BudgetExceeded, EvidenceWriteError):
+                            raise
+                        except Exception as exc:
+                            _record_worker_error(f"phase4 worker: {exc}")
+            finally:
+                pool.shutdown(wait=True, cancel_futures=True)
+
+        wave0_tasks, wave1_tasks = split_verification_waves(exploit_tasks)
+        _execute_wave(wave0_tasks)
+        if wave1_tasks and not _stop_requested():
+            shared_wave_artifacts.extend(collect_wave0_artifacts(self.run_dir))
+            _execute_wave(wave1_tasks)
 
         if _stop_requested():
             self._phase4_execution_status = "stopped"
