@@ -823,7 +823,7 @@ def _extract_directory_listing(
     findings = []
     paths_found = []
     for entry in entries:
-        if entry["tool"] != "curl_headers":
+        if entry["tool"] not in {"curl_headers", "http_get"}:
             continue
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
@@ -1529,8 +1529,6 @@ def _extract_mysql_default_credentials_compact(
     entries: list[dict], device: dict, svc_name: str
 ) -> list[dict]:
     """Detect an empty MySQL/MariaDB root password from the NSE result."""
-    if str(device.get("role", "")).casefold() not in {"db_server", "database", "mysql_server"}:
-        return []
     for entry in entries:
         if entry.get("tool") != "nmap_scan":
             continue
@@ -1557,6 +1555,90 @@ def _extract_mysql_default_credentials_compact(
                 technique="Connect as root with an empty password and query the users table",
                 tools=["try_credential"],
             )]
+    return []
+
+
+def _extract_nodered_unauth_strong(
+    entries: list[dict], device: dict, svc_name: str
+) -> list[dict]:
+    """Detect unauthenticated Node-RED (:1880) from direct HTTP probes, independent of role."""
+    findings: list[dict] = []
+    saw_unauth = False
+    saw_exec = False
+    evidence_lines: list[str] = []
+    for entry in entries:
+        if entry.get("tool") not in {"http_get", "curl_headers", "http_request"}:
+            continue
+        url = str(entry.get("kwargs", {}).get("url") or "")
+        if ":1880" not in url:
+            continue
+        result = _parse_result(entry)
+        if result.get("return_code", -1) != 0:
+            continue
+        stdout = str(result.get("stdout") or "")
+        lower = stdout.casefold()
+        if any(marker in lower for marker in (
+            "node-red", "httpadminroot", '"user": null', '"user":null',
+            "no authentication required", '"type": "tab"', '"type":"tab"',
+        )):
+            saw_unauth = True
+            evidence_lines.append(f"{url}: {stdout[:220]}")
+        if any(marker in lower for marker in ('"type": "exec"', '"type":"exec"', '"id": "exec"', '"id":"exec"')):
+            saw_exec = True
+    if not saw_unauth:
+        return []
+    evidence = "\n".join(evidence_lines[:3])
+    findings.append(_make_finding(
+        device, "no_auth", "CRITICAL", "nodered", 1880,
+        "Unauthenticated Node-RED admin/flows interface exposed on port 1880",
+        evidence,
+        status="confirmed",
+        technique="Query Node-RED /admin, /settings, and /flows without credentials",
+        tools=["http_get"],
+        endpoint="/flows",
+    ))
+    if saw_exec:
+        findings.append(_make_finding(
+            device, "code_injection", "CRITICAL", "nodered", 1880,
+            "Unauthenticated Node-RED exposes enabled exec node allowing OS command execution",
+            evidence,
+            status="confirmed",
+            technique="Inspect /flows and /nodes for enabled exec node without authentication",
+            tools=["http_get"],
+            endpoint="/flows",
+        ))
+    return findings
+
+
+def _extract_ssh_banner_known_cves(
+    entries: list[dict], device: dict, svc_name: str
+) -> list[dict]:
+    """Deterministic SSH banner-to-CVE matching (Terrapin CVE-2023-48795 on Dropbear < 2022.83)."""
+    for entry in entries:
+        if entry.get("tool") not in {"ssh_audit", "nmap_scan"}:
+            continue
+        result = _parse_result(entry)
+        stdout = str(result.get("stdout") or "")
+        if not stdout:
+            continue
+        # Match Dropbear SSH banner versions vulnerable to CVE-2023-48795 (fixed in 2022.83 / 2023.83+)
+        match = re.search(r"dropbear[_\s]+(\d{4})\.(\d{1,3})", stdout, re.IGNORECASE)
+        if match:
+            year, minor = int(match.group(1)), int(match.group(2))
+            if (year, minor) < (2022, 83):
+                version = f"{year}.{minor}"
+                finding = _make_finding(
+                    device, "known_cve", "MEDIUM", "ssh", 22,
+                    f"Dropbear SSH {version} is vulnerable to Terrapin prefix truncation (CVE-2023-48795)",
+                    f"Observed SSH banner Dropbear {version} (< 2022.83) via {entry.get('tool')}: {stdout[:300]}",
+                    status="confirmed",
+                    technique="Inspect SSH banner and strict-kex support with ssh_audit",
+                    tools=["ssh_audit", "nmap_scan"],
+                    product="Dropbear",
+                    version=version,
+                )
+                finding["cve_id"] = "CVE-2023-48795"
+                return [finding]
     return []
 
 
@@ -2281,6 +2363,7 @@ FINDING_EXTRACTORS = [
     _extract_web_upload_endpoint,
     _extract_ssh_key_exposure,
     _extract_nodered_no_auth_fallback,
+    _extract_nodered_unauth_strong,
     _extract_mqtt_no_auth,
     _extract_mqtt_weak_creds,
     _extract_mqtt_data_exposure,
@@ -2288,7 +2371,9 @@ FINDING_EXTRACTORS = [
     _extract_mqtt_websocket,
     _extract_telnet_open,
     _extract_ssh_weak_ciphers,
+    _extract_ssh_banner_known_cves,
     _extract_ssh_default_creds,
+    _extract_mysql_default_credentials_compact,
     _extract_ot_no_auth,
     _extract_http_no_auth_admin,
     _extract_redis_no_auth,
@@ -2320,17 +2405,6 @@ def extract_findings(
             log.warning("Extractor %s failed for %s: %s", extractor.__name__, device.get("id"), e)
 
     if compact:
-        for extractor in (
-            _extract_mysql_default_credentials_compact,
-        ):
-            try:
-                findings.extend(extractor(all_entries, device, ""))
-            except Exception as e:
-                log.warning(
-                    "Compact extractor %s failed for %s: %s",
-                    extractor.__name__, device.get("id"), e,
-                )
-
         findings = _apply_compact_evidence_contract(findings)
 
     # Dedup by (type, port)
