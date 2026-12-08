@@ -3,7 +3,6 @@
 - **Question** : Un routage hybride en Phases 3 et 4 (exécution déterministe en fast-path + escalade ciblée vers un LLM open-weight local uniquement sur les surfaces complexes ou non concluantes) permet-il de conserver ou dépasser le rappel du pipeline Full LLM tout en réduisant drastiquement le coût en tokens et en tours, et où se situe exactement la frontière empirique entre scripts déterministes (`rules`) et LLM ?
 - **Statut** : **Actif** (ouvert le `2026-12-07`, dernière révision `2026-12-08 13:27 Europe/Brussels, UTC+01:00`).
 - **Branche / Commits de référence** : `dev/1` (`3a91b06` Hybride V1 → `0a5696e` Hybride V2 → `8d5fbb0` Benchmark modes → `87b5ff5` Hybride V3 + UI → `6331540` Strong Rules Lot 1 → `02a9ca7` Phase 4 en 2 vagues + `exploit_evidence.py` Lot 2).
-- **Travaux antérieurs liés** : [Agent / automatisation (2026-09-27)](../2026-09-27-agent-vs-automation/README.md), [Registre d'hypothèses (2026-10-21)](../2026-10-21-hypotheses-benchmark/README.md).
 - **Documents du dossier** :
   - [bibliography.md](bibliography.md) (revue 2025–2026 : PentestEval, CVE-Bench, PentestGPT v2, ALIoTh, VEXA_IoT, et positionnement Strong Rules vs Hybride).
   - [claims-and-qa.md](claims-and-qa.md) (vérification stricte de chaque claim, preuves/Run IDs exacts, réponses Q&A et limites à ne pas sur-vendre).
