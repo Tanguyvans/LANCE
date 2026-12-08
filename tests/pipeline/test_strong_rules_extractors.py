@@ -34,8 +34,21 @@ def test_strong_rules_extracts_dropbear_terrapin_cve_and_ignores_patched():
     findings = extract_findings(vuln_scan, vuln_dev, compact=False)
     cve_findings = [f for f in findings if f["type"] == "known_cve"]
     assert len(cve_findings) == 1
-    assert cve_findings[0]["cve_id"] == "CVE-2023-48795"
+    assert cve_findings[0]["cve_ids"] == ["CVE-2023-48795"]
     assert cve_findings[0]["version"] == "2020.81"
+
+    # Strict-KEX mitigation prevents FP on backported OpenWrt Dropbear
+    mitigated_scan = {
+        "ssh": [{
+            "tool": "ssh_audit",
+            "kwargs": {"host": "192.168.100.11"},
+            "result": json.dumps({
+                "return_code": 0,
+                "stdout": "(gen) banner: SSH-2.0-dropbear_2020.81\n(kex) kex-strict-s-v00@openssh.com\n",
+            }),
+        }],
+    }
+    assert [f for f in extract_findings(mitigated_scan, vuln_dev, compact=False) if f["type"] == "known_cve"] == []
 
     patched_scan = {
         "ssh": [{
@@ -62,7 +75,17 @@ def test_strong_rules_extracts_nodered_unauth_and_exec_without_role():
     findings = extract_findings(scan_results, device, compact=False)
     types = {f["type"] for f in findings}
     assert "no_auth" in types
-    assert "code_injection" in types
+    assert all(f["service"] == "http" for f in findings if f["type"] == "no_auth")
+
+    # Hardened Node-RED returning HTTP 401 must NOT trigger FP
+    hardened_scan = {
+        "http": [{
+            "tool": "curl_headers",
+            "kwargs": {"url": "http://192.168.100.18:1880/admin"},
+            "result": json.dumps({"return_code": 0, "stdout": "HTTP/1.1 401 Unauthorized\n<title>Node-RED</title>"}),
+        }],
+    }
+    assert extract_findings(hardened_scan, device, compact=False) == []
 
 
 def test_strong_rules_extracts_directory_listing_from_http_get():

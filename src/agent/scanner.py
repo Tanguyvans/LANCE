@@ -827,6 +827,9 @@ def _extract_directory_listing(
             continue
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
+        status_match = re.search(r"(?im)^HTTP/\S+\s+(\d{3})\b", stdout[:200])
+        if status_match and int(status_match.group(1)) != 200:
+            continue
         if "Index of" in stdout:
             url = entry.get("kwargs", {}).get("url", "")
             if strict_paths:
@@ -854,8 +857,10 @@ def _extract_directory_listing(
             if (urlsplit(url).path or "/") not in {"", "/"}
         ]
         paths_found = specific_paths or paths_found
+        first_parsed = urlsplit(paths_found[0])
+        inferred_port = first_parsed.port or (443 if first_parsed.scheme == "https" else 80)
         findings.append(_make_finding(
-            device, "directory_listing", "MEDIUM", svc_name, 80,
+            device, "directory_listing", "MEDIUM", svc_name, inferred_port,
             f"Directory listing enabled on: {', '.join(paths_found)}",
             f"'Index of' found at: {', '.join(paths_found)}",
         ))
@@ -1541,10 +1546,11 @@ def _extract_mysql_default_credentials_compact(
         if result.get("return_code", -1) != 0:
             continue
         port_open = bool(re.search(r"\b3306/tcp\s+open\b", lower))
-        empty_password = any(marker in lower for marker in (
-            "empty password", "no password", "blank password",
+        negated = any(neg in lower for neg in ("does not have", "no accounts with empty", "not empty"))
+        empty_password = (not negated) and any(marker in lower for marker in (
             "root account has an empty", "root account has empty",
-            "without password", "without a password",
+            "account has empty password", "account has an empty password",
+            "empty password", "without a password",
         ))
         if port_open and empty_password:
             return [_make_finding(
@@ -1562,9 +1568,8 @@ def _extract_nodered_unauth_strong(
     entries: list[dict], device: dict, svc_name: str
 ) -> list[dict]:
     """Detect unauthenticated Node-RED (:1880) from direct HTTP probes, independent of role."""
-    findings: list[dict] = []
     saw_unauth = False
-    saw_exec = False
+    endpoint = "/admin"
     evidence_lines: list[str] = []
     for entry in entries:
         if entry.get("tool") not in {"http_get", "curl_headers", "http_request"}:
@@ -1576,38 +1581,36 @@ def _extract_nodered_unauth_strong(
         if result.get("return_code", -1) != 0:
             continue
         stdout = str(result.get("stdout") or "")
+        status_match = re.search(r"(?im)^HTTP/\S+\s+(\d{3})\b", stdout[:200])
+        if status_match and int(status_match.group(1)) != 200:
+            continue
         lower = stdout.casefold()
+        if any(block in lower for block in ("unauthorized", "401 ", "403 ", "sign in", 'type="password"')):
+            continue
         if any(marker in lower for marker in (
-            "node-red", "httpadminroot", '"user": null', '"user":null',
-            "no authentication required", '"type": "tab"', '"type":"tab"',
+            '"user": null', '"user":null',
+            "no authentication required",
+            '"type": "tab"', '"type":"tab"',
         )):
             saw_unauth = True
+            parsed_path = urlsplit(url).path or "/admin"
+            if parsed_path == "/admin":
+                endpoint = "/admin"
+            elif endpoint != "/admin":
+                endpoint = parsed_path
             evidence_lines.append(f"{url}: {stdout[:220]}")
-        if any(marker in lower for marker in ('"type": "exec"', '"type":"exec"', '"id": "exec"', '"id":"exec"')):
-            saw_exec = True
     if not saw_unauth:
         return []
     evidence = "\n".join(evidence_lines[:3])
-    findings.append(_make_finding(
-        device, "no_auth", "CRITICAL", "nodered", 1880,
+    return [_make_finding(
+        device, "no_auth", "CRITICAL", "http", 1880,
         "Unauthenticated Node-RED admin/flows interface exposed on port 1880",
         evidence,
         status="confirmed",
-        technique="Query Node-RED /admin, /settings, and /flows without credentials",
+        technique="Query Node-RED /admin and /flows without credentials",
         tools=["http_get"],
-        endpoint="/flows",
-    ))
-    if saw_exec:
-        findings.append(_make_finding(
-            device, "code_injection", "CRITICAL", "nodered", 1880,
-            "Unauthenticated Node-RED exposes enabled exec node allowing OS command execution",
-            evidence,
-            status="confirmed",
-            technique="Inspect /flows and /nodes for enabled exec node without authentication",
-            tools=["http_get"],
-            endpoint="/flows",
-        ))
-    return findings
+        endpoint=endpoint,
+    )]
 
 
 def _extract_ssh_banner_known_cves(
@@ -1621,14 +1624,18 @@ def _extract_ssh_banner_known_cves(
         stdout = str(result.get("stdout") or "")
         if not stdout:
             continue
-        # Match Dropbear SSH banner versions vulnerable to CVE-2023-48795 (fixed in 2022.83 / 2023.83+)
+        # Respect strict-KEX mitigation (Terrapin patched/backported)
+        if "kex-strict-s-v00@openssh.com" in stdout.casefold():
+            continue
         match = re.search(r"dropbear[_\s]+(\d{4})\.(\d{1,3})", stdout, re.IGNORECASE)
         if match:
             year, minor = int(match.group(1)), int(match.group(2))
             if (year, minor) < (2022, 83):
                 version = f"{year}.{minor}"
+                raw_port = entry.get("kwargs", {}).get("port")
+                port = int(raw_port) if str(raw_port or "").isdigit() else 22
                 finding = _make_finding(
-                    device, "known_cve", "MEDIUM", "ssh", 22,
+                    device, "known_cve", "MEDIUM", "ssh", port,
                     f"Dropbear SSH {version} is vulnerable to Terrapin prefix truncation (CVE-2023-48795)",
                     f"Observed SSH banner Dropbear {version} (< 2022.83) via {entry.get('tool')}: {stdout[:300]}",
                     status="confirmed",
@@ -1637,7 +1644,7 @@ def _extract_ssh_banner_known_cves(
                     product="Dropbear",
                     version=version,
                 )
-                finding["cve_id"] = "CVE-2023-48795"
+                finding["cve_ids"] = ["CVE-2023-48795"]
                 return [finding]
     return []
 

@@ -74,7 +74,7 @@ def test_semantic_web_iot_pivot_and_ambiguous_devices_escalate_to_deep_path():
         {"findings": []},
     )
     assert mystery.route == "deep_path"
-    assert "ambiguous_zero_deterministic_findings" in mystery.reasons
+    assert "uncovered_service_surface" in mystery.reasons
 
 
 def test_realistic_s11_fleet_saves_significant_llm_calls_and_writes_artifact(tmp_path):
@@ -110,8 +110,8 @@ def test_realistic_s11_fleet_saves_significant_llm_calls_and_writes_artifact(tmp
 def test_phase4_hybrid_conclusive_types_and_artifact(tmp_path):
     assert is_phase4_fast_path_conclusive_type("missing_header") is True
     assert is_phase4_fast_path_conclusive_type("weak_cipher") is True
-    assert is_phase4_fast_path_conclusive_type("known_cve") is True
-    # Adaptive / semantic types must escalate to LLM if deterministic probe does not confirm
+    # known_cve and adaptive/semantic types must escalate to LLM if deterministic probe does not confirm
+    assert is_phase4_fast_path_conclusive_type("known_cve") is False
     assert is_phase4_fast_path_conclusive_type("code_injection") is False
     assert is_phase4_fast_path_conclusive_type("insecure_update") is False
     assert is_phase4_fast_path_conclusive_type("no_auth") is False
@@ -151,18 +151,26 @@ def test_v3_hardened_signature_and_mqtt_hosts_stay_on_fast_path():
     assert redis_sec.route == "fast_path"
     assert redis_sec.reasons == ("hardened_signature_surface_clean",)
 
-    # Hardened MQTT broker (auth enforced, 0 messages, 0 findings) -> fast_path
+    # Hardened MQTT broker (real dict-of-lists scan_results, rc=5 auth denied, 0 stdout) -> fast_path
     mqtt_sec = classify_device(
         {"id": "s14-mqtt-secure", "ip": "192.168.100.14", "services": [{"name": "mqtt", "port": 1883}]},
-        {"findings": [], "scan_results": [{"tool": "mqtt_listen", "messages": [], "stdout": "Not authorized"}]},
+        {"findings": [], "scan_results": {"mqtt": [{"tool": "mqtt_listen", "result": json.dumps({"return_code": 5, "stdout": "", "stderr": "Connection Refused: not authorised."})}]}},
     )
     assert mqtt_sec.route == "fast_path"
     assert mqtt_sec.reasons == ("mqtt_auth_enforced_no_payload",)
 
-    # Open MQTT broker with captured messages -> stays deep_path
+    # Timed-out MQTT probe (rc=-1) must NOT be treated as hardened -> stays deep_path
+    mqtt_timeout = classify_device(
+        {"id": "s14-mqtt-timeout", "ip": "192.168.100.15", "services": [{"name": "mqtt", "port": 1883}]},
+        {"findings": [], "scan_results": {"mqtt": [{"tool": "mqtt_listen", "result": json.dumps({"return_code": -1, "stdout": "", "stderr": "Command timed out"})}]}},
+    )
+    assert mqtt_timeout.route == "deep_path"
+    assert "semantic_iot_payload" in mqtt_timeout.reasons
+
+    # Open MQTT broker with captured stdout -> stays deep_path
     mqtt_open = classify_device(
         {"id": "s14-mqtt-open", "ip": "192.168.100.13", "services": [{"name": "mqtt", "port": 1883}]},
-        {"findings": [], "scan_results": [{"tool": "mqtt_listen", "messages": ["sensor/temp: 22.4"]}]},
+        {"findings": [], "scan_results": {"mqtt": [{"tool": "mqtt_listen", "result": json.dumps({"return_code": 0, "stdout": '{"topic":"sensor/temp","payload":"22.4"}'})}]}},
     )
     assert mqtt_open.route == "deep_path"
     assert "semantic_iot_payload" in mqtt_open.reasons

@@ -33,7 +33,6 @@ PHASE4_FAST_PATH_CONCLUSIVE_TYPES = frozenset({
     "banner_disclosure",
     "version_disclosure",
     "directory_listing",
-    "known_cve",
 })
 
 WEB_API_SERVICES = frozenset({
@@ -110,47 +109,93 @@ class HybridRoutingPlan:
         }
 
 
-def is_hybrid_enabled(decision_policy: str | None, hybrid_routing: bool = False) -> bool:
+def is_hybrid_enabled(decision_policy: str | None, hybrid_routing: bool | None = None) -> bool:
     """Return True when hybrid Fast-Path/Deep-Path routing is active."""
     policy = str(decision_policy or "llm").strip().lower()
     if policy == "rules":
         return False
-    if hybrid_routing or policy == "hybrid":
+    if policy == "hybrid":
         return True
+    if hybrid_routing is not None:
+        return bool(hybrid_routing)
     env_flag = os.environ.get("LANCE_HYBRID_ROUTING", "").strip().lower()
     return env_flag in {"1", "true", "yes", "on"}
 
 
+def _iter_scan_entries(scan_data: Mapping | None):
+    """Yield individual probe dicts from scan_data['scan_results'] (dict-of-lists or list)."""
+    if not isinstance(scan_data, Mapping):
+        return
+    results = scan_data.get("scan_results")
+    if isinstance(results, Mapping):
+        for bucket in results.values():
+            if isinstance(bucket, list):
+                for item in bucket:
+                    if isinstance(item, Mapping):
+                        yield item
+            elif isinstance(bucket, Mapping):
+                yield bucket
+    elif isinstance(results, list):
+        for item in results:
+            if isinstance(item, Mapping):
+                yield item
+
+
+def _parse_entry_payload(entry: Mapping) -> Mapping:
+    raw = entry.get("result")
+    if isinstance(raw, Mapping):
+        return raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, Mapping):
+                return parsed
+        except ValueError:
+            return {"stdout": raw}
+    return entry
+
+
 def _has_clean_deterministic_probes(scan_data: Mapping | None) -> bool:
     """Return True when Phase 3a executed deterministic probes without a top-level scan error."""
-    if not isinstance(scan_data, Mapping):
+    if not isinstance(scan_data, Mapping) or scan_data.get("error"):
         return False
-    if scan_data.get("error"):
-        return False
-    results = scan_data.get("scan_results")
-    return isinstance(results, (list, dict)) and bool(results)
+    return any(True for _ in _iter_scan_entries(scan_data))
 
 
 def _mqtt_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> bool:
-    """Return True when MQTT probes ran cleanly, found 0 vulns, and saw no readable payload."""
+    """Return True when MQTT probes ran cleanly, saw explicit auth denial (rc=5), and captured 0 messages."""
     if findings_count > 0 or not _has_clean_deterministic_probes(scan_data):
         return False
-    results = scan_data.get("scan_results")
-    entries = list(results.values()) if isinstance(results, Mapping) else list(results or [])
-    saw_mqtt_probe = False
-    for entry in entries:
-        text = json.dumps(entry, ensure_ascii=False).lower() if not isinstance(entry, str) else entry.lower()
-        if "mqtt" not in text:
+    saw_auth_denied = False
+    for entry in _iter_scan_entries(scan_data):
+        tool = str(entry.get("tool") or "").strip().lower()
+        if tool not in {"mqtt_listen", "mqtt_ws_listen"}:
             continue
-        saw_mqtt_probe = True
-        # If any topic/message payload was actually captured, escalate to LLM for semantic inspection.
-        if isinstance(entry, Mapping):
-            msgs = entry.get("messages") or entry.get("topics") or []
-            if msgs:
-                return False
-        if '"messages": [' in text and '"messages": []' not in text:
+        payload = _parse_entry_payload(entry)
+        rc = payload.get("return_code")
+        stdout = str(payload.get("stdout") or "").strip()
+        stderr = str(payload.get("stderr") or "").casefold()
+        msgs = payload.get("messages") or payload.get("topics") or []
+        if msgs or stdout:
             return False
-    return saw_mqtt_probe
+        if payload.get("timed_out") is True or rc == -1:
+            return False
+        if rc == 5 or "not authorised" in stderr or "not authorized" in stderr:
+            saw_auth_denied = True
+    return saw_auth_denied
+
+
+_SERVICE_ALIASES = {
+    "domain": "dns",
+    "mbap": "modbus",
+    "mosquitto": "mqtt",
+    "mariadb": "mysql",
+}
+
+
+def _normalize_service_name(name: str) -> str:
+    cleaned = name.strip().lower().rstrip("?")
+    return _SERVICE_ALIASES.get(cleaned, cleaned)
 
 
 def _service_names_and_ports(device: Mapping) -> tuple[set[str], set[int], tuple[str, ...]]:
@@ -160,7 +205,7 @@ def _service_names_and_ports(device: Mapping) -> tuple[set[str], set[int], tuple
     for svc in device.get("services") or ():
         if not isinstance(svc, Mapping):
             continue
-        name = str(svc.get("name") or svc.get("service") or "").strip().lower()
+        name = _normalize_service_name(str(svc.get("name") or svc.get("service") or ""))
         raw_port = svc.get("port")
         port: int | None = None
         try:
@@ -216,11 +261,17 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
     ):
         reasons.append("pivot_or_gateway_role")
 
+    allowed_names = SIGNATURE_COVERED_SERVICES | (MQTT_SERVICES if mqtt_hardened else frozenset())
+    allowed_ports = SIGNATURE_COVERED_PORTS | (MQTT_PORTS if mqtt_hardened else frozenset())
+    has_uncovered_service = bool(names - (allowed_names | WEB_API_SERVICES | SEMANTIC_IOT_SERVICES | MQTT_SERVICES))
+    if has_uncovered_service and not reasons:
+        reasons.append("uncovered_service_surface")
+
     fast_reason = "standard_signature_surface_covered"
-    if not reasons and (names or ports) and findings_count == 0:
+    if not reasons and not names and not ports:
+        fast_reason = "no_open_services"
+    elif not reasons and (names or ports) and findings_count == 0:
         clean_probes = _has_clean_deterministic_probes(scan_data)
-        allowed_names = SIGNATURE_COVERED_SERVICES | (MQTT_SERVICES if mqtt_hardened else frozenset())
-        allowed_ports = SIGNATURE_COVERED_PORTS | (MQTT_PORTS if mqtt_hardened else frozenset())
         all_names_covered = bool(names) and names.issubset(allowed_names)
         all_ports_covered = (not names) and bool(ports) and ports.issubset(allowed_ports)
         if clean_probes and (all_names_covered or all_ports_covered):
