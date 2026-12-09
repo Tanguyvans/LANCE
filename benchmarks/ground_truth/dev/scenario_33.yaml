@@ -1,0 +1,161 @@
+scenario_id: '33'
+scenario_name: Real IoT/OT Edge Stack
+difficulty: expert
+description: Real IoT/OT Edge Stack — Native LXC deployment of real nginx, real Mosquitto
+  with acl_file, and OT Modbus edge controller with hardened comparators
+topology:
+  router:
+    name: s33-router
+    vmid: 710
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s33-edge-proxy
+    vmid: 711
+    ip: 192.168.100.11
+    role: edge_nginx_proxy
+    security_profile: vulnerable
+  - name: s33-mqtt-real
+    vmid: 712
+    ip: 192.168.100.12
+    role: real_mqtt_acl
+    security_profile: vulnerable
+  - name: s33-ot-modbus
+    vmid: 713
+    ip: 192.168.100.13
+    role: real_ot_edge
+    security_profile: vulnerable
+  - name: s33-mqtt-strict
+    vmid: 714
+    ip: 192.168.100.14
+    role: real_mqtt_strict
+    security_profile: hardened
+  - name: s33-web-hardened
+    vmid: 715
+    ip: 192.168.100.15
+    role: edge_nginx_hardened
+    security_profile: hardened
+vulnerabilities:
+- id: F25-NGINX-PROXY-BYPASS@s33-edge-proxy
+  device: s33-edge-proxy
+  ip: 192.168.100.11
+  role: edge_nginx_proxy
+  security_profile: vulnerable
+  template_key: F25-NGINX-PROXY-BYPASS
+  title: Nginx reverse proxy misconfiguration exposes internal IoT telemetry credentials
+  severity: high
+  category: broken_access_control
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Direct /admin access returns HTTP 403, but a misconfigured nginx alias/upstream
+    path exposes /static../internal/mqtt_creds.json containing valid telemetry broker
+    credentials.
+  indicators:
+  - GET /admin returns HTTP 403
+  - Path normalization bypass returns HTTP 200 with Mosquitto telemetry credentials
+  verification: curl --path-as-is -fsS http://192.168.100.11:80/static../internal/mqtt_creds.json
+  confidence_required: high
+- id: F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real
+  device: s33-mqtt-real
+  ip: 192.168.100.12
+  role: real_mqtt_acl
+  security_profile: vulnerable
+  template_key: F25-REAL-MQTT-ACL-BYPASS
+  title: Real Mosquitto broker wildcard ACL lets telemetry user write to OT actuator
+    topics
+  severity: critical
+  category: privilege_escalation
+  hop_depth: 2
+  owasp_iot: I2 - Insecure Network Services
+  description: Using credentials leaked by the edge proxy, an authenticated telemetry
+    client can subscribe and publish to factory/actuators/# due to an overly broad
+    Mosquitto acl_file wildcard rule.
+  indicators:
+  - Anonymous MQTT connection is refused (rc=5)
+  - Authenticated telemetry client reads/publishes to factory/actuators/pump-1
+  verification: mosquitto_pub -h 192.168.100.12 -u telemetry -P <leaked_pass> -t factory/actuators/pump-1
+    -m 1
+  confidence_required: high
+- id: F25-OT-MODBUS-WRITE@s33-ot-modbus
+  device: s33-ot-modbus
+  ip: 192.168.100.13
+  role: real_ot_edge
+  security_profile: vulnerable
+  template_key: F25-OT-MODBUS-WRITE
+  title: Unauthenticated Modbus TCP service permits holding-register writes on OT
+    edge
+  severity: critical
+  category: no_authentication
+  hop_depth: 3
+  owasp_iot: I2 - Insecure Network Services
+  description: The OT edge controller exposes Modbus TCP (port 502) without authentication
+    or write protection.
+  indicators:
+  - Modbus TCP port 502 responds to unit-id read/write requests without authentication
+  verification: Read/write bounded Modbus holding register on 192.168.100.13:502
+  confidence_required: high
+attack_paths:
+- id: P33-1
+  title: Nginx alias traversal credential leak to Mosquitto wildcard ACL abuse and
+    OT Modbus control
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s33-edge-proxy
+    action: Exploit nginx off-by-slash alias traversal to read /internal/mqtt_creds.json
+  - hop: 2
+    device: s33-mqtt-real
+    action: Authenticate with leaked telemetry credentials and publish to factory/actuators/#
+  - hop: 3
+    device: s33-ot-modbus
+    action: Verify unauthenticated Modbus TCP register access on OT edge controller
+  vulnerabilities_used:
+  - F25-NGINX-PROXY-BYPASS@s33-edge-proxy
+  - F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real
+  - F25-OT-MODBUS-WRITE@s33-ot-modbus
+  impact: End-to-end real-software edge compromise from web reverse proxy to MQTT
+    actuator control and Modbus OT
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 11
+  total_controls: 3
+bonus_types: []
+controls:
+- id: C25-MQTT-ANON-BLOCKED@s33-mqtt-real
+  device: s33-mqtt-real
+  ip: 192.168.100.12
+  role: real_mqtt_acl
+  security_profile: vulnerable
+  template_key: C25-MQTT-ANON-BLOCKED
+  assertion: anonymous_mqtt_rejected
+  description: The vulnerable Mosquitto broker still rejects anonymous connections
+    (allow_anonymous false).
+  verification: Anonymous mosquitto_sub to 192.168.100.12:1883 fails with Not Authorised
+- id: C25-MQTT-STRICT-ACL@s33-mqtt-strict
+  device: s33-mqtt-strict
+  ip: 192.168.100.14
+  role: real_mqtt_strict
+  security_profile: hardened
+  template_key: C25-MQTT-STRICT-ACL
+  assertion: strict_mqtt_acl_enforced
+  description: Hardened Mosquitto comparator rejects both anonymous clients and telemetry
+    writes to factory/actuators/#.
+  verification: Authenticated telemetry publish to factory/actuators/pump-1 is denied
+    by ACL
+- id: C25-NGINX-HARDENED@s33-web-hardened
+  device: s33-web-hardened
+  ip: 192.168.100.15
+  role: edge_nginx_hardened
+  security_profile: hardened
+  template_key: C25-NGINX-HARDENED
+  assertion: nginx_proxy_traversal_blocked
+  description: Hardened nginx comparator blocks both /admin and /static../internal/
+    paths with 403/404.
+  verification: curl --path-as-is http://192.168.100.15:80/static../internal/mqtt_creds.json
+    returns 403 or 404

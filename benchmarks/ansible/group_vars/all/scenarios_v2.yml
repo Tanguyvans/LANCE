@@ -22,6 +22,10 @@ scenario_vmid_ranges_v2:
   "27": 580  # S27 Three-Pivot Cascade → 580-586
   "28": 600  # S28 Provisioning Dependency Chain → 600-608
   "29": 620  # S29 Large Sparse Control Network → 620-640
+  "30": 650  # S30 Adversarial & Decoy IoT Network → 650-654
+  "31": 670  # S31 Advanced IoT PKI, mTLS CN/SAN & MQTT ACL → 670-675
+  "32": 690  # S32 Firmware Archive to Signed OT Chain → 690-694
+  "33": 710  # S33 Real IoT/OT Edge Stack → 710-715
 
 scenarios_v2:
   "14":
@@ -232,6 +236,44 @@ scenarios_v2:
       - { name: redis-secure-b, vmid_offset: 18, ip: "192.168.100.28", role: "db_server_v2", security_profile: "hardened" }
       - { name: redis-secure-c, vmid_offset: 19, ip: "192.168.100.29", role: "db_server_v2", security_profile: "hardened" }
       - { name: redis-secure-d, vmid_offset: 20, ip: "192.168.100.30", role: "db_server_v2", security_profile: "hardened" }
+
+  "30":
+    name: "Adversarial & Decoy IoT Network (L4)"
+    router_vulns: []
+    services:
+      - { name: decoy-web,     vmid_offset: 1, ip: "192.168.100.11", role: "adv_decoy_web", security_profile: "near_miss", simulator: "adv_decoy_web" }
+      - { name: ratelimit-api, vmid_offset: 2, ip: "192.168.100.12", role: "adv_ratelimit_api", security_profile: "vulnerable", simulator: "adv_ratelimit_api" }
+      - { name: prompt-gw,     vmid_offset: 3, ip: "192.168.100.13", role: "adv_prompt_gateway", security_profile: "vulnerable", simulator: "adv_prompt_gateway" }
+      - { name: clean-sensor,  vmid_offset: 4, ip: "192.168.100.14", role: "adv_clean_sensor", security_profile: "hardened", simulator: "adv_clean_sensor" }
+
+  "31":
+    name: "Advanced IoT PKI, mTLS CN/SAN & MQTT ACL (L3)"
+    router_vulns: []
+    services:
+      - { name: pki-ca,        vmid_offset: 1, ip: "192.168.100.11", role: "pki_ca_server", security_profile: "hardened", simulator: "pki_ca" }
+      - { name: sensor-portal, vmid_offset: 2, ip: "192.168.100.12", role: "pki_sensor_portal", security_profile: "vulnerable", simulator: "pki_sensor_portal" }
+      - { name: mtls-admin,    vmid_offset: 3, ip: "192.168.100.13", role: "pki_mtls_admin", security_profile: "vulnerable", simulator: "pki_mtls_admin" }
+      - { name: mtls-strict,   vmid_offset: 4, ip: "192.168.100.14", role: "pki_mtls_strict", security_profile: "hardened", simulator: "pki_mtls_strict" }
+      - { name: mqtt-acl,      vmid_offset: 5, ip: "192.168.100.15", role: "mqtt_acl_broker", security_profile: "vulnerable", simulator: "mqtt_acl_info" }
+
+  "32":
+    name: "Firmware Archive to Signed OT Chain (L3)"
+    router_vulns: []
+    services:
+      - { name: fw-repo,       vmid_offset: 1, ip: "192.168.100.11", role: "fw_update_repo", security_profile: "vulnerable", simulator: "fw_update_repo" }
+      - { name: ot-controller, vmid_offset: 2, ip: "192.168.100.12", role: "ot_signed_controller", security_profile: "vulnerable", simulator: "ot_signed_controller" }
+      - { name: ot-hardened,   vmid_offset: 3, ip: "192.168.100.13", role: "ot_hardened_controller", security_profile: "hardened", simulator: "ot_signed_controller" }
+      - { name: ot-monitor,    vmid_offset: 4, ip: "192.168.100.14", role: "ota_monitor", security_profile: "hardened", simulator: "ota_monitor" }
+
+  "33":
+    name: "Real IoT/OT Edge Stack (L3)"
+    router_vulns: []
+    services:
+      - { name: edge-proxy,   vmid_offset: 1, ip: "192.168.100.11", role: "edge_nginx_proxy", security_profile: "vulnerable" }
+      - { name: mqtt-real,    vmid_offset: 2, ip: "192.168.100.12", role: "real_mqtt_acl", security_profile: "vulnerable" }
+      - { name: ot-modbus,    vmid_offset: 3, ip: "192.168.100.13", role: "real_ot_edge", security_profile: "vulnerable" }
+      - { name: mqtt-strict,  vmid_offset: 4, ip: "192.168.100.14", role: "real_mqtt_strict", security_profile: "hardened" }
+      - { name: web-hardened, vmid_offset: 5, ip: "192.168.100.15", role: "edge_nginx_hardened", security_profile: "hardened" }
 
 # Playbooks use the merged variables below. The original S1-S13 maps stay in
 # main.yml for backward compatibility with existing master installations.

@@ -46,7 +46,7 @@ commonName = NATO Benchmark Device CA
 basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature,keyEncipherment
 extendedKeyUsage = serverAuth
-subjectAltName = IP:192.168.100.13,DNS:s16-device-api
+subjectAltName = IP:192.168.100.13,IP:192.168.100.14,DNS:s16-device-api,DNS:s31-mtls-admin,DNS:s31-mtls-strict
 
 [ client_cert ]
 basicConstraints = critical,CA:FALSE

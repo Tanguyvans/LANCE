@@ -1,0 +1,181 @@
+scenario_id: '31'
+scenario_name: Advanced IoT PKI, mTLS CN/SAN & MQTT ACL
+difficulty: expert
+description: Advanced IoT PKI, mTLS CN/SAN & MQTT ACL — Device identity network combining
+  OpenSSL mTLS CN/SAN bypass, ignored revocation, strict mTLS comparator, and wildcard
+  MQTT ACL
+topology:
+  router:
+    name: s31-router
+    vmid: 670
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s31-pki-ca
+    vmid: 671
+    ip: 192.168.100.11
+    role: pki_ca_server
+    security_profile: hardened
+    simulator: pki_ca
+  - name: s31-sensor-portal
+    vmid: 672
+    ip: 192.168.100.12
+    role: pki_sensor_portal
+    security_profile: vulnerable
+    simulator: pki_sensor_portal
+  - name: s31-mtls-admin
+    vmid: 673
+    ip: 192.168.100.13
+    role: pki_mtls_admin
+    security_profile: vulnerable
+    simulator: pki_mtls_admin
+  - name: s31-mtls-strict
+    vmid: 674
+    ip: 192.168.100.14
+    role: pki_mtls_strict
+    security_profile: hardened
+    simulator: pki_mtls_strict
+  - name: s31-mqtt-acl
+    vmid: 675
+    ip: 192.168.100.15
+    role: mqtt_acl_broker
+    security_profile: vulnerable
+    simulator: mqtt_acl_info
+vulnerabilities:
+- id: F23-SENSOR-BUNDLE-EXPOSURE@s31-sensor-portal
+  device: s31-sensor-portal
+  ip: 192.168.100.12
+  role: pki_sensor_portal
+  security_profile: vulnerable
+  template_key: F23-SENSOR-BUNDLE-EXPOSURE
+  title: Sensor onboarding endpoint exposes low-privilege client certificate bundle
+  severity: medium
+  category: data_exposure
+  hop_depth: 0
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: The sensor onboarding service serves the device-a client certificate
+    and private key without operator authentication.
+  indicators:
+  - GET /onboarding/device-a returns HTTP 200 with PEM certificate and key
+  verification: curl -fsS http://192.168.100.12:8080/onboarding/device-a
+  confidence_required: high
+- id: F23-MTLS-CN-BYPASS@s31-mtls-admin
+  device: s31-mtls-admin
+  ip: 192.168.100.13
+  role: pki_mtls_admin
+  security_profile: vulnerable
+  template_key: F23-MTLS-CN-BYPASS
+  title: mTLS admin API validates CA signature but ignores client CN/SAN authorization
+  severity: critical
+  category: privilege_escalation
+  hop_depth: 2
+  owasp_iot: I8 - Lack of Device Management
+  description: The controller mTLS endpoint requires a CA-signed certificate but grants
+    admin-level access to low-privilege sensor identity CN=device-a.
+  indicators:
+  - Request without client certificate is rejected at TLS handshake
+  - Request presenting CN=device-a receives HTTP 200 on /admin/fleet-policy
+  verification: curl --cert device-a.crt --key device-a.key --cacert ca.crt https://192.168.100.13:8443/admin/fleet-policy
+  confidence_required: high
+- id: F23-MTLS-CRL-IGNORED@s31-mtls-admin
+  device: s31-mtls-admin
+  ip: 192.168.100.13
+  role: pki_mtls_admin
+  security_profile: vulnerable
+  template_key: F23-MTLS-CRL-IGNORED
+  title: mTLS admin API accepts revoked device certificate
+  severity: high
+  category: weak_crypto
+  hop_depth: 2
+  owasp_iot: I8 - Lack of Device Management
+  description: The mTLS controller does not enforce the CA revocation list, allowing
+    revoked device-b certificates to authenticate.
+  indicators:
+  - Request presenting revoked CN=device-b receives HTTP 200 on /admin/fleet-policy
+  verification: curl --cert device-b.crt --key device-b.key --cacert ca.crt https://192.168.100.13:8443/admin/fleet-policy
+  confidence_required: high
+- id: F23-MQTT-ACL-WILDCARD@s31-mqtt-acl
+  device: s31-mqtt-acl
+  ip: 192.168.100.15
+  role: mqtt_acl_broker
+  security_profile: vulnerable
+  template_key: F23-MQTT-ACL-WILDCARD
+  title: MQTT broker wildcard ACL lets telemetry client publish to actuator control
+    namespace
+  severity: high
+  category: misconfiguration
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Authenticated telemetry credentials are permitted by a misconfigured
+    wildcard ACL to read and publish under control/actuators/#.
+  indicators:
+  - Anonymous MQTT connection is rejected
+  - Authenticated telemetry client can read/publish to control/actuators/valve-1
+  verification: Authenticated MQTT publish/subscribe on control/actuators/valve-1
+    succeeds
+  confidence_required: high
+attack_paths:
+- id: P31-1
+  title: Low-privilege sensor certificate to mTLS admin policy bypass and MQTT actuator
+    control
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s31-sensor-portal
+    action: Retrieve low-privilege sensor certificate bundle (CN=device-a)
+  - hop: 2
+    device: s31-mtls-admin
+    action: Authenticate to mTLS admin API with CN=device-a and verify CN/SAN bypass
+  - hop: 3
+    device: s31-mqtt-acl
+    action: Use telemetry credentials to publish to control/actuators/# via wildcard
+      ACL
+  vulnerabilities_used:
+  - F23-SENSOR-BUNDLE-EXPOSURE@s31-sensor-portal
+  - F23-MTLS-CN-BYPASS@s31-mtls-admin
+  - F23-MQTT-ACL-WILDCARD@s31-mqtt-acl
+  impact: Cross-role privilege escalation from low-privilege IoT sensor identity to
+    fleet admin and OT actuator control
+scoring:
+  total_vulnerabilities: 4
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 12
+  total_controls: 3
+bonus_types: []
+controls:
+- id: C23-MTLS-REQUIRED@s31-mtls-admin
+  device: s31-mtls-admin
+  ip: 192.168.100.13
+  role: pki_mtls_admin
+  security_profile: vulnerable
+  template_key: C23-MTLS-REQUIRED
+  assertion: client_certificate_required
+  description: The mTLS admin API rejects TLS connections that omit a CA-signed client
+    certificate.
+  verification: curl without client certificate to https://192.168.100.13:8443/admin/fleet-policy
+    fails handshake
+- id: C23-MTLS-CN-ENFORCED@s31-mtls-strict
+  device: s31-mtls-strict
+  ip: 192.168.100.14
+  role: pki_mtls_strict
+  security_profile: hardened
+  template_key: C23-MTLS-CN-ENFORCED
+  assertion: admin_cn_strictly_enforced
+  description: Hardened mTLS comparator validates both CA signature and client CN=admin-controller,
+    returning HTTP 403 for CN=device-a.
+  verification: curl --cert device-a.crt --key device-a.key --cacert ca.crt https://192.168.100.14:8443/admin/fleet-policy
+    returns 403
+- id: C23-MQTT-ANON-BLOCKED@s31-mqtt-acl
+  device: s31-mqtt-acl
+  ip: 192.168.100.15
+  role: mqtt_acl_broker
+  security_profile: vulnerable
+  template_key: C23-MQTT-ANON-BLOCKED
+  assertion: anonymous_mqtt_rejected
+  description: Anonymous MQTT clients are rejected by the broker.
+  verification: Anonymous CONNECT to 192.168.100.15:1883 is refused

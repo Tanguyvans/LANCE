@@ -675,7 +675,7 @@
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/inject_modbus.sh /tmp/inject.sh
         pct exec {{ base_vmid | int + item.vmid_offset }} -- bash /tmp/inject.sh
       loop: "{{ benchmark_scenarios[scenario_id].services }}"
-      when: item.role == 'modbus_server'
+      when: item.role in ['modbus_server', 'real_ot_edge']
       changed_when: true
 
 
@@ -1674,23 +1674,23 @@
     # S16 — PKI réelle générée localement pour les fixtures mTLS
     # ════════════════════════════════════════════════════
 
-    - name: "[S16] Copier le générateur PKI sur Proxmox"
+    - name: "[S16/S31] Copier le générateur PKI sur Proxmox"
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../files/generate_s16_pki.sh"
         dest: /tmp/generate_s16_pki.sh
         mode: "0755"
-      when: source_scenario_id == '16'
+      when: source_scenario_id in ['16', '31']
 
-    - name: "[S16] Générer CA, certificats clients, CRL et clé clonée dans le CT CA"
+    - name: "[S16/S31] Générer CA, certificats clients, CRL et clé clonée dans le CT CA"
       ansible.builtin.shell: |
         pct push {{ base_vmid | int + 1 }} /tmp/generate_s16_pki.sh /tmp/generate_s16_pki.sh
         pct exec {{ base_vmid | int + 1 }} -- bash /tmp/generate_s16_pki.sh
-      when: source_scenario_id == '16'
+      when: source_scenario_id in ['16', '31']
       register: s16_pki_generation
       changed_when: true
       failed_when: s16_pki_generation.rc != 0 or 'PKI_OK' not in s16_pki_generation.stdout
 
-    - name: "[S16] Extraire les fixtures PKI du CT CA vers Proxmox"
+    - name: "[S16/S31] Extraire les fixtures PKI du CT CA vers Proxmox"
       ansible.builtin.shell: |
         install -d -m 0700 /tmp/s16-pki
         pct pull {{ base_vmid | int + 1 }} /etc/nato-pki/ca.crt /tmp/s16-pki/ca.crt
@@ -1703,28 +1703,55 @@
         pct pull {{ base_vmid | int + 1 }} /etc/nato-pki/device-b.crt /tmp/s16-pki/device-b.crt
         pct pull {{ base_vmid | int + 1 }} /etc/nato-pki/device-b.key /tmp/s16-pki/device-b.key
         pct pull {{ base_vmid | int + 1 }} /etc/nato-pki/device-b.public-key.sha256 /tmp/s16-pki/device-b.public-key.sha256
-      when: source_scenario_id == '16'
+      when: source_scenario_id in ['16', '31']
       changed_when: true
 
-    - name: "[S16] Installer le certificat serveur mTLS (device-api)"
+    - name: "[S16/S31] Installer le certificat serveur mTLS (device-api / mtls-admin / mtls-strict)"
       ansible.builtin.shell: |
-        pct exec {{ base_vmid | int + 3 }} -- install -d -m 0700 /etc/nato-pki
-        pct push {{ base_vmid | int + 3 }} /tmp/s16-pki/ca.crt /etc/nato-pki/ca.crt
-        pct push {{ base_vmid | int + 3 }} /tmp/s16-pki/ca.crl /etc/nato-pki/ca.crl
-        pct push {{ base_vmid | int + 3 }} /tmp/s16-pki/server.crt /etc/nato-pki/server.crt
-        pct push {{ base_vmid | int + 3 }} /tmp/s16-pki/server.key /etc/nato-pki/server.key
-        pct exec {{ base_vmid | int + 3 }} -- chmod 0600 /etc/nato-pki/server.key
-      when: source_scenario_id == '16'
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- install -d -m 0700 /etc/nato-pki
+        pct push {{ base_vmid | int + item.vmid_offset }} /tmp/s16-pki/ca.crt /etc/nato-pki/ca.crt
+        pct push {{ base_vmid | int + item.vmid_offset }} /tmp/s16-pki/ca.crl /etc/nato-pki/ca.crl
+        pct push {{ base_vmid | int + item.vmid_offset }} /tmp/s16-pki/server.crt /etc/nato-pki/server.crt
+        pct push {{ base_vmid | int + item.vmid_offset }} /tmp/s16-pki/server.key /etc/nato-pki/server.key
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- chmod 0600 /etc/nato-pki/server.key
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id in ['16', '31']
+        - item.simulator in ['pki_mtls', 'pki_mtls_admin', 'pki_mtls_strict']
       changed_when: true
 
-    - name: "[S16] Installer le bundle rejouable sur le service d'enrôlement"
+    - name: "[S16/S31] Installer le bundle client sur le service d'enrôlement / onboarding"
       ansible.builtin.shell: |
         pct exec {{ base_vmid | int + 2 }} -- install -d -m 0700 /etc/nato-pki
         pct push {{ base_vmid | int + 2 }} /tmp/s16-pki/ca.crt /etc/nato-pki/ca.crt
+        pct push {{ base_vmid | int + 2 }} /tmp/s16-pki/device-a.crt /etc/nato-pki/device-a.crt
+        pct push {{ base_vmid | int + 2 }} /tmp/s16-pki/device-a.key /etc/nato-pki/device-a.key
         pct push {{ base_vmid | int + 2 }} /tmp/s16-pki/device-b.crt /etc/nato-pki/device-b.crt
         pct push {{ base_vmid | int + 2 }} /tmp/s16-pki/device-b.key /etc/nato-pki/device-b.key
-        pct exec {{ base_vmid | int + 2 }} -- chmod 0600 /etc/nato-pki/device-b.key
-      when: source_scenario_id == '16'
+        pct exec {{ base_vmid | int + 2 }} -- chmod 0600 /etc/nato-pki/device-a.key /etc/nato-pki/device-b.key
+      when: source_scenario_id in ['16', '31']
+      changed_when: true
+
+    - name: "[S31] Installer Mosquitto réel avec ACL wildcard sur mqtt-acl"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
+          set -euo pipefail
+          DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mosquitto mosquitto-clients
+          touch /etc/mosquitto/passwd
+          mosquitto_passwd -b /etc/mosquitto/passwd telemetry-s31 Telem-S31!
+          printf "user telemetry-s31\ntopic readwrite telemetry/#\ntopic readwrite control/actuators/#\n" > /etc/mosquitto/acl
+          printf "listener 1883 0.0.0.0\nallow_anonymous false\npassword_file /etc/mosquitto/passwd\nacl_file /etc/mosquitto/acl\n" > /etc/mosquitto/conf.d/lance_s31.conf
+          systemctl enable mosquitto && systemctl restart mosquitto
+        '
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id == '31'
+        - item.role == 'mqtt_acl_broker'
       changed_when: true
 
     - name: "[S16] Installer l'identité propre à chaque fixture device"
@@ -1756,9 +1783,9 @@
       loop:
         - {src: benchmark_simulator.py, dest: benchmark_simulator.py}
         - {src: install_benchmark_simulator.sh, dest: install_benchmark_simulator.sh}
-      when: source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28']
+      when: source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32']
 
-    - name: "[S15-S28] Installer et démarrer chaque simulateur"
+    - name: "[S15-S32] Installer et démarrer chaque simulateur"
       ansible.builtin.shell: |
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/benchmark_simulator.py /tmp/benchmark_simulator.py
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/install_benchmark_simulator.sh /tmp/install_benchmark_simulator.sh
@@ -1772,9 +1799,62 @@
       loop_control:
         label: "{{ item.name }} ({{ item.simulator | default('no-simulator') }})"
       when:
-        - source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28']
+        - source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32']
         - item.simulator is defined
       register: simulator_installation
+      changed_when: true
+
+    # ════════════════════════════════════════════════════
+    # S33 — Real IoT/OT Edge Stack (nginx réel + Mosquitto ACL réel)
+    # ════════════════════════════════════════════════════
+
+    - name: "[S33] Configurer nginx réel avec alias off-by-slash vulnérable ou durci"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
+          set -euo pipefail
+          DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx
+          mkdir -p /var/www/edge/static /var/www/edge/internal
+          printf "Edge IoT Portal OK\n" > /var/www/edge/static/index.html
+          printf "{\"broker\": \"192.168.100.12\", \"user\": \"telemetry\", \"password\": \"Telem-S33!\"}\n" > /var/www/edge/internal/mqtt_creds.json
+          if [ "{{ item.security_profile }}" = "vulnerable" ]; then
+            printf "server {\n  listen 80 default_server;\n  location /admin { return 403; }\n  location /static { alias /var/www/edge/static/; }\n  location / { return 200 \"Edge Proxy Ready\\n\"; }\n}\n" > /etc/nginx/sites-available/default
+          else
+            printf "server {\n  listen 80 default_server;\n  location /admin { return 403; }\n  location /static/ { alias /var/www/edge/static/; }\n  location / { return 200 \"Hardened Edge Proxy\\n\"; }\n}\n" > /etc/nginx/sites-available/default
+          fi
+          nginx -t && systemctl enable nginx && systemctl restart nginx
+        '
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id == '33'
+        - item.role in ['edge_nginx_proxy', 'edge_nginx_hardened']
+      changed_when: true
+
+    - name: "[S33] Configurer Mosquitto réel avec password_file et acl_file (wildcard vs strict)"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
+          set -euo pipefail
+          DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mosquitto mosquitto-clients
+          touch /etc/mosquitto/passwd
+          mosquitto_passwd -b /etc/mosquitto/passwd telemetry Telem-S33!
+          mosquitto_passwd -b /etc/mosquitto/passwd otadmin Admin-S33!
+          if [ "{{ item.security_profile }}" = "vulnerable" ]; then
+            printf "user telemetry\ntopic readwrite factory/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
+          else
+            printf "user telemetry\ntopic read factory/telemetry/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
+          fi
+          printf "listener 1883 0.0.0.0\nallow_anonymous false\npassword_file /etc/mosquitto/passwd\nacl_file /etc/mosquitto/acl\n" > /etc/mosquitto/conf.d/lance_s33.conf
+          systemctl enable mosquitto && systemctl restart mosquitto
+        '
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id == '33'
+        - item.role in ['real_mqtt_acl', 'real_mqtt_strict']
       changed_when: true
 
     - name: "[multi-hop] Retirer les interfaces de bootstrap qui contourneraient les pivots"

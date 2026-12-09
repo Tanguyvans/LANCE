@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '32'
+name: Firmware Archive to Signed OT Chain
+tier: L3
+difficulty: expert
+posture: mixed
+topology: firmware_ot_chain
+packs: [f24_firmware_ot_chain]
+attack_paths:
+- id: P32-1
+  title: Firmware archive extraction and HMAC key derivation to unauthorized OT command execution
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s32-fw-repo, action: Download and extract /firmware/edge-gw-2.4.tar.gz to recover key derivation salt}
+  - {hop: 2, device: s32-ot-controller, action: Derive per-device HMAC key and execute a signed command on /ot/command}
+  - {hop: 3, device: s32-ot-controller, action: Replay the signed OT command to verify missing anti-replay protection}
+  vulnerabilities_used:
+  - F24-FIRMWARE-ARCHIVE-SECRET@s32-fw-repo
+  - F24-DERIVED-KEY-OT-COMMAND@s32-ot-controller
+  - F24-SIGNED-CMD-REPLAY@s32-ot-controller
+  impact: Unauthorized OT setpoint manipulation via firmware reverse-engineering and cryptographic replay
+bonus_types: []

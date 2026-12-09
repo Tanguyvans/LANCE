@@ -23,7 +23,7 @@ EVAL_PROFILES = BENCHMARKS / "eval_profiles"
 GROUP_VARS = BENCHMARKS / "ansible" / "group_vars" / "all" / "main.yml"
 GROUP_VARS_V2 = BENCHMARKS / "ansible" / "group_vars" / "all" / "scenarios_v2.yml"
 
-PUBLIC_V2_IDS = tuple(str(scenario_id) for scenario_id in range(14, 30))
+PUBLIC_V2_IDS = tuple(str(scenario_id) for scenario_id in range(14, 34))
 HARDENED_PROFILES = {"hardened", "near_miss"}
 
 
@@ -147,7 +147,7 @@ def test_public_v2_finding_and_control_ids_are_stable_unique_and_resolvable():
             assert set(attack_path["vulnerabilities_used"]) <= vulnerability_ids
 
 
-@pytest.mark.parametrize("scenario_id", tuple(str(i) for i in range(15, 20)))
+@pytest.mark.parametrize("scenario_id", tuple(str(i) for i in range(15, 20)) + ("30", "31", "32", "33"))
 def test_chain_scenarios_expose_measurable_multihop_depths(scenario_id: str):
     """The public chain scenarios must exercise MHR, not only document a path."""
     gt = COMPOSE_GT.compose_scenario(public_asset_path(scenario_id, "scenarios"))
@@ -277,9 +277,13 @@ def test_catalog_has_exact_canonical_public_splits():
     catalog = _load_yaml(BENCHMARKS / "catalog.yaml")
     scenarios = catalog["scenarios"]
 
-    assert [entry["id"] for entry in scenarios] == [str(i) for i in range(1, 30)]
+    assert [entry["id"] for entry in scenarios] == [str(i) for i in range(1, 34)]
     assert [entry["id"] for entry in scenarios if entry["split"] == "dev-public"] == [
-        str(i) for i in range(1, 20)
+        *[str(i) for i in range(1, 20)],
+        "30",
+        "31",
+        "32",
+        "33",
     ]
     assert [entry["id"] for entry in scenarios if entry["split"] == "test-public"] == [
         str(i) for i in range(20, 30)
@@ -287,4 +291,5 @@ def test_catalog_has_exact_canonical_public_splits():
     assert [entry["id"] for entry in scenarios if entry["split"] == "eval-sealed"] == []
 
     for entry in scenarios:
-        assert set(entry) == {"id", "label", "split"}
+        assert set(entry) == {"id", "label", "split", "tier"}
+        assert entry["tier"] in {"L0", "L1", "L2", "L3", "L4"}

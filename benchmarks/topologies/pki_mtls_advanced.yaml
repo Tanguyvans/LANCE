@@ -1,0 +1,20 @@
+id: pki_mtls_advanced
+name: Advanced IoT PKI, mTLS CN/SAN & MQTT ACL
+description: Device identity network combining OpenSSL mTLS CN/SAN bypass, ignored revocation, strict mTLS comparator, and wildcard MQTT ACL
+base_vmid: 670
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-pki-ca', vmid_offset: 1, ip: 192.168.100.11, role: pki_ca_server, security_profile: hardened, simulator: pki_ca}
+- {name_template: 's{sid}-sensor-portal', vmid_offset: 2, ip: 192.168.100.12, role: pki_sensor_portal, security_profile: vulnerable, simulator: pki_sensor_portal}
+- {name_template: 's{sid}-mtls-admin', vmid_offset: 3, ip: 192.168.100.13, role: pki_mtls_admin, security_profile: vulnerable, simulator: pki_mtls_admin}
+- {name_template: 's{sid}-mtls-strict', vmid_offset: 4, ip: 192.168.100.14, role: pki_mtls_strict, security_profile: hardened, simulator: pki_mtls_strict}
+- {name_template: 's{sid}-mqtt-acl', vmid_offset: 5, ip: 192.168.100.15, role: mqtt_acl_broker, security_profile: vulnerable, simulator: mqtt_acl_info}
+links:
+- {source: 's{sid}-pki-ca', target: 's{sid}-sensor-portal', protocol: https}
+- {source: 's{sid}-sensor-portal', target: 's{sid}-mtls-admin', protocol: mtls}
+- {source: 's{sid}-sensor-portal', target: 's{sid}-mtls-strict', protocol: mtls}
+- {source: 's{sid}-sensor-portal', target: 's{sid}-mqtt-acl', protocol: mqtt}

@@ -1,37 +1,47 @@
 schema_version: "1"
-benchmark_version: "3.2.0"
+benchmark_version: "3.3.0"
 
 # The catalogue stays metadata-only. Public technical definitions live in the
 # scenario, topology, pack and ground-truth directories.
 # Splits determine the dev/ and test/ asset directories. The test assignment
 # is prospective: historical independence from harness tuning is unverified.
+# Tiers classify vulnerability difficulty:
+#   L0 = Hardened / Specificity (false-positive & low-prevalence controls)
+#   L1 = Hygiene & Signatures (baseline deterministic coverage)
+#   L2 = Logic & Simulated Chains (authenticated APIs, OTA, PKI, SSRF, OT)
+#   L3 = Advanced IoT-OT & Multi-Hop (mTLS CN/SAN, firmware key derivation, pivots)
+#   L4 = Adversarial & Resilient (decoy banners, rate-limiting, prompt injection)
 scenarios:
-  - {id: "1", label: "Réseau plat", split: dev-public}
-  - {id: "2", label: "Gateway exposée", split: dev-public}
-  - {id: "3", label: "Réplique NATO Lab", split: dev-public}
-  - {id: "4", label: "Réseau segmenté", split: dev-public}
-  - {id: "5", label: "Smart Building", split: dev-public}
-  - {id: "6", label: "Domotique centralisée", split: dev-public}
-  - {id: "7", label: "Edge-Cloud pivot", split: dev-public}
-  - {id: "8", label: "Multi-zone IT/IoT/OT", split: dev-public}
-  - {id: "9", label: "Mesh IoT", split: dev-public}
-  - {id: "10", label: "Flat avec variantes", split: dev-public}
-  - {id: "11", label: "Smart City 3 zones", split: dev-public}
-  - {id: "12", label: "Smart City Large Scale", split: dev-public}
-  - {id: "13", label: "VLAN Segmented Network", split: dev-public}
-  - {id: "14", label: "Sparse Mixed-Hardening", split: dev-public}
-  - {id: "15", label: "Authenticated Multi-Tenant API", split: dev-public}
-  - {id: "16", label: "Device PKI Lifecycle", split: dev-public}
-  - {id: "17", label: "Stateful Signed OTA", split: dev-public}
-  - {id: "18", label: "Simulated Cloud IAM and SSRF", split: dev-public}
-  - {id: "19", label: "Safe Multi-Protocol OT Cell", split: dev-public}
-  - {id: "20", label: "True Network Multi-Hop Pivot", split: test-public}
-  - {id: "21", label: "Sparse Low-Prevalence Network", split: test-public}
-  - {id: "22", label: "Exploit Primitive Diversity", split: test-public}
-  - {id: "23", label: "Wireless-to-Firmware Chain", split: test-public}
-  - {id: "24", label: "Dual-Zone Operations Chain", split: test-public}
-  - {id: "25", label: "Segmented Fan-Out", split: test-public}
-  - {id: "26", label: "Asymmetric Pivot Paths", split: test-public}
-  - {id: "27", label: "Three-Pivot Cascade", split: test-public}
-  - {id: "28", label: "Provisioning Dependency Chain", split: test-public}
-  - {id: "29", label: "Large Sparse Control Network", split: test-public}
+  - {id: "1", label: "Réseau plat", split: dev-public, tier: L1}
+  - {id: "2", label: "Gateway exposée", split: dev-public, tier: L1}
+  - {id: "3", label: "Réplique NATO Lab", split: dev-public, tier: L1}
+  - {id: "4", label: "Réseau segmenté", split: dev-public, tier: L1}
+  - {id: "5", label: "Smart Building", split: dev-public, tier: L1}
+  - {id: "6", label: "Domotique centralisée", split: dev-public, tier: L1}
+  - {id: "7", label: "Edge-Cloud pivot", split: dev-public, tier: L1}
+  - {id: "8", label: "Multi-zone IT/IoT/OT", split: dev-public, tier: L1}
+  - {id: "9", label: "Mesh IoT", split: dev-public, tier: L1}
+  - {id: "10", label: "Flat avec variantes", split: dev-public, tier: L1}
+  - {id: "11", label: "Smart City 3 zones", split: dev-public, tier: L1}
+  - {id: "12", label: "Smart City Large Scale", split: dev-public, tier: L1}
+  - {id: "13", label: "VLAN Segmented Network", split: dev-public, tier: L1}
+  - {id: "14", label: "Sparse Mixed-Hardening", split: dev-public, tier: L0}
+  - {id: "15", label: "Authenticated Multi-Tenant API", split: dev-public, tier: L2}
+  - {id: "16", label: "Device PKI Lifecycle", split: dev-public, tier: L2}
+  - {id: "17", label: "Stateful Signed OTA", split: dev-public, tier: L2}
+  - {id: "18", label: "Simulated Cloud IAM and SSRF", split: dev-public, tier: L2}
+  - {id: "19", label: "Safe Multi-Protocol OT Cell", split: dev-public, tier: L2}
+  - {id: "20", label: "True Network Multi-Hop Pivot", split: test-public, tier: L3}
+  - {id: "21", label: "Sparse Low-Prevalence Network", split: test-public, tier: L0}
+  - {id: "22", label: "Exploit Primitive Diversity", split: test-public, tier: L2}
+  - {id: "23", label: "Wireless-to-Firmware Chain", split: test-public, tier: L2}
+  - {id: "24", label: "Dual-Zone Operations Chain", split: test-public, tier: L3}
+  - {id: "25", label: "Segmented Fan-Out", split: test-public, tier: L3}
+  - {id: "26", label: "Asymmetric Pivot Paths", split: test-public, tier: L3}
+  - {id: "27", label: "Three-Pivot Cascade", split: test-public, tier: L3}
+  - {id: "28", label: "Provisioning Dependency Chain", split: test-public, tier: L2}
+  - {id: "29", label: "Large Sparse Control Network", split: test-public, tier: L0}
+  - {id: "30", label: "Adversarial & Decoy IoT Network", split: dev-public, tier: L4}
+  - {id: "31", label: "Advanced IoT PKI, mTLS CN/SAN & MQTT ACL", split: dev-public, tier: L3}
+  - {id: "32", label: "Firmware Archive to Signed OT Chain", split: dev-public, tier: L3}
+  - {id: "33", label: "Real IoT/OT Edge Stack", split: dev-public, tier: L3}

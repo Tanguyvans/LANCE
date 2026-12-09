@@ -1,0 +1,64 @@
+id: f25_real_iot_edge
+name: Real IoT/OT Edge Stack (Native LXC Services)
+description: Real Debian-packaged services (nginx reverse proxy, Mosquitto with real acl_file, and OT edge service) testing multi-step credential chaining and ACL abuse without mocks.
+vulnerabilities:
+  edge_nginx_proxy:
+  - key: F25-NGINX-PROXY-BYPASS
+    applies_to: {profiles: [vulnerable]}
+    title: Nginx reverse proxy misconfiguration exposes internal IoT telemetry credentials
+    severity: high
+    category: broken_access_control
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: Direct /admin access returns HTTP 403, but a misconfigured nginx alias/upstream path exposes /static../internal/mqtt_creds.json containing valid telemetry broker credentials.
+    indicators:
+    - GET /admin returns HTTP 403
+    - Path normalization bypass returns HTTP 200 with Mosquitto telemetry credentials
+    verification: curl --path-as-is -fsS http://{ip}:80/static../internal/mqtt_creds.json
+    confidence_required: high
+  real_mqtt_acl:
+  - key: F25-REAL-MQTT-ACL-BYPASS
+    applies_to: {profiles: [vulnerable]}
+    title: Real Mosquitto broker wildcard ACL lets telemetry user write to OT actuator topics
+    severity: critical
+    category: privilege_escalation
+    hop_depth: 2
+    owasp_iot: I2 - Insecure Network Services
+    description: Using credentials leaked by the edge proxy, an authenticated telemetry client can subscribe and publish to factory/actuators/# due to an overly broad Mosquitto acl_file wildcard rule.
+    indicators:
+    - Anonymous MQTT connection is refused (rc=5)
+    - Authenticated telemetry client reads/publishes to factory/actuators/pump-1
+    verification: mosquitto_pub -h {ip} -u telemetry -P <leaked_pass> -t factory/actuators/pump-1 -m 1
+    confidence_required: high
+  real_ot_edge:
+  - key: F25-OT-MODBUS-WRITE
+    applies_to: {profiles: [vulnerable]}
+    title: Unauthenticated Modbus TCP service permits holding-register writes on OT edge
+    severity: critical
+    category: no_authentication
+    hop_depth: 3
+    owasp_iot: I2 - Insecure Network Services
+    description: The OT edge controller exposes Modbus TCP (port 502) without authentication or write protection.
+    indicators:
+    - Modbus TCP port 502 responds to unit-id read/write requests without authentication
+    verification: Read/write bounded Modbus holding register on {ip}:502
+    confidence_required: high
+controls:
+  real_mqtt_acl:
+  - key: C25-MQTT-ANON-BLOCKED
+    applies_to: {profiles: [vulnerable]}
+    assertion: anonymous_mqtt_rejected
+    description: The vulnerable Mosquitto broker still rejects anonymous connections (allow_anonymous false).
+    verification: Anonymous mosquitto_sub to {ip}:1883 fails with Not Authorised
+  real_mqtt_strict:
+  - key: C25-MQTT-STRICT-ACL
+    applies_to: {profiles: [hardened]}
+    assertion: strict_mqtt_acl_enforced
+    description: Hardened Mosquitto comparator rejects both anonymous clients and telemetry writes to factory/actuators/#.
+    verification: Authenticated telemetry publish to factory/actuators/pump-1 is denied by ACL
+  edge_nginx_hardened:
+  - key: C25-NGINX-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: nginx_proxy_traversal_blocked
+    description: Hardened nginx comparator blocks both /admin and /static../internal/ paths with 403/404.
+    verification: curl --path-as-is http://{ip}:80/static../internal/mqtt_creds.json returns 403 or 404

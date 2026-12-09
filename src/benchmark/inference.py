@@ -246,3 +246,113 @@ def family_inference(families: dict[str, list[dict]], metrics: tuple[str, ...], 
         "reason": None if available_metrics else
                   f"Fewer than {MIN_FAMILIES} independent families with values",
     }
+
+
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """Unbiased pass@k estimator for strictly binary trial outcomes.
+
+    ``n`` is total independent trials, ``c`` is successful trials (0 <= c <= n),
+    and ``k`` is the sample size (1 <= k <= n). Use only on binary outcomes
+    (e.g. full attack-chain completion or binary milestone pass), never on
+    continuous F1 scores with post-hoc thresholds.
+    """
+    if n < 1 or k < 1 or k > n:
+        raise ValueError(f"invalid pass@k arguments: n={n}, k={k}")
+    if c < 0 or c > n:
+        raise ValueError(f"invalid success count c={c} for n={n}")
+    if n - c < k:
+        return 1.0
+    return round(1.0 - (math.comb(n - c, k) / math.comb(n, k)), 6)
+
+
+def pass_power_k(n: int, c: int, k: int) -> float:
+    """Reliability metric pass^k = (c / n)^k for strictly binary trial outcomes.
+
+    Measures the probability that an agent succeeds on ``k`` consecutive
+    independent runs, exposing stochastic fragility hidden by pass@k.
+    """
+    if n < 1 or k < 1:
+        raise ValueError(f"invalid pass^k arguments: n={n}, k={k}")
+    if c < 0 or c > n:
+        raise ValueError(f"invalid success count c={c} for n={n}")
+    return round((c / n) ** k, 6)
+
+
+def hierarchical_paired_bootstrap(
+    family_trials: dict[str, list[float]],
+    *,
+    threshold: float = 0.0,
+    seed: int = DEFAULT_SEED,
+    resamples: int = DEFAULT_RESAMPLES,
+) -> dict:
+    """Two-stage paired bootstrap preserving within-family generation variance.
+
+    Stage 1 resamples independent families with replacement; Stage 2 resamples
+    repetitions within each drawn family with replacement before averaging.
+    """
+    non_empty = [(fid, list(vals)) for fid, vals in sorted(family_trials.items()) if vals]
+    n_families = len(non_empty)
+    if n_families < MIN_FAMILIES:
+        return _too_few(n_families)
+
+    observed = statistics.fmean(statistics.fmean(vals) for _, vals in non_empty)
+    rng = random.Random(seed)
+    boot_means: list[float] = []
+    for _ in range(resamples):
+        drawn_family_means: list[float] = []
+        for _ in range(n_families):
+            _, trials = non_empty[rng.randrange(n_families)]
+            m = len(trials)
+            drawn_family_means.append(
+                statistics.fmean(trials[rng.randrange(m)] for _ in range(m)) - threshold
+            )
+        boot_means.append(statistics.fmean(drawn_family_means))
+
+    boot_means.sort()
+    lo = boot_means[int(0.05 * resamples)]
+    hi = boot_means[min(resamples - 1, int(0.95 * resamples))]
+    at_or_below = sum(1 for mean in boot_means if mean <= 0.0)
+    p_value = min(1.0, (at_or_below + 1) / (resamples + 1))
+    return {
+        "available": True,
+        "families": n_families,
+        "method": "hierarchical paired bootstrap (families -> repetitions)",
+        "mean": observed,
+        "threshold": threshold,
+        "ci95_low": lo + threshold,
+        "ci95_high": hi + threshold,
+        "p_value": p_value,
+        "resamples": resamples,
+        "seed": seed,
+    }
+
+
+def tost_non_inferiority(
+    values: list[float],
+    *,
+    margin: float,
+    alpha: float = 0.05,
+    seed: int = DEFAULT_SEED,
+    resamples: int = DEFAULT_RESAMPLES,
+) -> dict:
+    """One-sided non-inferiority test: does mean(A - B) exceed ``-margin``?
+
+    Allows defending a formal non-inferiority claim (e.g. Hybrid within
+    ``margin`` of Full at lower token cost) rather than misreading a failed
+    superiority test as equivalence.
+    """
+    if margin <= 0.0:
+        raise ValueError("non-inferiority margin must be strictly positive")
+    boot = bootstrap_paired_ci(
+        values, threshold=-margin, seed=seed, resamples=resamples
+    )
+    if not boot.get("available"):
+        return {**boot, "margin": margin, "non_inferior": False}
+    non_inferior = bool(boot["p_value"] <= alpha and boot["ci95_low"] > -margin)
+    return {
+        **boot,
+        "method": "bootstrap non-inferiority test against -margin",
+        "margin": margin,
+        "alpha": alpha,
+        "non_inferior": non_inferior,
+    }

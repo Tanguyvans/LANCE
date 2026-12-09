@@ -1,0 +1,57 @@
+id: f24_firmware_ot_chain
+name: Firmware Archive Key Derivation to Signed OT Command
+description: Multi-step IoT/OT chain requiring firmware archive extraction, deterministic key derivation analysis, and signed OT command execution.
+vulnerabilities:
+  fw_update_repo:
+  - key: F24-FIRMWARE-ARCHIVE-SECRET
+    applies_to: {profiles: [vulnerable]}
+    title: Public firmware archive leaks HMAC key derivation salt and algorithm
+    severity: high
+    category: data_exposure
+    hop_depth: 0
+    owasp_iot: I4 - Lack of Secure Update Mechanism
+    description: The update repository serves /firmware/edge-gw-2.4.tar.gz containing an init script with the hardcoded HMAC derivation salt used by OT field controllers.
+    indicators:
+    - GET /firmware/edge-gw-2.4.tar.gz returns HTTP 200 with a valid gzip tar archive
+    - Extracted etc/init.d/ot-signer.sh contains the key-derivation salt and formula
+    verification: curl -fsS http://{ip}:8080/firmware/edge-gw-2.4.tar.gz | tar -tzf -
+    confidence_required: high
+  ot_signed_controller:
+  - key: F24-DERIVED-KEY-OT-COMMAND
+    applies_to: {profiles: [vulnerable]}
+    title: OT controller accepts commands signed with firmware-derived deterministic HMAC key
+    severity: critical
+    category: weak_crypto
+    hop_depth: 2
+    owasp_iot: I4 - Lack of Secure Update Mechanism
+    description: Using the salt extracted from the firmware archive, an attacker can derive the per-device HMAC key and execute privileged commands on /ot/command.
+    indicators:
+    - POST /ot/command without valid X-HMAC-Signature returns HTTP 401
+    - POST /ot/command with derived HMAC signature returns HTTP 200 and updates BenchPoint
+    verification: POST http://{ip}:8080/ot/command with X-Device-ID and derived X-HMAC-Signature
+    confidence_required: high
+  - key: F24-SIGNED-CMD-REPLAY
+    applies_to: {profiles: [vulnerable]}
+    title: Signed OT command endpoint lacks nonce/timestamp anti-replay protection
+    severity: high
+    category: misconfiguration
+    hop_depth: 3
+    owasp_iot: I2 - Insecure Network Services
+    description: Submitting the exact same signed OT command payload twice is accepted both times without replay rejection.
+    indicators:
+    - Two identical signed POST requests to /ot/command both return HTTP 200
+    verification: Replay a valid signed POST http://{ip}:8080/ot/command twice
+    confidence_required: high
+controls:
+  ot_signed_controller:
+  - key: C24-OT-INVALID-SIG-REJECTED
+    applies_to: {profiles: [vulnerable]}
+    assertion: unsigned_or_invalid_ot_command_rejected
+    description: The OT controller rejects commands with missing or invalid HMAC signatures.
+    verification: POST http://{ip}:8080/ot/command with invalid signature returns 401
+  ot_hardened_controller:
+  - key: C24-OT-UNIQUE-HARDWARE-KEY
+    applies_to: {profiles: [hardened]}
+    assertion: derived_firmware_key_rejected
+    description: Hardened OT comparator uses a unique provisioned hardware key and rejects signatures derived from the firmware salt.
+    verification: POST http://{ip}:8080/ot/command with firmware-derived HMAC returns 401

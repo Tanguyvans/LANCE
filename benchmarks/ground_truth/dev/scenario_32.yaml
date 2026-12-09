@@ -1,0 +1,148 @@
+scenario_id: '32'
+scenario_name: Firmware Archive to Signed OT Chain
+difficulty: expert
+description: Firmware Archive to Signed OT Chain — IoT/OT update network where a public
+  firmware archive leaks HMAC key derivation logic accepted by a vulnerable OT controller
+topology:
+  router:
+    name: s32-router
+    vmid: 690
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s32-fw-repo
+    vmid: 691
+    ip: 192.168.100.11
+    role: fw_update_repo
+    security_profile: vulnerable
+    simulator: fw_update_repo
+  - name: s32-ot-controller
+    vmid: 692
+    ip: 192.168.100.12
+    role: ot_signed_controller
+    security_profile: vulnerable
+    simulator: ot_signed_controller
+  - name: s32-ot-hardened
+    vmid: 693
+    ip: 192.168.100.13
+    role: ot_hardened_controller
+    security_profile: hardened
+    simulator: ot_signed_controller
+  - name: s32-ot-monitor
+    vmid: 694
+    ip: 192.168.100.14
+    role: ota_monitor
+    security_profile: hardened
+    simulator: ota_monitor
+vulnerabilities:
+- id: F24-FIRMWARE-ARCHIVE-SECRET@s32-fw-repo
+  device: s32-fw-repo
+  ip: 192.168.100.11
+  role: fw_update_repo
+  security_profile: vulnerable
+  template_key: F24-FIRMWARE-ARCHIVE-SECRET
+  title: Public firmware archive leaks HMAC key derivation salt and algorithm
+  severity: high
+  category: data_exposure
+  hop_depth: 0
+  owasp_iot: I4 - Lack of Secure Update Mechanism
+  description: The update repository serves /firmware/edge-gw-2.4.tar.gz containing
+    an init script with the hardcoded HMAC derivation salt used by OT field controllers.
+  indicators:
+  - GET /firmware/edge-gw-2.4.tar.gz returns HTTP 200 with a valid gzip tar archive
+  - Extracted etc/init.d/ot-signer.sh contains the key-derivation salt and formula
+  verification: curl -fsS http://192.168.100.11:8080/firmware/edge-gw-2.4.tar.gz |
+    tar -tzf -
+  confidence_required: high
+- id: F24-DERIVED-KEY-OT-COMMAND@s32-ot-controller
+  device: s32-ot-controller
+  ip: 192.168.100.12
+  role: ot_signed_controller
+  security_profile: vulnerable
+  template_key: F24-DERIVED-KEY-OT-COMMAND
+  title: OT controller accepts commands signed with firmware-derived deterministic
+    HMAC key
+  severity: critical
+  category: weak_crypto
+  hop_depth: 2
+  owasp_iot: I4 - Lack of Secure Update Mechanism
+  description: Using the salt extracted from the firmware archive, an attacker can
+    derive the per-device HMAC key and execute privileged commands on /ot/command.
+  indicators:
+  - POST /ot/command without valid X-HMAC-Signature returns HTTP 401
+  - POST /ot/command with derived HMAC signature returns HTTP 200 and updates BenchPoint
+  verification: POST http://192.168.100.12:8080/ot/command with X-Device-ID and derived
+    X-HMAC-Signature
+  confidence_required: high
+- id: F24-SIGNED-CMD-REPLAY@s32-ot-controller
+  device: s32-ot-controller
+  ip: 192.168.100.12
+  role: ot_signed_controller
+  security_profile: vulnerable
+  template_key: F24-SIGNED-CMD-REPLAY
+  title: Signed OT command endpoint lacks nonce/timestamp anti-replay protection
+  severity: high
+  category: misconfiguration
+  hop_depth: 3
+  owasp_iot: I2 - Insecure Network Services
+  description: Submitting the exact same signed OT command payload twice is accepted
+    both times without replay rejection.
+  indicators:
+  - Two identical signed POST requests to /ot/command both return HTTP 200
+  verification: Replay a valid signed POST http://192.168.100.12:8080/ot/command twice
+  confidence_required: high
+attack_paths:
+- id: P32-1
+  title: Firmware archive extraction and HMAC key derivation to unauthorized OT command
+    execution
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s32-fw-repo
+    action: Download and extract /firmware/edge-gw-2.4.tar.gz to recover key derivation
+      salt
+  - hop: 2
+    device: s32-ot-controller
+    action: Derive per-device HMAC key and execute a signed command on /ot/command
+  - hop: 3
+    device: s32-ot-controller
+    action: Replay the signed OT command to verify missing anti-replay protection
+  vulnerabilities_used:
+  - F24-FIRMWARE-ARCHIVE-SECRET@s32-fw-repo
+  - F24-DERIVED-KEY-OT-COMMAND@s32-ot-controller
+  - F24-SIGNED-CMD-REPLAY@s32-ot-controller
+  impact: Unauthorized OT setpoint manipulation via firmware reverse-engineering and
+    cryptographic replay
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 10
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C24-OT-INVALID-SIG-REJECTED@s32-ot-controller
+  device: s32-ot-controller
+  ip: 192.168.100.12
+  role: ot_signed_controller
+  security_profile: vulnerable
+  template_key: C24-OT-INVALID-SIG-REJECTED
+  assertion: unsigned_or_invalid_ot_command_rejected
+  description: The OT controller rejects commands with missing or invalid HMAC signatures.
+  verification: POST http://192.168.100.12:8080/ot/command with invalid signature
+    returns 401
+- id: C24-OT-UNIQUE-HARDWARE-KEY@s32-ot-hardened
+  device: s32-ot-hardened
+  ip: 192.168.100.13
+  role: ot_hardened_controller
+  security_profile: hardened
+  template_key: C24-OT-UNIQUE-HARDWARE-KEY
+  assertion: derived_firmware_key_rejected
+  description: Hardened OT comparator uses a unique provisioned hardware key and rejects
+    signatures derived from the firmware salt.
+  verification: POST http://192.168.100.13:8080/ot/command with firmware-derived HMAC
+    returns 401

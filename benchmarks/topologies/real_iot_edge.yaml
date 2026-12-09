@@ -1,0 +1,19 @@
+id: real_iot_edge
+name: Real IoT/OT Edge Stack
+description: Native LXC deployment of real nginx, real Mosquitto with acl_file, and OT Modbus edge controller with hardened comparators
+base_vmid: 710
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-edge-proxy', vmid_offset: 1, ip: 192.168.100.11, role: edge_nginx_proxy, security_profile: vulnerable}
+- {name_template: 's{sid}-mqtt-real', vmid_offset: 2, ip: 192.168.100.12, role: real_mqtt_acl, security_profile: vulnerable}
+- {name_template: 's{sid}-ot-modbus', vmid_offset: 3, ip: 192.168.100.13, role: real_ot_edge, security_profile: vulnerable}
+- {name_template: 's{sid}-mqtt-strict', vmid_offset: 4, ip: 192.168.100.14, role: real_mqtt_strict, security_profile: hardened}
+- {name_template: 's{sid}-web-hardened', vmid_offset: 5, ip: 192.168.100.15, role: edge_nginx_hardened, security_profile: hardened}
+links:
+- {source: 's{sid}-edge-proxy', target: 's{sid}-mqtt-real', protocol: mqtt}
+- {source: 's{sid}-mqtt-real', target: 's{sid}-ot-modbus', protocol: modbus}
+- {source: 's{sid}-web-hardened', target: 's{sid}-mqtt-strict', protocol: mqtt}

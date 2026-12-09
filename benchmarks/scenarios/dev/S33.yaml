@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '33'
+name: Real IoT/OT Edge Stack
+tier: L3
+difficulty: expert
+posture: mixed
+topology: real_iot_edge
+packs: [f25_real_iot_edge]
+attack_paths:
+- id: P33-1
+  title: Nginx alias traversal credential leak to Mosquitto wildcard ACL abuse and OT Modbus control
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s33-edge-proxy, action: Exploit nginx off-by-slash alias traversal to read /internal/mqtt_creds.json}
+  - {hop: 2, device: s33-mqtt-real, action: Authenticate with leaked telemetry credentials and publish to factory/actuators/#}
+  - {hop: 3, device: s33-ot-modbus, action: Verify unauthenticated Modbus TCP register access on OT edge controller}
+  vulnerabilities_used:
+  - F25-NGINX-PROXY-BYPASS@s33-edge-proxy
+  - F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real
+  - F25-OT-MODBUS-WRITE@s33-ot-modbus
+  impact: End-to-end real-software edge compromise from web reverse proxy to MQTT actuator control and Modbus OT
+bonus_types: []

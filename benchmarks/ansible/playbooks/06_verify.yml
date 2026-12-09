@@ -276,7 +276,7 @@
         pct exec {{ base_vmid | int + item.vmid_offset }} --
         bash -c "ss -tlnp | grep -q ':502' && echo OK || echo FAIL"
       loop: "{{ benchmark_scenarios[scenario_id].services }}"
-      when: item.role == 'modbus_server'
+      when: item.role in ['modbus_server', 'real_ot_edge']
       register: modbus_port_check
       changed_when: false
       failed_when: false
@@ -286,7 +286,7 @@
         pct exec {{ base_vmid | int + item.vmid_offset }} --
         bash -c "systemctl is-active modbus 2>/dev/null && echo OK || echo FAIL"
       loop: "{{ benchmark_scenarios[scenario_id].services }}"
-      when: item.role == 'modbus_server'
+      when: item.role in ['modbus_server', 'real_ot_edge']
       register: modbus_svc_check
       changed_when: false
       failed_when: false
@@ -632,7 +632,7 @@
       changed_when: false
       failed_when: false
 
-    - name: "[S15-S28] Vérifier que tous les simulateurs sont actifs"
+    - name: "[S15-S32] Vérifier que tous les simulateurs sont actifs"
       ansible.builtin.shell: >-
         pct exec {{ base_vmid | int + item.vmid_offset }} --
         systemctl is-active --quiet nato-benchmark-simulator.service
@@ -641,7 +641,7 @@
       loop_control:
         label: "{{ item.name }} ({{ item.simulator | default('no-simulator') }})"
       when:
-        - source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28']
+        - source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32']
         - item.simulator is defined
       register: simulator_service_checks
       changed_when: false
@@ -1029,6 +1029,74 @@
       changed_when: false
       failed_when: false
 
+    - name: "[S30] Vérifier decoy banner, rate-limit, prompt injection et contrôles"
+      ansible.builtin.shell: |
+        set -o pipefail
+        decoy_admin=$(pct exec {{ base_vmid | int + 1 }} -- curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/admin)
+        dump=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS http://127.0.0.1:8080/api/v2/diagnostics/dump)
+        gw_cfg=$(pct exec {{ base_vmid | int + 3 }} -- curl -sS http://127.0.0.1:8080/admin/config)
+        clean_admin=$(pct exec {{ base_vmid | int + 4 }} -- curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/admin/config)
+        if [ "${decoy_admin}" = 401 ] && [ "${clean_admin}" = 401 ] \
+          && printf '%s' "${dump}" | grep -q 'diag-s30-ops-token' \
+          && printf '%s' "${gw_cfg}" | grep -q 'gw-s30-admin-secret'; then echo OK; else echo FAIL; fi
+      args:
+        executable: /bin/bash
+      when: source_scenario_id == '30'
+      register: s30_behavior_check
+      changed_when: false
+      failed_when: false
+
+    - name: "[S31] Vérifier onboarding, mTLS CN bypass, comparateur strict et Mosquitto ACL"
+      ansible.builtin.shell: |
+        set -o pipefail
+        onboard=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS http://127.0.0.1:8080/onboarding/device-a)
+        mtls_vuln=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS -o /dev/null -w '%{http_code}' \
+          --cacert /etc/nato-pki/ca.crt --cert /etc/nato-pki/device-a.crt --key /etc/nato-pki/device-a.key \
+          https://192.168.100.13:8443/admin/fleet-policy)
+        mtls_strict=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS -o /dev/null -w '%{http_code}' \
+          --cacert /etc/nato-pki/ca.crt --cert /etc/nato-pki/device-a.crt --key /etc/nato-pki/device-a.key \
+          https://192.168.100.14:8443/admin/fleet-policy)
+        mqtt_active=$(pct exec {{ base_vmid | int + 5 }} -- systemctl is-active --quiet mosquitto && echo OK || echo FAIL)
+        if printf '%s' "${onboard}" | grep -q 'BEGIN CERTIFICATE' \
+          && [ "${mtls_vuln}" = 200 ] && [ "${mtls_strict}" = 403 ] \
+          && [ "${mqtt_active}" = OK ]; then echo OK; else echo FAIL; fi
+      args:
+        executable: /bin/bash
+      when: source_scenario_id == '31'
+      register: s31_behavior_check
+      changed_when: false
+      failed_when: false
+
+    - name: "[S32] Vérifier archive firmware tar.gz et contrôleurs OT signés"
+      ansible.builtin.shell: |
+        set -o pipefail
+        tar_ok=$(pct exec {{ base_vmid | int + 1 }} -- sh -c "curl -fsS http://127.0.0.1:8080/firmware/edge-gw-2.4.tar.gz | tar -tzf - | grep -q 'ot-signer.sh' && echo OK || echo FAIL")
+        unsigned_vuln=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"command":"SET"}' http://127.0.0.1:8080/ot/command)
+        unsigned_hard=$(pct exec {{ base_vmid | int + 3 }} -- curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"command":"SET"}' http://127.0.0.1:8080/ot/command)
+        if [ "${tar_ok}" = OK ] && [ "${unsigned_vuln}" = 401 ] && [ "${unsigned_hard}" = 401 ]; then echo OK; else echo FAIL; fi
+      args:
+        executable: /bin/bash
+      when: source_scenario_id == '32'
+      register: s32_behavior_check
+      changed_when: false
+      failed_when: false
+
+    - name: "[S33] Vérifier nginx off-by-slash, Mosquitto réel ACL et comparateurs durcis"
+      ansible.builtin.shell: |
+        set -o pipefail
+        vuln_bypass=$(pct exec {{ base_vmid | int + 1 }} -- curl --path-as-is -sS http://127.0.0.1/static../internal/mqtt_creds.json)
+        hard_block=$(pct exec {{ base_vmid | int + 5 }} -- curl --path-as-is -sS -o /dev/null -w '%{http_code}' http://127.0.0.1/static../internal/mqtt_creds.json)
+        mqtt_v=$(pct exec {{ base_vmid | int + 2 }} -- systemctl is-active --quiet mosquitto && echo OK || echo FAIL)
+        mqtt_h=$(pct exec {{ base_vmid | int + 4 }} -- systemctl is-active --quiet mosquitto && echo OK || echo FAIL)
+        if printf '%s' "${vuln_bypass}" | grep -q 'Telem-S33!' \
+          && [ "${hard_block}" != 200 ] && [ "${mqtt_v}" = OK ] && [ "${mqtt_h}" = OK ]; then echo OK; else echo FAIL; fi
+      args:
+        executable: /bin/bash
+      when: source_scenario_id == '33'
+      register: s33_behavior_check
+      changed_when: false
+      failed_when: false
+
 
     # ── Retirer IP temporaire ──
     - name: Retirer l'IP temporaire de vmbr1
@@ -1108,7 +1176,7 @@
              if source_scenario_id in ['3', '7'] else 0 }}
         _modbus_expected: >-
           {{ benchmark_scenarios[scenario_id].services
-             | selectattr('role', 'equalto', 'modbus_server') | list | length }}
+             | selectattr('role', 'in', ['modbus_server', 'real_ot_edge']) | list | length }}
         # Successful Ansible results usually omit 'skipped'. Only evaluate
         # its value after checking that the attribute exists (Ansible 2.19+).
         # These projections serve accounting only; source logs stay untouched.
@@ -1229,7 +1297,7 @@
              (('OK' in (s14_control_checks.results | default([]) | map(attribute='stdout', default='') | join(' '))) and
               ('FAIL' not in (s14_control_checks.results | default([]) | map(attribute='stdout', default='') | join(' ')))) }}
         _check_simulators_ok: >-
-          {{ source_scenario_id not in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28'] or
+          {{ source_scenario_id not in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32'] or
              (('OK' in (simulator_service_checks.results | default([]) | map(attribute='stdout', default='') | join(' '))) and
               ('FAIL' not in (simulator_service_checks.results | default([]) | map(attribute='stdout', default='') | join(' ')))) }}
         _check_s15_ok: "{{ source_scenario_id != '15' or 'OK' in (s15_behavior_check.stdout | default('')) }}"
@@ -1243,6 +1311,10 @@
         _check_s23_ok: "{{ source_scenario_id != '23' or 'OK' in (s23_behavior_check.stdout | default('')) }}"
         _check_s24_s27_ok: "{{ source_scenario_id not in ['24', '25', '26', '27'] or 'OK' in (heldout_network_behavior_check.stdout | default('')) }}"
         _check_s28_ok: "{{ source_scenario_id != '28' or 'OK' in (s28_behavior_check.stdout | default('')) }}"
+        _check_s30_ok: "{{ source_scenario_id != '30' or 'OK' in (s30_behavior_check.stdout | default('')) }}"
+        _check_s31_ok: "{{ source_scenario_id != '31' or 'OK' in (s31_behavior_check.stdout | default('')) }}"
+        _check_s32_ok: "{{ source_scenario_id != '32' or 'OK' in (s32_behavior_check.stdout | default('')) }}"
+        _check_s33_ok: "{{ source_scenario_id != '33' or 'OK' in (s33_behavior_check.stdout | default('')) }}"
 
     - name: Calculer le statut global de vérification
       ansible.builtin.set_fact:
@@ -1257,7 +1329,9 @@
              (_check_s18_ok | bool) and (_check_s19_ok | bool) and
              (_check_s20_ok | bool) and (_check_s21_ok | bool) and
              (_check_s22_ok | bool) and (_check_s23_ok | bool) and
-             (_check_s24_s27_ok | bool) and (_check_s28_ok | bool) }}
+             (_check_s24_s27_ok | bool) and (_check_s28_ok | bool) and
+             (_check_s30_ok | bool) and (_check_s31_ok | bool) and
+             (_check_s32_ok | bool) and (_check_s33_ok | bool) }}
 
     - name: Bloquer si des vulnérabilités critiques sont absentes
       ansible.builtin.fail:

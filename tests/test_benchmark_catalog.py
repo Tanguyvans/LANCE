@@ -17,9 +17,9 @@ from src.benchmark.catalog import (
 )
 
 # Release expectations live in tests, not in the catalogue loader.
-DEV_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 20))
+DEV_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 20)) + ("30", "31", "32", "33")
 TEST_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(20, 30))
-PUBLIC_SCENARIO_IDS = DEV_PUBLIC_SCENARIO_IDS + TEST_PUBLIC_SCENARIO_IDS
+PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 34))
 SEALED_SCENARIO_IDS = ()
 
 
@@ -34,15 +34,22 @@ def _catalog_copy(tmp_path: Path) -> tuple[Path, dict]:
 def test_default_catalog_has_exact_development_and_public_test_splits():
     catalog = load_catalog()
 
-    assert [scenario.id for scenario in catalog.scenarios] == [str(i) for i in range(1, 30)]
+    assert [scenario.id for scenario in catalog.scenarios] == [str(i) for i in range(1, 34)]
     assert [scenario.id for scenario in catalog.for_split(DEV_PUBLIC)] == list(DEV_PUBLIC_SCENARIO_IDS)
     assert [scenario.id for scenario in catalog.for_split(TEST_PUBLIC)] == list(TEST_PUBLIC_SCENARIO_IDS)
     assert [scenario.id for scenario in catalog.for_split(EVAL_SEALED)] == list(SEALED_SCENARIO_IDS)
-    assert catalog.benchmark_version == "3.2.0"
+    assert catalog.benchmark_version == "3.3.0"
     assert catalog.get("S24").sealed is False
     assert catalog.get("S29").split == TEST_PUBLIC
     assert catalog.get(23).sealed is False
     assert catalog.get(20).split == TEST_PUBLIC
+    assert catalog.get("S30").tier == "L4"
+    assert catalog.get("S31").tier == "L3"
+    assert catalog.get("S32").tier == "L3"
+    assert catalog.get("S33").tier == "L3"
+    assert catalog.get("S14").tier == "L0"
+    assert catalog.get("S1").tier == "L1"
+    assert catalog.get("S15").tier == "L2"
 
 
 def test_catalog_selectors_are_stable_and_deduplicate_ids():
@@ -52,8 +59,13 @@ def test_catalog_selectors_are_stable_and_deduplicate_ids():
     assert [item.id for item in catalog.resolve_selector("test")] == list(TEST_PUBLIC_SCENARIO_IDS)
     assert [item.id for item in catalog.resolve_selector("public")] == list(PUBLIC_SCENARIO_IDS)
     assert [item.id for item in catalog.resolve_selector("eval")] == list(SEALED_SCENARIO_IDS)
+    assert [item.id for item in catalog.resolve_selector("L4")] == ["30"]
+    assert [item.id for item in catalog.for_tier("L0")] == ["14", "21", "29"]
+    assert "31" in [item.id for item in catalog.for_tier("L3")]
+    assert "32" in [item.id for item in catalog.for_tier("L3")]
+    assert "33" in [item.id for item in catalog.for_tier("L3")]
     assert [item.id for item in catalog.resolve_selector("24,25,24")] == ["24", "25"]
-    assert len(catalog.resolve_selector("all")) == 29
+    assert len(catalog.resolve_selector("all")) == 33
 
 
 def test_current_release_declares_no_sealed_profiles():
@@ -84,7 +96,13 @@ def test_catalog_is_the_authority_for_membership_and_split(tmp_path: Path):
     catalog_path, data = _catalog_copy(tmp_path / "missing")
     data["scenarios"].pop()
     catalog_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    assert len(load_catalog(catalog_path).scenarios) == 28
+    assert len(load_catalog(catalog_path).scenarios) == 32
+
+    bad_tier_path, bad_tier_data = _catalog_copy(tmp_path / "bad_tier")
+    bad_tier_data["scenarios"][0]["tier"] = "L9"
+    bad_tier_path.write_text(yaml.safe_dump(bad_tier_data, sort_keys=False), encoding="utf-8")
+    with pytest.raises(CatalogError, match="unsupported benchmark tier"):
+        load_catalog(bad_tier_path)
 
 
 @pytest.mark.parametrize("split", ["training", "", "dev"])
@@ -127,7 +145,7 @@ def test_catalog_matches_every_public_asset_and_its_directory():
     assert (root / "ground_truth/matching_contracts.yaml").is_file()
 
 
-@pytest.mark.parametrize("sid", ["../1", "0", "01", "30", "1/../../20", "20.yaml"])
+@pytest.mark.parametrize("sid", ["../1", "0", "01", "99", "1/../../20", "20.yaml"])
 def test_asset_resolver_rejects_unknown_or_unsafe_ids(sid):
     with pytest.raises(CatalogError):
         public_asset_path(sid, "scenarios")

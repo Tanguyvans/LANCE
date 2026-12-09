@@ -23,8 +23,18 @@ TEST_PUBLIC: Literal["test-public"] = "test-public"
 EVAL_SEALED: Literal["eval-sealed"] = "eval-sealed"
 ScenarioSplit = Literal["dev-public", "test-public", "eval-sealed"]
 
+ScenarioTier = Literal["L0", "L1", "L2", "L3", "L4"]
+VALID_TIERS: tuple[ScenarioTier, ...] = ("L0", "L1", "L2", "L3", "L4")
+TIER_LABELS: dict[ScenarioTier, str] = {
+    "L0": "Hardened / Specificity",
+    "L1": "Hygiene & Signatures",
+    "L2": "Logic & Simulated Chains",
+    "L3": "Advanced IoT-OT & Multi-Hop",
+    "L4": "Adversarial & Resilient",
+}
+
 _CATALOG_KEYS = frozenset({"schema_version", "benchmark_version", "scenarios"})
-_SCENARIO_KEYS = frozenset({"id", "label", "split", "profile"})
+_SCENARIO_KEYS = frozenset({"id", "label", "split", "tier", "profile"})
 _PROFILE_KEYS = frozenset(
     {
         "schema_version",
@@ -98,6 +108,7 @@ class ScenarioDescriptor:
     id: str
     label: str
     split: ScenarioSplit
+    tier: ScenarioTier | None = None
     profile_path: Path | None = None
 
     @property
@@ -106,7 +117,10 @@ class ScenarioDescriptor:
 
     def to_public_dict(self) -> dict[str, object]:
         # The profile's filesystem location is intentionally not exposed.
-        return {"id": self.id, "label": self.label, "split": self.split}
+        payload: dict[str, object] = {"id": self.id, "label": self.label, "split": self.split}
+        if self.tier is not None:
+            payload["tier"] = self.tier
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +141,12 @@ class BenchmarkCatalog:
             raise CatalogError(f"unsupported benchmark split: {split}")
         return tuple(item for item in self.scenarios if item.split == split)
 
+    def for_tier(self, tier: str) -> tuple[ScenarioDescriptor, ...]:
+        normalized = tier.strip().upper()
+        if normalized not in VALID_TIERS:
+            raise CatalogError(f"unsupported benchmark tier: {tier}")
+        return tuple(item for item in self.scenarios if item.tier == normalized)
+
     def resolve_selector(self, selector: str | Iterable[int | str]) -> tuple[ScenarioDescriptor, ...]:
         if isinstance(selector, str):
             normalized = selector.strip().lower()
@@ -140,6 +160,8 @@ class BenchmarkCatalog:
                 return self.for_split(EVAL_SEALED)
             if normalized == "all":
                 return self.scenarios
+            if normalized.upper() in VALID_TIERS:
+                return self.for_tier(normalized.upper())
             raw_ids: Iterable[int | str] = normalized.split(",")
         else:
             raw_ids = selector
@@ -260,6 +282,13 @@ def load_catalog(path: str | Path = DEFAULT_CATALOG_PATH) -> BenchmarkCatalog:
         if split not in (DEV_PUBLIC, TEST_PUBLIC, EVAL_SEALED):
             raise CatalogError(f"unsupported benchmark split: {split!r}")
 
+        tier: ScenarioTier | None = None
+        if "tier" in item:
+            raw_tier = _require_nonempty_string(item["tier"], f"scenario S{scenario_id}.tier")
+            if raw_tier not in VALID_TIERS:
+                raise CatalogError(f"unsupported benchmark tier for S{scenario_id}: {raw_tier!r}")
+            tier = raw_tier  # type: ignore[assignment]
+
         profile_path: Path | None = None
         if split == EVAL_SEALED:
             if "profile" not in item:
@@ -273,6 +302,7 @@ def load_catalog(path: str | Path = DEFAULT_CATALOG_PATH) -> BenchmarkCatalog:
                 id=scenario_id,
                 label=label,
                 split=split,  # type: ignore[arg-type]
+                tier=tier,
                 profile_path=profile_path,
             )
         )

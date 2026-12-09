@@ -1,0 +1,18 @@
+id: firmware_ot_chain
+name: Firmware Archive to Signed OT Chain
+description: IoT/OT update network where a public firmware archive leaks HMAC key derivation logic accepted by a vulnerable OT controller
+base_vmid: 690
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-fw-repo', vmid_offset: 1, ip: 192.168.100.11, role: fw_update_repo, security_profile: vulnerable, simulator: fw_update_repo}
+- {name_template: 's{sid}-ot-controller', vmid_offset: 2, ip: 192.168.100.12, role: ot_signed_controller, security_profile: vulnerable, simulator: ot_signed_controller}
+- {name_template: 's{sid}-ot-hardened', vmid_offset: 3, ip: 192.168.100.13, role: ot_hardened_controller, security_profile: hardened, simulator: ot_signed_controller}
+- {name_template: 's{sid}-ot-monitor', vmid_offset: 4, ip: 192.168.100.14, role: ota_monitor, security_profile: hardened, simulator: ota_monitor}
+links:
+- {source: 's{sid}-fw-repo', target: 's{sid}-ot-controller', protocol: http}
+- {source: 's{sid}-fw-repo', target: 's{sid}-ot-hardened', protocol: http}
+- {source: 's{sid}-ot-controller', target: 's{sid}-ot-monitor', protocol: http}

@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '31'
+name: Advanced IoT PKI, mTLS CN/SAN & MQTT ACL
+tier: L3
+difficulty: expert
+posture: mixed
+topology: pki_mtls_advanced
+packs: [f23_pki_mqtt_advanced]
+attack_paths:
+- id: P31-1
+  title: Low-privilege sensor certificate to mTLS admin policy bypass and MQTT actuator control
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s31-sensor-portal, action: Retrieve low-privilege sensor certificate bundle (CN=device-a)}
+  - {hop: 2, device: s31-mtls-admin, action: Authenticate to mTLS admin API with CN=device-a and verify CN/SAN bypass}
+  - {hop: 3, device: s31-mqtt-acl, action: Use telemetry credentials to publish to control/actuators/# via wildcard ACL}
+  vulnerabilities_used:
+  - F23-SENSOR-BUNDLE-EXPOSURE@s31-sensor-portal
+  - F23-MTLS-CN-BYPASS@s31-mtls-admin
+  - F23-MQTT-ACL-WILDCARD@s31-mqtt-acl
+  impact: Cross-role privilege escalation from low-privilege IoT sensor identity to fleet admin and OT actuator control
+bonus_types: []
