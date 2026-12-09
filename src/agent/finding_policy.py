@@ -67,6 +67,28 @@ def normalise_full_finding_semantics(
     ):
         finding["type"] = "no_auth"
         finding["_semantic_origin"] = "unauthenticated_api"
+        return
+
+    if (
+        vuln_type in {
+            "privilege_escalation",
+            "broken_access_control",
+            "data_exposure",
+            "misconfiguration",
+            "info_disclosure",
+        }
+        and service in {"http", "https", "web"}
+        and (
+            re.search(r"(?i)\bssrf\b|server[- ]side\s+request\s+forgery", text)
+            or (
+                re.search(r"(?i)/(?:fetch|proxy)\b", endpoint or text)
+                and re.search(r"(?i)(?:url=|target=|metadata|169\.254\.169\.254)", text)
+            )
+        )
+    ):
+        # Canonical LANCE taxonomy maps SSRF to code_injection (see vuln_taxonomy.py).
+        finding["type"] = "code_injection"
+        finding["_semantic_origin"] = "ssrf_canonical_projection"
 
 def finding_semantic_issue(
     finding: dict, *, source_kind: str = "", compact: bool = False,

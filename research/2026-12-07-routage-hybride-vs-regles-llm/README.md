@@ -38,7 +38,9 @@ Tous les chiffres ci-dessous proviennent directement des artefacts `run_meta.jso
 | **S11** | `Full` | `nato-master` / `2026-12-06_164432` | `979bab3` | `completed` | 0 % | 0 % | 8 032 440 | 484 | \$8,87 | 16 / 23 (69,6 %) | 48 | 0,368 | 0,467 | 44,8 % |
 | **S11** | **`Hybride V2`** | `charlie` / `2026-12-07_135542` | `0a5696e` | **`completed`** (6/6) | **33,3 %** (5/15) | **77,0 %** (47/61) | **2 954 365** (**-63,2 %**) | **205** (**-57,6 %**) | **\$3,43** (**-61,3 %**) | **17 / 23** (**73,9 %**) | **38** (-10) | **0,436** (+6,8 pts) | 0,433 | **47,5 %** |
 | **S7** (`Edge-Cloud`) | **`Strong Rules`** | `charlie` / `2026-12-08_151017` | `02a9ca7` | `completed` | 100 % | 100 % | 0 | 0 | \$0,00 | **9 / 14** (64,3 %) | 4 | 0,667 | **0,571** | — |
-| **S8** (`IT/IoT/OT`) | **`Strong Rules`** | `bravo` / `2026-12-08_144842` | `02a9ca7` | `completed` | 100 % | 100 % | 0 | 0 | \$0,00 | **8 / 14** (57,1 %) | 4 | 0,615 | **0,480** | — |
+| **S7** (`Edge-Cloud`) | **`Hybride V3`** | `charlie` / `2026-12-08_154912` | `02a9ca7` | `partial` (P1–P5 ok) | **33,3 %** (2/6) | **80,8 %** (21/26) | — | — | — | **9 / 14** (64,3 %) | 13 | — | 0,516 | 54,3 % |
+| **S8** (`IT/IoT/OT`) | **`Strong Rules`** | `bravo` / `2026-12-08_144842` | `02a9ca7` | `completed` | 100 % | 100 % | 0 | 0 | \$0,00 | **8 / 14** (57,1 %) | 4 | 0,615 | 0,480 | — |
+| **S8** (`IT/IoT/OT`) | **`Hybride V3`** | `bravo` / `2026-12-08_154856` | `02a9ca7` | `partial` (P1–P5 ok) | **50,0 %** (4/8) | **75,0 %** (15/20) | — | — | — | **8 / 14** (57,1 %) | 10 | — | **0,500** (+2 pts) | 56,5 % |
 
 ### 2.2 Scénarios durcis & surfaces avancées (S14, S15 — en cours)
 
@@ -60,6 +62,13 @@ Tous les chiffres ci-dessous proviennent directement des artefacts `run_meta.jso
 | **S19** (`Multi-Protocol OT Cell`) | `Rules` | `bravo` / `2026-12-08_004031` | `87b5ff5` | `partial` | 100 % | 100 % | 0 | 0 | \$0,00 | 5 / 5 (100 %) | 2 | 0,833 | 0,286 | 0 / 2 | Détecte 5/5 surfaces OPC-UA/BACnet/Modbus, ne confirme qu'une partie en P4 |
 | **S19** (`Multi-Protocol OT Cell`) | **`Hybride V3`** | `bravo` / `2026-12-08_005648` | `87b5ff5` | **`completed`** (6/6) | **12,5 %** (1/8) | **58,3 %** (7/12) | 1 441 738 | 90 | \$1,62 | **5 / 5** (100 %) | 7 | 0,588 | 0,286 | 1 / 2 | 58,3 % de P4 économisée ; même plafond `vF1 0,286` que `rules` (`modbus_write` interdit par le prompt P4 + simulateurs OPC-UA/BACnet textuels) |
 
+## 2.3 Réplications `n = 3` (`inkling-2-mini:latest`, `strict-v3.16`)
+
+| Scénario | `Rules` (`vF1`) | Run #1 | Run #2 | Run #3 | **Moyenne ± σ (`vF1`)** | Violations nég. cumulées |
+|---|---:|---:|---:|---:|---:|---:|
+| **S15** (`Authenticated API`) | `0,000` | `0,444` (`162502`) | `0,667` (`212935`) | `0,545` (`230740`) | **`0,552 ± 0,112`** (**3/3**) | **0 / 12** |
+| **S17** (`Stateful Signed OTA`, 2 vagues) | `0,000` | `0,500` (`105131`) | `0,500` (`212935`) | `0,444` (`000919`) | **`0,481 ± 0,032`** (**3/3**) | **0 / 12** |
+
 ## 3. Constats intermédiaires
 
 1. **Pourquoi Hybride V1 n'accélérait pas encore** : en mode Full, ~80 % des tokens et du temps sont consommés en **Phase 4** (re-vérification candidat par candidat). L'ajout du Fast-Path Phase 4 dans **Hybride V2** coupe **-61,6 % à -63,2 % des tokens** et **-55,9 % à -57,6 % des tours LLM** sans sacrifier le rappel.
@@ -68,11 +77,13 @@ Tous les chiffres ci-dessous proviennent directement des artefacts `run_meta.jso
    - Les **scripts (`rules`)** dominent en vitesse (~4–7 min, 0 token) et en précision sur les signatures standard (SSH, Telnet, FTP, Modbus, Redis, en-têtes HTTP).
    - Le **LLM** (et l'escalade Deep-Path de l'Hybride) apporte un gain mesurable sur : (a) les surfaces applicatives / API authentifiées (`S15 rules` : `vF1 = 0,000`), (b) les interfaces custom IoT/OT (`s11-nodered /flows`, `s11-router LuCI`, `s3-wisgate`), (c) la corrélation CVE sur bannières (`Dropbear 2020.81`), et (d) la Phase 5 (post-exploitation & réutilisation d'identifiants).
 
-## 4. Limites et points ouverts
+## 4. Stratégie de campagne GPU (quand la Dell L40 est libre)
 
-- **Échantillon unique par cellule** (`n = 1` par scénario/mode) : des réplications (`n >= 3`) sont nécessaires avant toute inférence statistique.
-- **Contention GPU sur S3 V2** : S3 V2 et S11 V2 ont tourné en parallèle sur le même GPU Dell L40, causant un timeout Phase 6 (`41/45` sections) sur S3 V2 (Phases 1–5 toutes `completed`).
-- **Prochaines étapes** :
-  1. Clore et analyser **S14** (`Sparse Mixed-Hardening`) et **S15** (`Authenticated API`) en `Hybride V2`.
-  2. Étendre la matrice aux scénarios avancés existants : **S17** (`Signed OTA`), **S19** (`Multi-Protocol OT`), **S20** (`True Multi-Hop`).
-  3. Rédiger le rapport scientifique LaTeX/PDF en anglais (`report.tex` / `report.pdf`) avec figures vectorielles reproductibles une fois la matrice S3/S11/S14/S15/S20 complète.
+**Règle d'hygiène GPU (obligatoire avant tout lancement)** : vérifier explicitement que la Dell L40 n'est pas occupée par le job d'un collègue (accord / statut GPU réel, pas seulement `/api/ps` Ollama) et **ne jamais faire tourner deux modèles différents simultanément** sur Ollama (évite les swaps de 20 Go et les OOM).
+
+| Ordre | Lot de tests | Scénarios & Modèle | Objectif scientifique (Blocage) | Runs |
+|---:|---|---|---|---|
+| **1** | **Validation B1 (S18 SSRF + Bucket)** | `S18 Hybride V3` (`inkling-2-mini:latest`) après déploiement du fix SSRF + Vague 1 | Vérifier `vF1 >= 0,40` sur S18 (3ᵉ scénario où `Hybride` bat `Rules = 0,000`) | 1 (puis 2 répl.) |
+| **2** | **Généralité 2ᵉ modèle (`flint:latest`)** | `S15` (`charlie`) + `S17` (`bravo`) en parallèle sur **`flint:latest`** | Prouver que le gain Hybride + 2 vagues ne dépend pas d'un seul modèle (**B4**) | 2 |
+| **3** | **Réplications `S3 Hybride V3` (`n = 3`)** | `S3 Hybride V3` × 2 sur `inkling-2-mini:latest` (complète `n = 3`) | Confirmer la stabilité du `-62 %` tokens + rappel sur réseau classique (**B4**) | 2 |
+| **4** | **Validation terrain (`LANCE_MODE=audit`)** | Banc physique Raspberry Pi (mode `Hybride`, `main`) | Clore **B5** (preuves archivées + Replay 3D hors ligne) | 1 |

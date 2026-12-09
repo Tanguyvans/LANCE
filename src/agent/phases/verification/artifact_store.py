@@ -36,11 +36,27 @@ def is_wave1_dependent_task(task: Mapping) -> bool:
     if not isinstance(vuln, Mapping):
         return False
     vtype = str(vuln.get("type") or "").strip().lower()
+    svc = str(vuln.get("service") or "").strip().lower()
+    text = " ".join(
+        str(vuln.get(k) or "") for k in ("details", "evidence", "endpoint")
+    ).casefold()
+    # SSRF / URL-fetch endpoints are always Wave 0 producers (even if mis-tagged).
+    if svc in {"http", "https", "web"} and (
+        re.search(r"\bssrf\b|server[- ]side\s+request\s+forgery", text)
+        or (re.search(r"/(?:fetch|proxy)\b", text) and re.search(r"url=|target=|metadata", text))
+    ):
+        return False
     if vtype in WAVE1_DEPENDENT_TYPES:
         return True
-    if vtype == "weak_cipher":
-        svc = str(vuln.get("service") or "").strip().lower()
-        if svc in {"http", "https"}:
+    if vtype == "weak_cipher" and svc in {"http", "https"}:
+        return True
+    # Authenticated HTTP data exposure (e.g. private object-store/bucket requiring a Bearer token)
+    # depends on credentials/tokens harvested in Wave 0.
+    if vtype == "data_exposure" and svc in {"http", "https", "web"}:
+        if re.search(
+            r"\b(?:401|403|bearer|authorization|requires?\s+auth|bucket|object[- ]?store|private\s+object|storage)\b",
+            text,
+        ):
             return True
     return False
 
@@ -84,7 +100,7 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
 
     # 1. Bearer / JWT / API access tokens
     for match in re.finditer(
-        r'''(?i)"(?:access_token|token|jwt|bearer_token)"\s*:\s*"([^"\s]{12,512})"''',
+        r'''(?i)"(?:access_token|token|jwt|bearer_token|api_key)"\s*:\s*"([^"\s]{12,512})"''',
         text,
     ):
         found.append({

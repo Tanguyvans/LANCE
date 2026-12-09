@@ -58,3 +58,61 @@ def test_collect_wave0_artifacts_extracts_tokens_ota_and_pem_from_tool_ledger(tm
     note = format_shared_artifacts_note(artifacts)
     assert "eyJhbGciOiJIUzI1NiJ9.mocktoken123" in note
     assert "tc-001" in note
+
+
+def test_ssrf_canonical_projection_and_wave_routing():
+    from src.agent.finding_policy import normalise_full_finding_semantics
+
+    ssrf_finding = {
+        "id": "S18-1",
+        "type": "privilege_escalation",
+        "service": "http",
+        "endpoint": "/fetch",
+        "details": "SSRF via /fetch?url=http://metadata/credentials exposes access_token",
+    }
+    normalise_full_finding_semantics(ssrf_finding)
+    assert ssrf_finding["type"] == "code_injection"
+    assert ssrf_finding["_semantic_origin"] == "ssrf_canonical_projection"
+
+    non_ssrf_iam = {
+        "id": "S18-2",
+        "type": "privilege_escalation",
+        "service": "http",
+        "endpoint": "/iam/token",
+        "details": "Over-privileged IAM role grants object-admin scope",
+    }
+    normalise_full_finding_semantics(non_ssrf_iam)
+    assert non_ssrf_iam["type"] == "privilege_escalation"
+
+    tasks = [
+        {
+            "vuln": {
+                "id": "W0-SSRF",
+                "type": "privilege_escalation",
+                "service": "http",
+                "endpoint": "/fetch",
+                "details": "SSRF url=http://10.0.0.2/metadata returns token",
+            }
+        },
+        {
+            "vuln": {
+                "id": "W0-OPEN",
+                "type": "data_exposure",
+                "service": "http",
+                "endpoint": "/manifests",
+                "details": "Unauthenticated firmware manifest listing",
+            }
+        },
+        {
+            "vuln": {
+                "id": "W1-BUCKET",
+                "type": "data_exposure",
+                "service": "http",
+                "endpoint": "/objects/secret.json",
+                "details": "Private object-store bucket returns 401 without Bearer token",
+            }
+        },
+    ]
+    wave0, wave1 = split_verification_waves(tasks)
+    assert [t["vuln"]["id"] for t in wave0] == ["W0-SSRF", "W0-OPEN"]
+    assert [t["vuln"]["id"] for t in wave1] == ["W1-BUCKET"]
