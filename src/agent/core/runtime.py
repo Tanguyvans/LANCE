@@ -165,7 +165,7 @@ RECON_READ_ONLY_TOOL_NAMES = frozenset({
     "ftp_list", "gobuster_dir", "http_get", "modbus_scan", "mqtt_listen",
     "mqtt_ws_listen",
     "nikto_scan", "nmap_discovery", "nmap_scan", "nuclei_scan", "nvd_lookup",
-    "openssl_inspect", "searchsploit", "smbclient_list", "sqlmap", "ssh_audit",
+    "openssl_inspect", "searchsploit", "smbclient_list", "ssh_audit",
     "tls_inspect", "traceroute", "whatweb", "wpscan",
 })
 

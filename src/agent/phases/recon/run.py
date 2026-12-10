@@ -183,12 +183,21 @@ class ReconPhase:
             )
             for row in rows
         ]
+        from .profiler import classify_host_profile, profile_devices
+
+        for row in rows:
+            row["host_profile"] = classify_host_profile(row)
+        host_profiles = profile_devices(rows)
+        if isinstance(getattr(self, "context", None), dict):
+            self.context["host_profiles"] = host_profiles
+
         projection = {
             "schema_version": "1",
             "source_issues": source_issues,
             "source": "tool_calls.jsonl",
             "device_count": len(rows),
             "devices": rows,
+            "host_profiles": host_profiles,
             "markdown_service_rows": markdown_rows,
             "note": (
                 "Deterministic evidence projection; raw outputs remain in tool_calls.jsonl. "

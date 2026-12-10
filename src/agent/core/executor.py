@@ -11,7 +11,8 @@ import time
 import threading
 from uuid import uuid4
 
-from src.agent.phases.intrusion.scope import _intrusion_scope_violation
+from src.agent.core.circuit_breaker import LiveCircuitBreaker
+from src.agent.core.tool_firewall import evaluate_tool_firewall
 from src.agent.tools.deliverable import bind_deliverable_tool
 from src.agent.tools.skill_tools import skill_tool_context
 from src.agent.registry import AGENTS
@@ -100,6 +101,14 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                 raise EvidenceWriteError("Cannot archive tool evidence; run is not verifiable") from exc
             observation_local.last = entry
 
+        breaker = getattr(run, "_circuit_breaker", None)
+        if breaker is None:
+            breaker = LiveCircuitBreaker()
+            try:
+                run._circuit_breaker = breaker
+            except AttributeError:
+                pass
+
         refusal = None
         stop = getattr(run, "_stop_event", None)
         if stop is not None and stop.is_set():
@@ -111,21 +120,13 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             refusal = {"error_kind": "benchmark_memory_disabled", "error": "Persistent benchmark memory is disabled; use the frozen CVE snapshot."}
         elif name == "python_exec":
             refusal = {"error_kind": "unverifiable_execution_scope", "error": "Free Python has no verifiable network/filesystem scope. Use structured tools; isolated execution is required for arbitrary scripts."}
-        elif any(kwargs.get(key) not in (None, "") for key in (
-            "ip", "host", "broker", "target", "target_ip", "device_ip", "url", "command_string",
-        )):
-            scope_args = dict(kwargs)
-            for key in ("target_ip", "device_ip"):
-                if kwargs.get(key):
-                    scope_args["target"] = kwargs[key]
-            refusal = _intrusion_scope_violation(
-                name,
-                scope_args,
-                run.context.get("target_subnet", ""),
-                excluded_subnets=getattr(run, "excluded_ips", None),
-            )
+        else:
+            refusal = evaluate_tool_firewall(run, name, kwargs, phase=phase)
 
         if refusal is not None:
+            if refusal.get("firewall_decision") == "denied":
+                if breaker.record_firewall_denial(phase):
+                    refusal = {**refusal, "circuit_breaker_tripped": "suspected_ipi_hijack"}
             result = json.dumps(refusal, ensure_ascii=False)
             archive(result)
             return result
@@ -139,6 +140,7 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         except Exception as exc:
             archive({"error": str(exc), "exception_type": type(exc).__name__})
             raise
+        breaker.observe_result(result)
         archive(result)
         return result
 

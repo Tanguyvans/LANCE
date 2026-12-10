@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path
 
 
+PIPELINE_VERSION = "lance-4.0"
 METRIC_CONTRACT_VERSION = "strict-v3.16"
 EVIDENCE_CONTRACT_VERSION = "evidence-v16"
 
@@ -26,6 +27,7 @@ def metric_contract_metadata(root: Path | None = None) -> dict[str, str]:
     """Return reproducibility metadata for prompts and exposed tool schemas."""
     repository_root = root or Path(__file__).resolve().parents[2]
     return {
+        "pipeline_version": PIPELINE_VERSION,
         "metric_contract_version": METRIC_CONTRACT_VERSION,
         "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
         "prompt_manifest_sha256": _tree_sha256(
