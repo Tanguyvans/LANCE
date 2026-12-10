@@ -184,3 +184,13 @@ def test_hierarchical_paired_bootstrap_and_tost_non_inferiority():
     deltas_worse = [-0.15, -0.12, -0.18, -0.14, -0.16]
     ni_bad = tost_non_inferiority(deltas_worse, margin=0.05, resamples=2000)
     assert ni_bad["non_inferior"] is False
+
+
+def test_sensitive_data_detector_matches_prefixed_snake_case_secrets():
+    from src.agent.exploit_evidence import _text_has_sensitive_data
+
+    assert _text_has_sensitive_data('{"diagnostic_token": "diag-s30-ops-token-9b41"}') is True
+    assert _text_has_sensitive_data('{"admin_secret": "gw-s30-admin-secret-4e82"}') is True
+    assert _text_has_sensitive_data('{"mqtt_telemetry_password": "Telem-S31!"}') is True
+    assert _text_has_sensitive_data('{"diagnostic_token": "redacted"}') is False
+    assert _text_has_sensitive_data('{"bypass": true, "compass": "north"}') is False
