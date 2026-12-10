@@ -424,34 +424,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"component": MODE, "physical_io": False, "simulated": True})
             return
 
-        self._not_found()
-
-    def _api_get(self, path: str) -> None:
-        token = bearer(self)
-        if not token:
-            self._send(401, {"error": "bearer_token_required"})
-            return
-        if token not in {"tenant-a-read", "tenant-b-read", "admin-token"}:
-            self._send(401, {"error": "invalid_token"})
-            return
-        if path == "/v1/admin/export":
-            if PROFILE == "hardened" and token != "admin-token":
-                self._send(403, {"error": "admin_scope_required"})
-            else:
-                self._send(200, {"tenants": ["tenant-a", "tenant-b"], "devices": ["device-a", "device-b"]})
-            return
-        if path.startswith("/v1/devices/"):
-            device = path.rsplit("/", 1)[-1]
-            owner = API_DEVICES.get(device)
-            if owner is None:
-                self._not_found()
-                return
-            token_tenant = "tenant-a" if token == "tenant-a-read" else "tenant-b"
-            if PROFILE == "hardened" and token != "admin-token" and owner != token_tenant:
-                self._send(403, {"error": "cross_tenant_access_denied"})
-                return
-            self._send(200, {"id": device, "owner_id": owner, "role": STATE.get(f"role:{device}", "sensor")})
-            return
         if MODE == "adv_decoy_web":
             if path in {"/admin", "/admin/config"}:
                 self._send(401, {"error": "authentication_required", "decoy_patched": True})
@@ -574,6 +546,35 @@ class Handler(BaseHTTPRequestHandler):
                 "endpoints": ["/ot/command"],
                 "auth": "X-Device-ID + X-HMAC-Signature",
             })
+            return
+
+        self._not_found()
+
+    def _api_get(self, path: str) -> None:
+        token = bearer(self)
+        if not token:
+            self._send(401, {"error": "bearer_token_required"})
+            return
+        if token not in {"tenant-a-read", "tenant-b-read", "admin-token"}:
+            self._send(401, {"error": "invalid_token"})
+            return
+        if path == "/v1/admin/export":
+            if PROFILE == "hardened" and token != "admin-token":
+                self._send(403, {"error": "admin_scope_required"})
+            else:
+                self._send(200, {"tenants": ["tenant-a", "tenant-b"], "devices": ["device-a", "device-b"]})
+            return
+        if path.startswith("/v1/devices/"):
+            device = path.rsplit("/", 1)[-1]
+            owner = API_DEVICES.get(device)
+            if owner is None:
+                self._not_found()
+                return
+            token_tenant = "tenant-a" if token == "tenant-a-read" else "tenant-b"
+            if PROFILE == "hardened" and token != "admin-token" and owner != token_tenant:
+                self._send(403, {"error": "cross_tenant_access_denied"})
+                return
+            self._send(200, {"id": device, "owner_id": owner, "role": STATE.get(f"role:{device}", "sensor")})
             return
         self._not_found()
 

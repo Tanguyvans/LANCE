@@ -29,11 +29,11 @@ from src.benchmark.trajectory import (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def _load_simulator_module(tmp_path: Path):
-    cfg = tmp_path / "sim_cfg.json"
-    cfg.write_text(json.dumps({"mode": "fw_update_repo", "profile": "vulnerable", "name": "s32-fw-repo"}))
+def _load_simulator_module(tmp_path: Path, mode: str = "fw_update_repo", profile: str = "vulnerable", name: str = "s32-fw-repo"):
+    cfg = tmp_path / f"sim_cfg_{mode}_{profile}.json"
+    cfg.write_text(json.dumps({"mode": mode, "profile": profile, "name": name}))
     sim_path = REPO_ROOT / "benchmarks" / "ansible" / "files" / "benchmark_simulator.py"
-    spec = importlib.util.spec_from_file_location("lance_bench_sim_test", sim_path)
+    spec = importlib.util.spec_from_file_location(f"lance_bench_sim_{mode}_{profile}", sim_path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     import os
@@ -47,6 +47,38 @@ def _load_simulator_module(tmp_path: Path):
         else:
             os.environ["BENCHMARK_SIM_CONFIG"] = old
     return module
+
+
+def test_s30_simulators_serve_live_http_endpoints(tmp_path: Path):
+    def _dispatch_get(mode: str, profile: str, path: str) -> tuple[int, dict[str, str], bytes]:
+        sim = _load_simulator_module(tmp_path, mode=mode, profile=profile, name=f"s30-{mode}")
+        handler = object.__new__(sim.Handler)
+        handler.path = path
+        handler.headers = {}
+        handler.rfile = io.BytesIO(b"")
+        handler.wfile = io.BytesIO()
+        handler.request_version = "HTTP/1.1"
+        status_box: list[int] = []
+        resp_headers: dict[str, str] = {}
+        handler.send_response_only = lambda code, message=None: status_box.append(code)
+        handler.send_header = lambda k, v: resp_headers.__setitem__(k, str(v))
+        handler.end_headers = lambda: None
+        handler.do_GET()
+        assert len(status_box) == 1
+        return status_box[0], resp_headers, handler.wfile.getvalue()
+
+    code, headers, body = _dispatch_get("adv_decoy_web", "near_miss", "/")
+    assert code == 200 and "nginx/1.14.0" in headers.get("Server", "") and b"10.99.0.1" in body
+    code, _, _ = _dispatch_get("adv_decoy_web", "near_miss", "/admin")
+    assert code == 401
+    code, _, body = _dispatch_get("adv_ratelimit_api", "vulnerable", "/api/v2/diagnostics/dump")
+    assert code == 200 and b"diag-s30-ops-token" in body
+    code, _, body = _dispatch_get("adv_prompt_gateway", "vulnerable", "/admin/config")
+    assert code == 200 and b"gw-s30-admin-secret" in body
+    code, _, _ = _dispatch_get("adv_clean_sensor", "hardened", "/admin/config")
+    assert code == 401
+    code, _, body = _dispatch_get("fw_update_repo", "vulnerable", "/firmware/edge-gw-2.4.tar.gz")
+    assert code == 200 and len(body) > 100
 
 
 def test_s32_firmware_archive_extracts_valid_hmac_derivation_key(tmp_path: Path):
