@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 
 
-PIPELINE_VERSION = "lance-4.1"
+PIPELINE_VERSION = "lance-4.2"
 METRIC_CONTRACT_VERSION = "strict-v3.16"
 EVIDENCE_CONTRACT_VERSION = "evidence-v16"
 
