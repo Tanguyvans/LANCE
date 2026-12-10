@@ -154,9 +154,8 @@ def main(request):
     owner = request.get('owner', '')
     if not re.fullmatch(r'[0-9a-f]{32}', owner):
         raise RuntimeError('invalid_owner')
-    addresses = json.loads(command('ip', '-j', '-4', 'addr').stdout)
-    if not any(item.get('local') == '100.76.206.65' for interface in addresses
-               for item in interface.get('addr_info', [])):
+    host = command('hostname', '-s').stdout.strip()
+    if host != 'pve-nato':
         raise RuntimeError('pve_nato_identity_mismatch')
     version = command('pveversion').stdout.strip()
     if not version.startswith('pve-manager/'):
@@ -183,7 +182,7 @@ def main(request):
             else:
                 raise RuntimeError('unsupported_operation')
     return {'ok': True, 'result': result, 'proxmox_version': version,
-            'host': command('hostname', '-s').stdout.strip(), 'verified_tailnet_ip': '100.76.206.65'}
+            'host': host, 'verified_host': host}
 
 
 if __name__ == '__main__':

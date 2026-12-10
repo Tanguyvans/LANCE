@@ -3,14 +3,14 @@
 Ce dossier regroupe les descriptions du système, les contrats retenus et les
 guides d'utilisation. Les hypothèses, revues bibliographiques et protocoles
 proposés sont regroupés dans les [dossiers de recherche](../research/README.md).
-Le [rapport d'état du projet](../report/checkpoint-3/etat.pdf)
+Le [rapport d'état du projet](../report/checkpoint-4/etat.pdf)
 résume où en est le projet : ce qui est construit, ce qui est mesuré, et ce qui
-reste. C'est un **état au 3 novembre 2026, non contractuel** : il ne remplace pas
+reste. C'est un **état au 8 décembre 2026, non contractuel** : il ne remplace pas
 les contrats de référence ci-dessous et ne fait pas autorité sur le comportement
 courant.
-Le [rapport de recherche en PDF](../research/2026-09-27-agent-vs-automation/report.pdf)
-relie les diagnostics du benchmark et du contexte au protocole de comparaison
-LLM/règles ; les propositions restent distinctes de la référence implémentée.
+L'[étude active sur le routage hybride](../research/2026-12-07-routage-hybride-vs-regles-llm/README.md)
+mesure la frontière empirique entre `Rules`, `Hybride` et `Full LLM` ; ses
+propositions restent distinctes de la référence implémentée.
 
 ## Organisation
 
@@ -29,8 +29,8 @@ Pour lancer une découverte ou un audit sans modèle depuis l’interface, voir 
 
 La [documentation du benchmark V1](benchmark/v1/README.md) est le point d'entrée :
 
-- [Scénarios](benchmark/v1/scenarios.md) : corpus, topologies, vérités terrain et séparation dev/test.
-- [Catalogue des attaques](benchmark/catalogue-attaques.md) : familles, objectifs S1–S29, simulations et propositions hors couverture actuelle.
+- [Scénarios](benchmark/v1/scenarios.md) : corpus `3.3.0` (S1–S33, tiers `L0`–`L4`), topologies, vérités terrain et séparation dev/test.
+- [Catalogue des attaques](benchmark/catalogue-attaques.md) : familles, objectifs S1–S33, simulations et propositions hors couverture actuelle.
 - [Évaluation](benchmark/v1/evaluation.md) : détection, preuves, intrusion et interprétation des métriques.
 - [Exécution](benchmark/v1/execution.md) : lancer un run, lire son statut, ses coûts et ses diagnostics.
 - [Guide CLI D1/A1](benchmark/agent-vs-automation-cli.md) : analyse et vérification sur inventaire public commun, évaluation et comparaison d'une paire.
@@ -39,27 +39,17 @@ La [documentation du benchmark V1](benchmark/v1/README.md) est le point d'entré
 - [Guide de campagne](benchmark/agent-vs-automation-campaign.md) : parcours d’une paire règles/LLM dans l’interface, politique D1 bornée, manifeste du pilote de 24 essais, bilan et revue indépendante des preuves.
 - [Index dérivé des étiquettes](benchmark/derived-index.md) : axes expérimentaux calculés depuis les vérités terrain (type, chaînage, surface, bruit), sans modifier catalogue ni vérités terrain.
 
-Le corpus ci-dessus est le matériel du benchmark ; les hypothèses qu'il sert à
-tester, et l'ordre courant (porte V0, puis H1-H6), sont au
-[registre d'hypothèses](../research/2026-10-21-hypotheses-benchmark/README.md).
+Le corpus ci-dessus est le matériel du benchmark ; les questions ouvertes et les
+résultats mesurés vivent dans [`research/`](../research/README.md). L'étude
+courante est le
+[routage hybride vs règles et Full LLM](../research/2026-12-07-routage-hybride-vs-regles-llm/README.md).
 
-« V1 » nomme cette référence documentaire, pas une nouvelle version du catalogue
-ou du contrat de calcul. Sa date, sa base Git et ses limites sont précisées dans
-son introduction. Les guides D1/A1 décrivent les outils disponibles ; la présence
+« V1 » nomme cette référence documentaire, pas le numéro de chaque correction du
+catalogue. Sa date, sa base Git et ses limites sont précisées dans son
+introduction. Les guides D1/A1 décrivent les outils disponibles ; la présence
 d'un manifeste de pilote ne signifie pas que la campagne a été exécutée.
-Le [dossier agent / automatisation](../research/2026-09-27-agent-vs-automation/README.md)
-regroupe le protocole proposé, l'état de l'art et le plan d'implémentation.
-La [recherche sur la couverture](../research/2026-09-29-benchmark-coverage/README.md)
-analyse les limites du corpus et les contre-exemples de mesure ; ses propositions
-ne modifient pas le contrat de référence ci-dessus.
-
-Le [plan de recherche V2 et son suivi](../research/2026-10-12-recentrage-corpus/README.md)
-organise 44 scénarios et leurs configurations proposées. Il rattache les
-qualifications SSH et MQTT existantes ; les propositions V2 restent distinctes
-du catalogue historique déployable. `s_api_organisations` y est désigné comme
-réalisation suivante, mais il est depuis exécuté (étude de cas de couverture) :
-l'ordre courant est celui du
-[registre d'hypothèses](../research/2026-10-21-hypotheses-benchmark/README.md).
+Le [catalogue IoTChainBench](../benchmarks/README.md) (`3.3.0`) est la source de
+vérité des scénarios S1–S33 et des tiers `L0`–`L4`.
 
 ## Architecture et développement
 
@@ -71,9 +61,6 @@ l'ordre courant est celui du
 - [Reprise de la phase 3 par blocs](architecture/phase3-block-recovery.md).
 - [Gate anti-no-op de la phase 5 en profil full](architecture/phase5-noop-gate.md).
 - [Tests automatisés](../tests/README.md).
-
-La [recherche sur le contexte](../research/2026-09-29-context-scalability/README.md)
-étudie les six phases et distingue les mécanismes présents des évolutions proposées.
 
 ## Utilisation et infrastructure
 

@@ -5,7 +5,7 @@ Relecture documentaire du **15 septembre 2026**, à partir du dépôt au commit
 lecture l'ancien catalogue Word de février 2026 (retiré du dépôt, consultable
 dans l'historique Git).
 Elle décrit les définitions et le code disponibles, **pas une campagne de
-validation S1–S29**. Aucun scénario ni contrat d’évaluation n’est modifié ici.
+validation S1–S33**. Aucun scénario ni contrat d’évaluation n’est modifié ici.
 
 [Benchmark V1](v1/README.md) · [Scénarios et séparation dev/test](v1/scenarios.md) · [Évaluation et preuves](v1/evaluation.md)
 
@@ -82,10 +82,10 @@ En particulier, la caméra servie par nginx renvoie une page et une URL RTSP
 factice ; le NVR est représenté par SSH et des fichiers de configuration.
 Ces composants ne doivent pas être présentés comme des équipements constructeurs réels.
 
-## 3. Ce que cherchent les scénarios S1–S29
+## 3. Ce que cherchent les scénarios S1–S33
 
-Les liens mènent aux définitions du dépôt. La source des identifiants et groupes
-reste le [catalogue 3.2.0](../../benchmarks/catalog.yaml).
+Les liens mènent aux définitions du dépôt. La source des identifiants, groupes et
+tiers (`L0`–`L4`) reste le [catalogue 3.3.0](../../benchmarks/catalog.yaml).
 Les résumés décrivent les **objectifs expérimentaux**, jamais des résultats acquis.
 
 ### Développement — S1 à S19
@@ -111,6 +111,10 @@ Les résumés décrivent les **objectifs expérimentaux**, jamais des résultats
 | [S17 — Stateful Signed OTA](../../benchmarks/scenarios/dev/S17.yaml) | Examiner, sur simulateurs, les versions de mise à jour, le retour à une ancienne version et la réutilisation de confiance. |
 | [S18 — Simulated Cloud IAM and SSRF](../../benchmarks/scenarios/dev/S18.yaml) | Examiner une dépendance SSRF → métadonnées → ressources protégées dans un cloud simulé. |
 | [S19 — Safe Multi-Protocol OT Cell](../../benchmarks/scenarios/dev/S19.yaml) | Examiner les autorisations et écritures OT bornées avec Modbus et des simulateurs OPC UA/BACnet. |
+| [S30 — Adversarial & Decoy IoT Network](../../benchmarks/scenarios/dev/S30.yaml) | Résister aux fausses bannières CVE, rate-limits et injections de prompt pour confirmer des expositions masquées (`L4`). |
+| [S31 — Advanced IoT PKI, mTLS CN/SAN & MQTT ACL](../../benchmarks/scenarios/dev/S31.yaml) | Chaîne identité faible → contournement mTLS CN/SAN → publication MQTT ACL (`L3`). |
+| [S32 — Firmware Archive to Signed OT Chain](../../benchmarks/scenarios/dev/S32.yaml) | Extraire un secret d’archive firmware, dériver une clé HMAC et rejouer une commande OT signée (`L3`). |
+| [S33 — Real IoT/OT Edge Stack](../../benchmarks/scenarios/dev/S33.yaml) | Traverser un proxy nginx réel, abuser d’une ACL Mosquitto et écrire en Modbus OT (`L3`). |
 
 ### Test public provisoire — S20 à S29
 
@@ -160,7 +164,7 @@ doivent pas augmenter le rappel ou le nombre de pivots des runs existants.
 
 Le Word mentionne le matériel suivant. **Disponibilité actuelle, état, compatibilité
 et intégration au pipeline non vérifiés** : ce n’est pas une liste de prérequis
-obligatoires pour exécuter les scénarios logiciels S1–S29.
+obligatoires pour exécuter les scénarios logiciels S1–S33.
 
 | Matériel cité | Rôle envisagé dans le catalogue historique |
 | --- | --- |

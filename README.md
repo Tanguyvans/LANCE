@@ -12,10 +12,12 @@ runs deterministic analysis and verification without an LLM. Device findings,
 evidence-based confirmations and incomplete checks appear on the graph and in
 the saved run history.
 
-The accompanying **IoTChainBench** contains 29 public scenarios with
-per-vulnerability ground truth: S1–S19 for development and S20–S29 reserved for
+The accompanying **IoTChainBench** (`benchmark_version: "3.3.0"`) contains
+**33 public scenarios** with per-vulnerability ground truth and difficulty
+tiers `L0`–`L4`: S1–S19 plus S30–S33 for development, and S20–S29 reserved for
 testing. Historical independence of the test set is not yet verified. See the
-[scenario guide](docs/benchmark/v1/scenarios.md).
+[scenario guide](docs/benchmark/v1/scenarios.md) and the
+[catalogue overview](benchmarks/README.md).
 
 ## Research objective
 
@@ -27,14 +29,15 @@ Separate the contributions of observation interpretation, initial planning,
 adaptive decisions and report writing. Any claim of reduced human effort requires
 a dedicated measurement.
 
-This is a research objective, not a demonstrated advantage. The
-[proposed evaluation protocol](research/2026-09-27-agent-vs-automation/protocol.md) defines the
-baselines, experiments and implementation work needed to assess it.
-The [D1/A1 CLI guide](docs/benchmark/agent-vs-automation-cli.md) documents the
-first implementation: analysis and verification from a shared public inventory,
-with a no-LLM policy and a separate paired comparator.
+This is a research objective, not a demonstrated advantage. The active study
+[hybrid routing vs rules and Full LLM](research/2026-12-07-routage-hybride-vs-regles-llm/README.md)
+measures that frontier on reproducible scenarios. The
+[D1/A1 CLI guide](docs/benchmark/agent-vs-automation-cli.md) documents the first
+implementation: analysis and verification from a shared public inventory, with a
+no-LLM policy and a separate paired comparator.
 
 Project goals and active priorities: [objectifs/README.md](objectifs/README.md).
+Current state report: [report/checkpoint-4/etat.pdf](report/checkpoint-4/etat.pdf).
 Experimental studies and benchmark results: [research/README.md](research/README.md).
 
 ## Quick Start
@@ -61,7 +64,7 @@ mutations require administrator access; see
 
 Follow the topology and each phase live, then compare benchmark runs:
 
-- **Audit:** potential findings, retained hypotheses and evidence-checked declarations.
+- **Audit:** potential findings, retained hypotheses and evidence-based confirmations.
 - **Intrusion:** corroborated accesses and verified paths, with explicit limits on pivot evidence, separate from audit scores.
 - **Execution:** completed, partial, failed or stopped runs, with diagnostic logs.
 - **Consumption:** tokens, elapsed time and cost, including failed attempts.
@@ -92,9 +95,8 @@ evaluation scenarios.
 
 - [Documentation index](docs/README.md)
 - [Research topics and conventions](research/README.md)
-- [Benchmark hypothesis register](research/2026-10-21-hypotheses-benchmark/README.md): the current order (V0 gate, then H1-H6), one hypothesis per family, declared coverage gaps.
-- [V2 scenario plan and progress](research/2026-10-12-recentrage-corpus/README.md): historical proposed configurations; bounded SSH and MQTT pilots are done.
-- [Research report: benchmark coverage, context and LLM contribution (PDF)](research/2026-09-27-agent-vs-automation/report.pdf) · [editable LaTeX](research/2026-09-27-agent-vs-automation/report.tex)
+- [Hybrid routing vs rules and Full LLM](research/2026-12-07-routage-hybride-vs-regles-llm/README.md): active study with measured token cuts and the Rules/Hybrid/Full frontier
+- [State report (checkpoint-4)](report/checkpoint-4/etat.pdf): project status as of 8 December 2026
 - [Benchmark, scenarios and evaluation](docs/benchmark/v1/README.md)
 - [Pipeline structure](src/agent/phases/README.md)
 - [Execution modes and app boundary](docs/architecture/run-modes.md)

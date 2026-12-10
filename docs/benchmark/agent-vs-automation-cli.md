@@ -7,8 +7,10 @@ l'exécuteur, les agrégateurs et les validateurs de preuve existants. Le mode
 Les résultats restent à mesurer sur un laboratoire ; les tests locaux utilisent
 des outils simulés et ne démontrent aucun avantage de l'IA.
 
-Voir le [protocole scientifique](../../research/2026-09-27-agent-vs-automation/protocol.md) et le
-[suivi d'implémentation](../../research/2026-09-27-agent-vs-automation/implementation-plan.md).
+Voir l'[étude active sur le routage hybride](../../research/2026-12-07-routage-hybride-vs-regles-llm/README.md)
+(mesures Rules / Hybride / Full) et le [guide de campagne](agent-vs-automation-campaign.md).
+Les anciens dossiers de protocole d'octobre 2026 ont été retirés de l'arbre de
+travail le 2026-12-08 ; ils restent dans l'historique Git.
 
 ## Entrée publique commune
 
@@ -188,8 +190,9 @@ ci-dessous utilise une politique LLM bornée, distincte des phases 3/4 complète
 Les phases, règles SSH et critères strict-v3
 de la campagne existante conservent leur comportement.
 
-Le [plan V2](../../research/2026-10-12-recentrage-corpus/README.md) définit la
-sélection scientifique ; cette section décrit les fonctions déjà implémentées.
+Le [catalogue IoTChainBench 3.3.0](../../benchmarks/README.md) définit le corpus
+courant (`L0`–`L4`, S1–S33) ; cette section décrit les fonctions déjà
+implémentées pour la qualification SSH.
 
 ### Contrat public et adaptateur D1
 
@@ -368,8 +371,10 @@ OpenSSH réside dans un clone jetable du template Debian 9000. Il n'installe auc
 runtime sur le maître, ne change ni pont, ni pare-feu, ni service de l'hôte et ne
 réinitialise aucun scénario existant. Le verrou commun couvre toute l'opération.
 
-Avant tout transfert, Ansible exige l'adresse Tailscale `100.76.206.65` de
-pve-nato. Le contrôleur de l'hyperviseur répète ce contrôle et vérifie Proxmox.
+Avant tout transfert, Ansible exige que l'hôte cible réponde au hostname court
+`pve-nato` (`hostname -s`). Le contrôleur de l'hyperviseur répète ce contrôle
+et vérifie Proxmox. Ne pas figer d'adresse Tailscale : elle change quand le
+conteneur est reconstruit (`tailscale ip -4`).
 Il réserve un VMID libre entre 7000 et 7099 et une IP disponible entre
 `192.168.100.220` et `.239`, sur le pont vmbr1 existant. Une autre charge active
 sur ce pont bloque l'allocation, à l'exception du maître identifié. Le template
@@ -493,12 +498,9 @@ ces conditions. Elle ne permet ni intervalle de confiance ni conclusion sur une
 plus-value du LLM. L'amendement des métriques, la calibration des budgets et une
 campagne indépendante restent nécessaires avant une étude confirmatoire.
 
-Le [suivi V2 consolidé](../../research/2026-10-12-recentrage-corpus/README.md#avancement-consolidé)
-rattache cette qualification existante à `s_ssh_identifiants`, sans admettre
-la campagne confirmatoire. Les références structurées sont conservées sous
-`implementation_tracking.ssh_calibration` dans le plan de recherche.
-Le bilan SSH n'atteste aucun essai MQTT ; celui-ci est consigné séparément
-ci-dessous.
+Cette qualification SSH reste une calibration bornée : elle ne constitue pas
+une campagne confirmatoire, et le bilan SSH n'atteste aucun essai MQTT ; celui-ci
+est consigné séparément ci-dessous.
 
 ### Qualification native vérifiée le 15 octobre 2026
 
@@ -545,10 +547,9 @@ la fixture et son précontrôle, sans modifier l'évaluateur ni les anciens verd
 
 Le [lancement 39239366068](https://github.com/Tanguyvans/LANCE/actions/runs/39239366068)
 a exécuté les quatre bras MQTT sur un Mosquitto réel, dans des LXC jetables de
-pve-nato, au commit `6dda69e`. Il concrétise le scénario `s_mqtt_lecture` du
-[plan V2](../../research/2026-10-12-recentrage-corpus/README.md) : deux cas
-appariés, **F0** (aucune faille) et **F1** (une faille), chacun avec les bras
-`rules` puis `llm`. La fixture ne diffère entre les postures que par une ligne
+pve-nato, au commit `6dda69e`. Il concrétise une qualification MQTT bornée sur
+deux cas appariés, **F0** (aucune faille) et **F1** (une faille), chacun avec les
+bras `rules` puis `llm`. La fixture ne diffère entre les postures que par une ligne
 d'ACL (lecture privée anonyme), et les canaris privés sont semés par un compte
 propre à la fixture, absent du briefing.
 

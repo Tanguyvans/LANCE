@@ -35,12 +35,12 @@ def test_wrong_host_rejected_before_state_or_guest_access(monkeypatch):
 
     def command(*argv, **kwargs):
         commands.append(argv)
-        return SimpleNamespace(stdout=json.dumps([{'addr_info': [{'local': '192.0.2.1'}]}]))
+        return SimpleNamespace(stdout='other-host')
 
     monkeypatch.setattr(guest, 'command', command)
     with pytest.raises(RuntimeError, match='pve_nato_identity_mismatch'):
         guest.main({'owner': OWNER, 'operation': 'cleanup'})
-    assert commands == [('ip', '-j', '-4', 'addr')]
+    assert commands == [('hostname', '-s')]
 
 
 @pytest.mark.parametrize('changes', [
@@ -209,8 +209,8 @@ def test_playbook_checks_identity_before_transfer_or_mutation():
     playbook = yaml.load((ROOT / 'benchmarks/ansible/playbooks/ssh_reference.yml').read_text(),
                          Loader=yaml.BaseLoader)
     tasks = playbook[0]['tasks']
-    assert tasks[0]['ansible.builtin.command'] == 'ip -j -4 addr'
-    assert '100.76.206.65' in tasks[1]['ansible.builtin.assert']['that'][0]
+    assert tasks[0]['ansible.builtin.command'] == 'hostname -s'
+    assert "ssh_pve_hostname.stdout == 'pve-nato'" in tasks[1]['ansible.builtin.assert']['that']
     assert 'ansible.builtin.file' in tasks[2] and 'ansible.builtin.copy' in tasks[3]
     assert tasks[4]['no_log'] == tasks[5]['no_log'] == 'true'
 
