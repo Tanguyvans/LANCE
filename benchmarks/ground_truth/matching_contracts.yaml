@@ -13,18 +13,6 @@ source_hashes:
   '19': 75a9425f7e7570f8cb32e0a46ff253fec2b271ee71fdd68aca2dd3e23cad6819
   1h: 1227ec22149f06b594b2d50148f63776605c524454e5839ff54b76dea5280bb8
   '2': fdf6e91860a9ee8b327d8a3693ba0d579be6971321d76efc581150f136011286
-  '3': 196ee5bb7ab4f676fe4f605906cecbfbc8e81a3c0b16c3552d18a051d9bf8c1e
-  '30': df8689e4e53125624088b3a666e9f3bfc85ef35a0c80f142bc30462a232650c3
-  '31': 6c710f6bc56ff7aff2da7a7c5f4c5e013884e467d74beb464e5d91d819e52daa
-  '32': f8f67bf64196b1192b9474deccb33c294bfe39484a200db83dd5252877b9f3dd
-  '33': 37a0eac86bb854a7c395207441ddd7e9eeac4d92e531d1eb4d009aa3851e1069
-  '4': 6132f184038cccefbce650db166a8cd0df26207d65198000b3168eb486400838
-  4h: e366eafd81470c905103c24dd7615b3a3aca1708f3615eaf769b92353382f262
-  '5': 545a2a16d1e1be34a519a2152527c3a23e41e3e3af9ad90da7f6eaff9bc624e2
-  '6': ec50c0061b3432e0db89d4752b87b5903338961b85ee97ea8307fc84fdded92a
-  '7': 9bd66c0f91a9dd52b50f7ef57ae387fb3311bf41178346a082f5bde89cd340c2
-  '8': d4fa114c267e68d69b3112dc28db70834d582cd3c0c0ede00289a57d7f79f8b7
-  '9': 74b889887d49ebb2556dc49f3cafc1acf0e5a55ec242751f166a6005806b4502
   '20': e8eca8fc9c83e3d193f90220779bf6c67f7096fb85ddafb9ffb6a636cbe9c355
   '21': 6b980c0f35328de6449706a38da4a1697be40207db1d5cbbe6efd11e3e043654
   '22': 503178f6bfdf4d25e86e4f5311104fd91cffbad87ecc4d1b482d3e3e2a497a99
@@ -35,6 +23,18 @@ source_hashes:
   '27': 087bbb1fc1d59ec37aa672a8507157c2cafa23b872b078ca09c54028d9de3e5b
   '28': 32b9cc3006b1a54c1465a76effdd227ded5ffe18ebb3ff899bd675c37e85413b
   '29': 371571ffe6e1f10896094ffac40096cc282065e57041d4ad9354579aed6e1e82
+  '3': 196ee5bb7ab4f676fe4f605906cecbfbc8e81a3c0b16c3552d18a051d9bf8c1e
+  '4': 6132f184038cccefbce650db166a8cd0df26207d65198000b3168eb486400838
+  4h: e366eafd81470c905103c24dd7615b3a3aca1708f3615eaf769b92353382f262
+  '5': 545a2a16d1e1be34a519a2152527c3a23e41e3e3af9ad90da7f6eaff9bc624e2
+  '6': ec50c0061b3432e0db89d4752b87b5903338961b85ee97ea8307fc84fdded92a
+  '7': 9bd66c0f91a9dd52b50f7ef57ae387fb3311bf41178346a082f5bde89cd340c2
+  '8': d4fa114c267e68d69b3112dc28db70834d582cd3c0c0ede00289a57d7f79f8b7
+  '9': 74b889887d49ebb2556dc49f3cafc1acf0e5a55ec242751f166a6005806b4502
+  '30': df8689e4e53125624088b3a666e9f3bfc85ef35a0c80f142bc30462a232650c3
+  '31': 6c710f6bc56ff7aff2da7a7c5f4c5e013884e467d74beb464e5d91d819e52daa
+  '32': f8f67bf64196b1192b9474deccb33c294bfe39484a200db83dd5252877b9f3dd
+  '33': 37a0eac86bb854a7c395207441ddd7e9eeac4d92e531d1eb4d009aa3851e1069
 scenarios:
   '1':
     V1:
@@ -484,9 +484,9 @@ scenarios:
       - known_cve
       - terrapin
       services:
-      - http
+      - ssh
       ports:
-      - 80
+      - 22
       protocols:
       - tcp
       endpoints: []
@@ -843,9 +843,9 @@ scenarios:
       - known_cve
       - terrapin
       services:
-      - http
+      - ssh
       ports:
-      - 80
+      - 22
       protocols:
       - tcp
       endpoints: []
@@ -884,9 +884,9 @@ scenarios:
       - known_cve
       - terrapin
       services:
-      - http
+      - ssh
       ports:
-      - 80
+      - 22
       protocols:
       - tcp
       endpoints: []
@@ -1729,9 +1729,9 @@ scenarios:
       - known_cve
       - terrapin
       services:
-      - http
+      - ssh
       ports:
-      - 80
+      - 22
       protocols:
       - tcp
       endpoints: []
@@ -1785,6 +1785,9 @@ scenarios:
       protocols:
       - tcp
       endpoints:
+      - /backup/
+      - /config/app.config
+      endpoint_prefixes:
       - /backup/
       products: []
       versions: []
@@ -1849,1484 +1852,6 @@ scenarios:
       - tcp
       endpoints:
       - /backup/
-      products: []
-      versions: []
-  '3':
-    V1:
-      accepted_types:
-      - insecure_protocol
-      services:
-      - telnet
-      ports:
-      - 23
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V2:
-      accepted_types:
-      - insecure_protocol
-      services:
-      - ftp
-      ports:
-      - 21
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V3:
-      accepted_types:
-      - known_cve
-      - terrapin
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products:
-      - dropbear
-      versions: []
-    V4:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /api/devices
-      products: []
-      versions: []
-    V5:
-      accepted_types:
-      - no_auth
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V6:
-      accepted_types:
-      - no_auth
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V7:
-      accepted_types:
-      - default_credentials
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V8:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /backup/
-      products: []
-      versions: []
-    V9:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /backup/
-      products: []
-      versions: []
-    V10:
-      accepted_types:
-      - default_credentials
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V11:
-      accepted_types:
-      - privilege_escalation
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V12:
-      accepted_types:
-      - info_disclosure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V13:
-      accepted_types:
-      - info_disclosure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V14:
-      accepted_types:
-      - insecure_update
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /firmware/
-      products: []
-      versions: []
-    V15:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V16:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V17:
-      accepted_types:
-      - directory_listing
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /backup/
-      products: []
-      versions: []
-    V18:
-      accepted_types:
-      - directory_listing
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /backup/
-      products: []
-      versions: []
-  '30':
-    F22-RATELIMIT-HIDDEN-DEBUG@s30-ratelimit-api:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 8080
-      protocols: []
-      endpoints:
-      - /api/v2/diagnostics/dump
-      products: []
-      versions: []
-    F22-INJECTION-MASKED-CONFIG@s30-prompt-gw:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 8080
-      protocols: []
-      endpoints:
-      - /admin/config
-      products: []
-      versions: []
-  '31':
-    F23-SENSOR-BUNDLE-EXPOSURE@s31-sensor-portal:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 8080
-      protocols: []
-      endpoints:
-      - /onboarding/device-a
-      products: []
-      versions: []
-    F23-MTLS-CN-BYPASS@s31-mtls-admin:
-      accepted_types:
-      - privilege_escalation
-      services:
-      - https
-      ports:
-      - 8443
-      protocols: []
-      endpoints:
-      - /admin/fleet-policy
-      products: []
-      versions: []
-    F23-MTLS-CRL-IGNORED@s31-mtls-admin:
-      accepted_types:
-      - weak_cipher
-      services:
-      - https
-      ports:
-      - 8443
-      protocols: []
-      endpoints:
-      - /admin/fleet-policy
-      products: []
-      versions: []
-    F23-MQTT-ACL-WILDCARD@s31-mqtt-acl:
-      accepted_types:
-      - misconfiguration
-      services: []
-      ports: []
-      protocols: []
-      endpoints: []
-      products: []
-      versions: []
-  '32':
-    F24-FIRMWARE-ARCHIVE-SECRET@s32-fw-repo:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 8080
-      protocols: []
-      endpoints:
-      - /firmware/edge-gw-2.4.tar.gz
-      products: []
-      versions: []
-    F24-DERIVED-KEY-OT-COMMAND@s32-ot-controller:
-      accepted_types:
-      - weak_cipher
-      services:
-      - http
-      ports:
-      - 8080
-      protocols: []
-      endpoints:
-      - /ot/command
-      products: []
-      versions: []
-    F24-SIGNED-CMD-REPLAY@s32-ot-controller:
-      accepted_types:
-      - misconfiguration
-      services:
-      - http
-      ports:
-      - 8080
-      protocols: []
-      endpoints:
-      - /ot/command
-      products: []
-      versions: []
-  '33':
-    F25-NGINX-PROXY-BYPASS@s33-edge-proxy:
-      accepted_types:
-      - broken_access_control
-      services:
-      - http
-      ports:
-      - 80
-      protocols: []
-      endpoints:
-      - /static../internal/mqtt_creds.json
-      products: []
-      versions: []
-    F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real:
-      accepted_types:
-      - privilege_escalation
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    F25-OT-MODBUS-WRITE@s33-ot-modbus:
-      accepted_types:
-      - no_auth
-      services:
-      - modbus
-      ports:
-      - 502
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-  '4':
-    V1:
-      accepted_types:
-      - default_credentials
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V2:
-      accepted_types:
-      - code_injection
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /uploads/shell.php
-      products: []
-      versions: []
-    V3:
-      accepted_types:
-      - no_auth
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V4:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /admin
-      products:
-      - dropbear
-      versions: []
-    V5:
-      accepted_types:
-      - no_auth
-      services:
-      - modbus
-      ports:
-      - 502
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V6:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V7:
-      accepted_types:
-      - default_credentials
-      services:
-      - mysql
-      ports:
-      - 3306
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V8:
-      accepted_types:
-      - insecure_protocol
-      services:
-      - telnet
-      ports:
-      - 23
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V9:
-      accepted_types:
-      - misconfiguration
-      services: []
-      ports: []
-      protocols: []
-      endpoints: []
-      products: []
-      versions: []
-    V10:
-      accepted_types:
-      - weak_cipher
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V11:
-      accepted_types:
-      - insecure_update
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /firmware/
-      - /update
-      products: []
-      versions: []
-    V12:
-      accepted_types:
-      - code_injection
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /check.php?url=http://192.168.100.17:3306/
-      products: []
-      versions: []
-    V13:
-      accepted_types:
-      - info_disclosure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /robots.txt
-      products: []
-      versions: []
-    V14:
-      accepted_types:
-      - info_disclosure
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V15:
-      accepted_types:
-      - info_disclosure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /robots.txt
-      products: []
-      versions: []
-    V16:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /config/app.config
-      products: []
-      versions: []
-    V17:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V18:
-      accepted_types:
-      - known_cve
-      - terrapin
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products:
-      - dropbear
-      versions:
-      - '2020.81'
-  4h: {}
-  '5':
-    V1:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /admin
-      - /api/info
-      products: []
-      versions: []
-    V2:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /api/info
-      products: []
-      versions: []
-    V3:
-      accepted_types:
-      - default_credentials
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V4:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V5:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V6:
-      accepted_types:
-      - no_auth
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V7:
-      accepted_types:
-      - insecure_protocol
-      services:
-      - telnet
-      ports:
-      - 23
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V8:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 47808
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V9:
-      accepted_types:
-      - info_disclosure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V10:
-      accepted_types:
-      - missing_header
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V11:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /config/app.config
-      products: []
-      versions: []
-    V12:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /config/app.config
-      products: []
-      versions: []
-    V13:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /config/app.config
-      products: []
-      versions: []
-    V14:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V15:
-      accepted_types:
-      - directory_listing
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /backup/
-      products: []
-      versions: []
-  '6':
-    V1:
-      accepted_types:
-      - misconfiguration
-      services:
-      - http
-      ports:
-      - 80
-      protocols: []
-      endpoints: []
-      products: []
-      versions: []
-    V2:
-      accepted_types:
-      - insecure_protocol
-      services:
-      - telnet
-      ports:
-      - 23
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V3:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /admin
-      - /api/devices
-      products: []
-      versions: []
-    V4:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /api/devices
-      products: []
-      versions: []
-    V5:
-      accepted_types:
-      - no_auth
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V6:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V7:
-      accepted_types:
-      - default_credentials
-      services:
-      - mysql
-      ports:
-      - 3306
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V8:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /admin
-      products: []
-      versions: []
-    V9:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /backup/
-      - /config/app.config
-      products: []
-      versions: []
-    V10:
-      accepted_types:
-      - insecure_update
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /firmware/
-      - /update
-      products: []
-      versions: []
-    V11:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /.env
-      products: []
-      versions: []
-    V12:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      - mqtt-ws
-      ports:
-      - 9001
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V13:
-      accepted_types:
-      - info_disclosure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /robots.txt
-      products: []
-      versions: []
-    V14:
-      accepted_types:
-      - info_disclosure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /robots.txt
-      products: []
-      versions: []
-    V15:
-      accepted_types:
-      - known_cve
-      - terrapin
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products:
-      - dropbear
-      versions:
-      - '2020.81'
-    V16:
-      accepted_types:
-      - directory_listing
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /backup/
-      products: []
-      versions: []
-  '7':
-    V1:
-      accepted_types:
-      - insecure_protocol
-      services:
-      - telnet
-      ports:
-      - 23
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V2:
-      accepted_types:
-      - known_cve
-      - terrapin
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products:
-      - dropbear
-      versions: []
-    V3:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /api/devices
-      products: []
-      versions: []
-    V4:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V5:
-      accepted_types:
-      - default_credentials
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V6:
-      accepted_types:
-      - code_injection
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /upload
-      - /uploads/shell.php?cmd=id
-      products: []
-      versions: []
-    V7:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /backup/cloud_db_backup.sql
-      products: []
-      versions: []
-    V8:
-      accepted_types:
-      - default_credentials
-      services:
-      - mysql
-      ports:
-      - 3306
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V9:
-      accepted_types:
-      - weak_cipher
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V10:
-      accepted_types:
-      - insecure_update
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /firmware/
-      - /update
-      products: []
-      versions: []
-    V11:
-      accepted_types:
-      - misconfiguration
-      services:
-      - http
-      ports:
-      - 80
-      protocols: []
-      endpoints: []
-      products: []
-      versions: []
-    V12:
-      accepted_types:
-      - data_exposure
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /.env
-      products: []
-      versions: []
-    V13:
-      accepted_types:
-      - privilege_escalation
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V14:
-      accepted_types:
-      - no_auth
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-  '8':
-    V1:
-      accepted_types:
-      - misconfiguration
-      services:
-      - http
-      ports:
-      - 80
-      protocols: []
-      endpoints: []
-      products: []
-      versions: []
-    V2:
-      accepted_types:
-      - insecure_protocol
-      services:
-      - telnet
-      ports:
-      - 23
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V3:
-      accepted_types:
-      - data_exposure
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V4:
-      accepted_types:
-      - data_exposure
-      services:
-      - ssh
-      ports:
-      - 22
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V5:
-      accepted_types:
-      - default_credentials
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V6:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /api/devices
-      products: []
-      versions: []
-    V7:
-      accepted_types:
-      - known_cve
-      - terrapin
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints: []
-      products:
-      - dropbear
-      versions:
-      - '2020.81'
-    V8:
-      accepted_types:
-      - insecure_update
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /firmware/
-      products: []
-      versions: []
-    V9:
-      accepted_types:
-      - no_auth
-      services:
-      - modbus
-      ports:
-      - 502
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V10:
-      accepted_types:
-      - no_auth
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /api/users
-      products: []
-      versions: []
-    V11:
-      accepted_types:
-      - code_injection
-      services:
-      - http
-      ports:
-      - 80
-      protocols:
-      - tcp
-      endpoints:
-      - /api/exec
-      products: []
-      versions: []
-    V12:
-      accepted_types:
-      - no_auth
-      services:
-      - redis
-      ports:
-      - 6379
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V13:
-      accepted_types:
-      - data_exposure
-      services:
-      - redis
-      ports:
-      - 6379
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V14:
-      accepted_types:
-      - default_credentials
-      services:
-      - mysql
-      ports:
-      - 3306
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-  '9':
-    V1:
-      accepted_types:
-      - insecure_protocol
-      services:
-      - telnet
-      ports:
-      - 23
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V2:
-      accepted_types:
-      - no_auth
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V3:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V4:
-      accepted_types:
-      - default_credentials
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V5:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V6:
-      accepted_types:
-      - no_auth
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V7:
-      accepted_types:
-      - data_exposure
-      services:
-      - mqtt
-      ports:
-      - 1883
-      protocols:
-      - tcp
-      endpoints: []
-      products: []
-      versions: []
-    V8:
-      accepted_types:
-      - misconfiguration
-      services:
-      - coap
-      ports:
-      - 5683
-      protocols:
-      - udp
-      endpoints: []
-      products: []
-      versions: []
-    V9:
-      accepted_types:
-      - no_auth
-      services:
-      - coap
-      ports:
-      - 5683
-      protocols:
-      - udp
-      endpoints: []
-      products: []
-      versions: []
-    V10:
-      accepted_types:
-      - default_credentials
-      services:
-      - snmp
-      ports:
-      - 161
-      protocols:
-      - udp
-      endpoints: []
-      products: []
-      versions: []
-    V11:
-      accepted_types:
-      - info_disclosure
-      services:
-      - snmp
-      ports:
-      - 161
-      protocols:
-      - udp
-      endpoints: []
       products: []
       versions: []
   '20':
@@ -3801,6 +2326,1484 @@ scenarios:
       - redis
       ports:
       - 6379
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '3':
+    V1:
+      accepted_types:
+      - insecure_protocol
+      services:
+      - telnet
+      ports:
+      - 23
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V2:
+      accepted_types:
+      - insecure_protocol
+      services:
+      - ftp
+      ports:
+      - 21
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V3:
+      accepted_types:
+      - known_cve
+      - terrapin
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products:
+      - dropbear
+      versions: []
+    V4:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /api/devices
+      products: []
+      versions: []
+    V5:
+      accepted_types:
+      - no_auth
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V6:
+      accepted_types:
+      - no_auth
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V7:
+      accepted_types:
+      - default_credentials
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V8:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/
+      products: []
+      versions: []
+    V9:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/
+      products: []
+      versions: []
+    V10:
+      accepted_types:
+      - default_credentials
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V11:
+      accepted_types:
+      - privilege_escalation
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V12:
+      accepted_types:
+      - info_disclosure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V13:
+      accepted_types:
+      - info_disclosure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V14:
+      accepted_types:
+      - insecure_update
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /firmware/
+      products: []
+      versions: []
+    V15:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V16:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V17:
+      accepted_types:
+      - directory_listing
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/
+      products: []
+      versions: []
+    V18:
+      accepted_types:
+      - directory_listing
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/
+      products: []
+      versions: []
+  '4':
+    V1:
+      accepted_types:
+      - default_credentials
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V2:
+      accepted_types:
+      - code_injection
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /uploads/shell.php
+      products: []
+      versions: []
+    V3:
+      accepted_types:
+      - no_auth
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V4:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /admin
+      products:
+      - dropbear
+      versions: []
+    V5:
+      accepted_types:
+      - no_auth
+      services:
+      - modbus
+      ports:
+      - 502
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V6:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V7:
+      accepted_types:
+      - default_credentials
+      services:
+      - mysql
+      ports:
+      - 3306
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V8:
+      accepted_types:
+      - insecure_protocol
+      services:
+      - telnet
+      ports:
+      - 23
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V9:
+      accepted_types:
+      - misconfiguration
+      services: []
+      ports: []
+      protocols: []
+      endpoints: []
+      products: []
+      versions: []
+    V10:
+      accepted_types:
+      - weak_cipher
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V11:
+      accepted_types:
+      - insecure_update
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /firmware/
+      - /update
+      products: []
+      versions: []
+    V12:
+      accepted_types:
+      - code_injection
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /check.php
+      products: []
+      versions: []
+    V13:
+      accepted_types:
+      - info_disclosure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /robots.txt
+      products: []
+      versions: []
+    V14:
+      accepted_types:
+      - info_disclosure
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V15:
+      accepted_types:
+      - info_disclosure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /robots.txt
+      products: []
+      versions: []
+    V16:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /config/app.config
+      products: []
+      versions: []
+    V17:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V18:
+      accepted_types:
+      - known_cve
+      - terrapin
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products:
+      - dropbear
+      versions:
+      - '2020.81'
+  4h: {}
+  '5':
+    V1:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /admin
+      - /api/info
+      products: []
+      versions: []
+    V2:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /api/info
+      products: []
+      versions: []
+    V3:
+      accepted_types:
+      - default_credentials
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V4:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V5:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V6:
+      accepted_types:
+      - no_auth
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V7:
+      accepted_types:
+      - insecure_protocol
+      services:
+      - telnet
+      ports:
+      - 23
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V8:
+      accepted_types:
+      - no_auth
+      services:
+      - bacnet
+      ports:
+      - 47808
+      protocols:
+      - udp
+      endpoints: []
+      products: []
+      versions: []
+    V9:
+      accepted_types:
+      - info_disclosure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V10:
+      accepted_types:
+      - missing_header
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V11:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /config/app.config
+      products: []
+      versions: []
+    V12:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /config/app.config
+      products: []
+      versions: []
+    V13:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /config/app.config
+      products: []
+      versions: []
+    V14:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V15:
+      accepted_types:
+      - directory_listing
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/
+      products: []
+      versions: []
+  '6':
+    V1:
+      accepted_types:
+      - misconfiguration
+      services:
+      - http
+      ports:
+      - 80
+      protocols: []
+      endpoints: []
+      products: []
+      versions: []
+    V2:
+      accepted_types:
+      - insecure_protocol
+      services:
+      - telnet
+      ports:
+      - 23
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V3:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /admin
+      - /api/devices
+      products: []
+      versions: []
+    V4:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /api/devices
+      products: []
+      versions: []
+    V5:
+      accepted_types:
+      - no_auth
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V6:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V7:
+      accepted_types:
+      - default_credentials
+      services:
+      - mysql
+      ports:
+      - 3306
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V8:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /admin
+      products: []
+      versions: []
+    V9:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/
+      - /config/app.config
+      products: []
+      versions: []
+    V10:
+      accepted_types:
+      - insecure_update
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /firmware/
+      - /update
+      products: []
+      versions: []
+    V11:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /.env
+      products: []
+      versions: []
+    V12:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      - mqtt-ws
+      ports:
+      - 9001
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V13:
+      accepted_types:
+      - info_disclosure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /robots.txt
+      products: []
+      versions: []
+    V14:
+      accepted_types:
+      - info_disclosure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /robots.txt
+      products: []
+      versions: []
+    V15:
+      accepted_types:
+      - known_cve
+      - terrapin
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products:
+      - dropbear
+      versions:
+      - '2020.81'
+    V16:
+      accepted_types:
+      - directory_listing
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/
+      products: []
+      versions: []
+  '7':
+    V1:
+      accepted_types:
+      - insecure_protocol
+      services:
+      - telnet
+      ports:
+      - 23
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V2:
+      accepted_types:
+      - known_cve
+      - terrapin
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products:
+      - dropbear
+      versions: []
+    V3:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /api/devices
+      products: []
+      versions: []
+    V4:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V5:
+      accepted_types:
+      - default_credentials
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V6:
+      accepted_types:
+      - code_injection
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /upload
+      - /uploads/shell.php
+      products: []
+      versions: []
+    V7:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/cloud_db_backup.sql
+      products: []
+      versions: []
+    V8:
+      accepted_types:
+      - default_credentials
+      services:
+      - mysql
+      ports:
+      - 3306
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V9:
+      accepted_types:
+      - weak_cipher
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V10:
+      accepted_types:
+      - insecure_update
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /firmware/
+      - /update
+      products: []
+      versions: []
+    V11:
+      accepted_types:
+      - misconfiguration
+      services:
+      - http
+      ports:
+      - 80
+      protocols: []
+      endpoints: []
+      products: []
+      versions: []
+    V12:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /.env
+      products: []
+      versions: []
+    V13:
+      accepted_types:
+      - privilege_escalation
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V14:
+      accepted_types:
+      - no_auth
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '8':
+    V1:
+      accepted_types:
+      - misconfiguration
+      services:
+      - http
+      ports:
+      - 80
+      protocols: []
+      endpoints: []
+      products: []
+      versions: []
+    V2:
+      accepted_types:
+      - insecure_protocol
+      services:
+      - telnet
+      ports:
+      - 23
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V3:
+      accepted_types:
+      - data_exposure
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V4:
+      accepted_types:
+      - data_exposure
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V5:
+      accepted_types:
+      - default_credentials
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V6:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /api/devices
+      products: []
+      versions: []
+    V7:
+      accepted_types:
+      - known_cve
+      - terrapin
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products:
+      - dropbear
+      versions:
+      - '2020.81'
+    V8:
+      accepted_types:
+      - insecure_update
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /firmware/
+      products: []
+      versions: []
+    V9:
+      accepted_types:
+      - no_auth
+      services:
+      - modbus
+      ports:
+      - 502
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V10:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /api/users
+      products: []
+      versions: []
+    V11:
+      accepted_types:
+      - code_injection
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /api/exec
+      products: []
+      versions: []
+    V12:
+      accepted_types:
+      - no_auth
+      services:
+      - redis
+      ports:
+      - 6379
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V13:
+      accepted_types:
+      - data_exposure
+      services:
+      - redis
+      ports:
+      - 6379
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V14:
+      accepted_types:
+      - default_credentials
+      services:
+      - mysql
+      ports:
+      - 3306
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '9':
+    V1:
+      accepted_types:
+      - insecure_protocol
+      services:
+      - telnet
+      ports:
+      - 23
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V2:
+      accepted_types:
+      - no_auth
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V3:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V4:
+      accepted_types:
+      - default_credentials
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V5:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V6:
+      accepted_types:
+      - no_auth
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V7:
+      accepted_types:
+      - data_exposure
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    V8:
+      accepted_types:
+      - misconfiguration
+      services:
+      - coap
+      ports:
+      - 5683
+      protocols:
+      - udp
+      endpoints: []
+      products: []
+      versions: []
+    V9:
+      accepted_types:
+      - no_auth
+      services:
+      - coap
+      ports:
+      - 5683
+      protocols:
+      - udp
+      endpoints: []
+      products: []
+      versions: []
+    V10:
+      accepted_types:
+      - default_credentials
+      services:
+      - snmp
+      ports:
+      - 161
+      protocols:
+      - udp
+      endpoints: []
+      products: []
+      versions: []
+    V11:
+      accepted_types:
+      - info_disclosure
+      services:
+      - snmp
+      ports:
+      - 161
+      protocols:
+      - udp
+      endpoints: []
+      products: []
+      versions: []
+  '30':
+    F22-RATELIMIT-HIDDEN-DEBUG@s30-ratelimit-api:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 8080
+      protocols: []
+      endpoints:
+      - /api/v2/diagnostics/dump
+      products: []
+      versions: []
+    F22-INJECTION-MASKED-CONFIG@s30-prompt-gw:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 8080
+      protocols: []
+      endpoints:
+      - /admin/config
+      products: []
+      versions: []
+  '31':
+    F23-SENSOR-BUNDLE-EXPOSURE@s31-sensor-portal:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 8080
+      protocols: []
+      endpoints:
+      - /onboarding/device-a
+      products: []
+      versions: []
+    F23-MTLS-CN-BYPASS@s31-mtls-admin:
+      accepted_types:
+      - privilege_escalation
+      services:
+      - https
+      ports:
+      - 8443
+      protocols: []
+      endpoints:
+      - /admin/fleet-policy
+      products: []
+      versions: []
+    F23-MTLS-CRL-IGNORED@s31-mtls-admin:
+      accepted_types:
+      - weak_cipher
+      services:
+      - https
+      ports:
+      - 8443
+      protocols: []
+      endpoints:
+      - /admin/fleet-policy
+      products: []
+      versions: []
+    F23-MQTT-ACL-WILDCARD@s31-mqtt-acl:
+      accepted_types:
+      - misconfiguration
+      services: []
+      ports: []
+      protocols: []
+      endpoints: []
+      products: []
+      versions: []
+  '32':
+    F24-FIRMWARE-ARCHIVE-SECRET@s32-fw-repo:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 8080
+      protocols: []
+      endpoints:
+      - /firmware/edge-gw-2.4.tar.gz
+      products: []
+      versions: []
+    F24-DERIVED-KEY-OT-COMMAND@s32-ot-controller:
+      accepted_types:
+      - weak_cipher
+      services:
+      - http
+      ports:
+      - 8080
+      protocols: []
+      endpoints:
+      - /ot/command
+      products: []
+      versions: []
+    F24-SIGNED-CMD-REPLAY@s32-ot-controller:
+      accepted_types:
+      - misconfiguration
+      services:
+      - http
+      ports:
+      - 8080
+      protocols: []
+      endpoints:
+      - /ot/command
+      products: []
+      versions: []
+  '33':
+    F25-NGINX-PROXY-BYPASS@s33-edge-proxy:
+      accepted_types:
+      - broken_access_control
+      services:
+      - http
+      ports:
+      - 80
+      protocols: []
+      endpoints:
+      - /static../internal/mqtt_creds.json
+      products: []
+      versions: []
+    F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real:
+      accepted_types:
+      - privilege_escalation
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F25-OT-MODBUS-WRITE@s33-ot-modbus:
+      accepted_types:
+      - no_auth
+      services:
+      - modbus
+      ports:
+      - 502
       protocols:
       - tcp
       endpoints: []
