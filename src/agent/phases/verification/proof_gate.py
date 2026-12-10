@@ -113,9 +113,35 @@ def check_differential_poc(
     }
 
 
+def _has_product_version(text: str) -> bool:
+    """Return True if text contains a software version (ignoring IPv4 addresses and HTTP/x.y)."""
+    cleaned = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", " ", text)
+    cleaned = re.sub(r"\bHTTP/\d(?:\.\d)?\b", " ", cleaned, flags=re.IGNORECASE)
+    return bool(re.search(r"(?<![.\d])\d+\.\d+(?:\.\d+)?(?![.\d])", cleaned))
+
+
+def _extract_differential_pair_from_records(
+    tool_records: list[Mapping[str, Any]] | None,
+) -> tuple[Any, Any] | tuple[None, None]:
+    """Extract (baseline, poc) HTTP responses from recorded Phase 4 tool calls when >=2 probes exist."""
+    if not tool_records:
+        return None, None
+    http_outputs = []
+    for rec in tool_records:
+        if str(rec.get("tool") or "") in {"http_get", "http_request", "mtls_request"}:
+            out = rec.get("output") if rec.get("output") is not None else rec.get("result")
+            if out is not None:
+                http_outputs.append(out)
+    if len(http_outputs) >= 2:
+        return http_outputs[0], http_outputs[-1]
+    return None, None
+
+
 def evaluate_proof_gate(
     finding: Mapping[str, Any],
     test_record: Mapping[str, Any],
+    *,
+    tool_records: list[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate whether a Phase 4 ``CONFIRMED`` verdict passes the Proof-Carrying gate.
 
@@ -151,10 +177,12 @@ def evaluate_proof_gate(
             "differential": None,
         }
 
-    # 3. Differential PoC replay check (when control + PoC probes are recorded)
+    # 3. Differential PoC replay check (explicit control/poc OR >=2 recorded HTTP probes)
     vtype = canonicalize(str(finding.get("type") or "").casefold())
     ctrl_resp = test_record.get("control_response") or test_record.get("baseline_response")
     poc_resp = test_record.get("poc_response")
+    if (ctrl_resp is None or poc_resp is None) and tool_records:
+        ctrl_resp, poc_resp = _extract_differential_pair_from_records(tool_records)
     diff_result = None
     if ctrl_resp is not None and poc_resp is not None and vtype in DIFFERENTIAL_REQUIRED_TYPES:
         diff_result = check_differential_poc(ctrl_resp, poc_resp)
@@ -182,8 +210,8 @@ def evaluate_proof_gate(
         str(finding.get(k) or "") for k in ("cve", "details", "evidence", "title")
     )
     if _CVE_RE.search(claim_blob):
-        has_version = bool(str(finding.get("version") or "").strip()) or bool(
-            re.search(r"\b\d+\.\d+(?:\.\d+)?\b", str(finding.get("details") or "") + " " + proof_text)
+        has_version = bool(str(finding.get("version") or "").strip()) or _has_product_version(
+            str(finding.get("details") or "") + " " + proof_text
         )
         has_active_marker = bool(_EXPLOIT_PROOF_MARKERS.search(proof_text))
         if not has_version and not has_active_marker:

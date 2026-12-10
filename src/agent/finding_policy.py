@@ -141,21 +141,6 @@ def finding_semantic_issue(
         if service in {"ssh", "https"}:
             return "insecure_protocol requires a cleartext/insecure transport, not SSH or HTTPS"
 
-    if vuln_type in {"broken_access_control", "data_exposure"}:
-        if (
-            re.search(
-                r"(?i)(?:\b(?:401\s+unauthorized|403\s+forbidden|404\s+not\s+found)\b|"
-                r"access denied|permission denied|authentication required)",
-                details,
-            )
-            and not re.search(
-                r"(?i)(?:\b200\s+ok\b|bypassed|exfiltrated|leaked|dumped|retrieved|"
-                r"access_token|private\s+key|password|secret|root:x:|without\s+auth)",
-                details,
-            )
-        ):
-            return f"denial-only response contradicts {vuln_type} claim"
-
     if vuln_type in {"default_credentials", "default_creds", "weak_credentials"}:
         if (
             re.search(

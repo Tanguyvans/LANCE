@@ -238,8 +238,8 @@ def _web_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> 
             saw_auth_enforced = True
         elif status_code in {301, 302, 303, 307, 308} and "login" in headers_blob:
             saw_auth_enforced = True
-        elif status_code == 200 or status_code == 404 or status_code is None:
-            # Conservative: generic 200 or 404 does NOT prove hardening
+        else:
+            # Conservative: any non-auth status (200, 204, 404, 500, non-login 302, None) does NOT prove hardening
             return False
 
     return saw_http_probe and saw_auth_enforced and len(security_headers_seen) >= 2

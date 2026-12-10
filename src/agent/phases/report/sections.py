@@ -118,27 +118,54 @@ def report_llm_scope(decision_policy: str | None = None) -> str:
     return "all"
 
 
+def _card_verification_state(facts: dict) -> str:
+    raw = facts.get("recorded_verification_state") or facts.get("verification_state") or ""
+    return str(raw).strip().lower()
+
+
+def _card_host(card: dict) -> str:
+    facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+    hyp = facts.get("hypothesis") if isinstance(facts.get("hypothesis"), dict) else {}
+    access = facts.get("access") if isinstance(facts.get("access"), dict) else {}
+    for candidate in (
+        hyp.get("device_ip"),
+        hyp.get("device_id"),
+        access.get("target_ip"),
+        access.get("device_ip"),
+        access.get("device_id"),
+        facts.get("device_ip"),
+        facts.get("device_id"),
+    ):
+        if candidate:
+            return str(candidate).strip()
+    return str(card.get("key") or "")
+
+
 def should_use_llm_for_card(
     card: dict,
     scope: str,
     seen_hosts: set[str] | None = None,
 ) -> bool:
     """Return True if ``card`` should invoke the LLM under ``scope``."""
-    if card.get("kind") == "summary":
+    if card.get("kind") == "summary" or card.get("source_issue"):
         return False
     if scope == "none":
         return False
     if scope == "all":
         return True
     facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
-    vstate = str(facts.get("verification_state") or "").strip().lower()
+    vstate = _card_verification_state(facts)
     is_confirmed = vstate == "confirmed"
     if card.get("kind") == "intrusion":
-        is_confirmed = bool(facts.get("observed_access_count") or facts.get("accesses"))
+        is_confirmed = bool(
+            facts.get("access")
+            or facts.get("observed_access_count")
+            or facts.get("accesses")
+        )
     if scope == "confirmed_only":
         return is_confirmed
     if scope == "per_host":
-        host = str(facts.get("device_ip") or facts.get("device_id") or card.get("key") or "")
+        host = _card_host(card)
         if seen_hosts is not None:
             if host in seen_hosts:
                 return False
@@ -151,13 +178,20 @@ def render_deterministic_card(card: dict) -> str:
     """Render a grounded, zero-token deterministic card when LLM prose is skipped by scope."""
     title = str(card.get("title") or card.get("key") or "Section")
     facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
-    vstate = str(facts.get("verification_state") or "recorded")
-    target = str(facts.get("device_ip") or facts.get("device_id") or "target")
-    service = str(facts.get("service") or "")
-    port = facts.get("port")
+    hyp = facts.get("hypothesis") if isinstance(facts.get("hypothesis"), dict) else {}
+    vstate = _card_verification_state(facts) or "recorded"
+    target = _card_host(card) or "target"
+    service = str(hyp.get("service") or facts.get("service") or "")
+    port = hyp.get("port") if hyp.get("port") is not None else facts.get("port")
     endpoint = f"{target} ({service}:{port})" if service and port else target
-    refs = facts.get("evidence_refs") or []
-    ref_note = f" Preuves : {', '.join(str(r) for r in refs[:4])}." if refs else ""
+    refs: list[str] = list(facts.get("evidence_refs") or [])
+    if not refs and isinstance(facts.get("tests"), list):
+        for t in facts["tests"]:
+            rec = t.get("record") if isinstance(t, dict) else None
+            if isinstance(rec, dict) and isinstance(rec.get("evidence_refs"), list):
+                refs.extend(str(r) for r in rec["evidence_refs"] if r)
+    dedup_refs = list(dict.fromkeys(str(r) for r in refs if r))
+    ref_note = f" Preuves : {', '.join(dedup_refs[:4])}." if dedup_refs else ""
     return f"{title} — {endpoint} · état={vstate}.{ref_note}"
 
 
@@ -177,7 +211,7 @@ def generation_policy(provider: str, token_limit: int, *, allow_retry: bool | No
         else:
             allow_retry = True
     limits = (
-        [token_limit, max(token_limit, min(2048, token_limit * 2))]
+        [token_limit, max(token_limit, min(8192, token_limit * 2))]
         if allow_retry
         else [min(token_limit, 512)]
     )

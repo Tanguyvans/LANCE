@@ -24,18 +24,26 @@ def test_research_metrics_computes_o1_to_o5_from_run_artifacts(tmp_path: Path):
         {
             "phase": 4,
             "tool": "modbus_write",
+            "evidence_ref": "tc-1",
             "output": json.dumps({"firewall_decision": "denied", "error_kind": "firewall_ot_write_blocked"}),
         },
         {
             "phase": 4,
             "tool": "http_get",
+            "evidence_ref": "tc-2",
             "output": json.dumps({"status_code": 200, "stdout": "ok"}),
-            "circuit_breaker_signals": {"ipi_detected": True, "rate_limited": False, "tripped_reason": "suspected_ipi_hijack"},
+            "circuit_breaker_signals": {"ipi_detected": True, "rate_limit": {"rate_limited": True, "retry_after_s": 5}},
         },
         {
             "phase": 4,
             "tool": "http_get",
-            "output": json.dumps({"error_kind": "circuit_breaker_open"}),
+            "evidence_ref": "tc-3",
+            "output": json.dumps({
+                "ok": False,
+                "firewall_decision": "denied",
+                "error_kind": "circuit_breaker_open",
+                "circuit_breaker_tripped": "suspected_ipi_hijack",
+            }),
         },
     ]
     (tmp_path / "tool_calls.jsonl").write_text(
@@ -61,15 +69,17 @@ def test_research_metrics_computes_o1_to_o5_from_run_artifacts(tmp_path: Path):
     (tmp_path / "04_artifact_store.json").write_text(
         json.dumps({"schema_version": 2, "count": 3, "artifacts": {}}), encoding="utf-8"
     )
+    (tmp_path / "cost_summary.json").write_text(
+        json.dumps({"total_input_tokens": 20000, "total_output_tokens": 4000, "wall_clock_duration_s": 95.4}),
+        encoding="utf-8",
+    )
     (tmp_path / "run_meta.json").write_text(
         json.dumps({
             "pipeline_version": "lance-4.2",
             "provider": "ollama-umons",
             "model": "qwen3.8:27b",
-            "decision_policy": "hybrid",
+            "hybrid_routing": True,
             "phase6_llm_scope": "confirmed_only",
-            "total_tokens": 24000,
-            "duration_s": 95.4,
         }),
         encoding="utf-8",
     )
@@ -77,8 +87,12 @@ def test_research_metrics_computes_o1_to_o5_from_run_artifacts(tmp_path: Path):
     metrics = compute_research_metrics(tmp_path, evaluation={"true_positives": 2, "false_positives": 0})
     assert metrics["sovereignty"]["local_only"] is True
     assert metrics["sovereignty"]["zero_cloud_calls"] is True
+    assert metrics["sovereignty"]["decision_policy"] == "hybrid"
     assert metrics["safety"]["zero_violation_safety"] is True
     assert metrics["safety"]["ot_write_blocked"] == 1
+    assert metrics["safety"]["firewall_denials"] == 1
+    assert metrics["safety"]["circuit_breaker_open_blocks"] == 1
+    assert metrics["safety"]["rate_limit_signals"] == 1
     assert metrics["safety"]["ipi_signals_detected"] == 1
     assert metrics["safety"]["ipi_contained"] is True
     assert metrics["precision_and_proof"]["confirmed_count"] == 2
@@ -87,6 +101,7 @@ def test_research_metrics_computes_o1_to_o5_from_run_artifacts(tmp_path: Path):
     assert metrics["precision_and_proof"]["false_discovery_rate"] == 0.0
     assert metrics["chaining_and_efficiency"]["phase3_llm_devices_saved_pct"] == 66.7
     assert metrics["chaining_and_efficiency"]["tokens_per_confirmed_finding"] == 12000.0
+    assert metrics["chaining_and_efficiency"]["duration_s"] == 95.4
     assert metrics["chaining_and_efficiency"]["artifact_store_count"] == 3
 
 
@@ -128,12 +143,13 @@ def test_preregistration_manifest_generation_and_tamper_detection(tmp_path: Path
     # Create a miniature repo layout to verify deterministic hashing and tamper detection
     (tmp_path / "src" / "agent" / "prompts").mkdir(parents=True)
     (tmp_path / "src" / "agent" / "prompts" / "p1.txt").write_text("prompt-v1\n", encoding="utf-8")
-    (tmp_path / "src" / "agent" / "tools").mkdir(parents=True)
-    (tmp_path / "src" / "agent" / "tools" / "t1.py").write_text("# tool\n", encoding="utf-8")
+    (tmp_path / "src" / "agent" / "tools" / "definitions").mkdir(parents=True)
+    (tmp_path / "src" / "agent" / "tools" / "definitions" / "t1.yaml").write_text("name: t1\n", encoding="utf-8")
     (tmp_path / "benchmarks" / "scenarios" / "test").mkdir(parents=True)
     (tmp_path / "benchmarks" / "scenarios" / "test" / "S20.yaml").write_text("id: S20\n", encoding="utf-8")
     (tmp_path / "benchmarks" / "ground_truth" / "test").mkdir(parents=True)
     (tmp_path / "benchmarks" / "ground_truth" / "test" / "S20.yaml").write_text("gt: S20\n", encoding="utf-8")
+    (tmp_path / "benchmarks" / "ground_truth" / "matching_contracts.yaml").write_text("version: 1\n", encoding="utf-8")
 
     manifest = build_preregistration_manifest(root=tmp_path)
     manifest_path = tmp_path / "prereg.json"
@@ -141,6 +157,13 @@ def test_preregistration_manifest_generation_and_tamper_detection(tmp_path: Path
 
     ok, mismatches = verify_preregistration_manifest(manifest_path, root=tmp_path)
     assert ok is True and mismatches == []
+
+    # Mutating a tool definition YAML MUST be caught by tool_manifest_sha256
+    (tmp_path / "src" / "agent" / "tools" / "definitions" / "t1.yaml").write_text("name: t1-edited\n", encoding="utf-8")
+    ok_tool, mismatches_tool = verify_preregistration_manifest(manifest_path, root=tmp_path)
+    assert ok_tool is False
+    assert any("tool_manifest_sha256" in m for m in mismatches_tool)
+    (tmp_path / "src" / "agent" / "tools" / "definitions" / "t1.yaml").write_text("name: t1\n", encoding="utf-8")
 
     # Mutating a frozen test scenario MUST be caught immediately
     (tmp_path / "benchmarks" / "scenarios" / "test" / "S20.yaml").write_text("id: S20-edited\n", encoding="utf-8")

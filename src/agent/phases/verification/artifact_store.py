@@ -200,7 +200,7 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
 
 
 def persist_artifact_store(run_dir: Path, artifacts: list[dict]) -> Path:
-    """Persist untruncated artifacts indexed by ``artifact_ref`` to ``04_artifact_store.json``."""
+    """Persist untruncated artifacts indexed by ``artifact_ref`` to ``04_artifact_store.json`` atomically."""
     store_path = Path(run_dir) / ARTIFACT_STORE_FILENAME
     index = {
         item["artifact_ref"]: item
@@ -212,7 +212,9 @@ def persist_artifact_store(run_dir: Path, artifacts: list[dict]) -> Path:
         "count": len(index),
         "artifacts": index,
     }
-    store_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp_path = store_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp_path.replace(store_path)
     return store_path
 
 
@@ -273,7 +275,11 @@ def resolve_artifact_refs(run_dir: Path | None, kwargs: Mapping[str, Any]) -> di
 
 
 def collect_wave0_artifacts(run_dir: Path, *, max_items: int = 24, persist: bool = True) -> list[dict]:
-    """Read archived Phase 3/4/5 runner outputs from tool_calls.jsonl and return deduped artifacts."""
+    """Read archived Phase 3/4/5 runner outputs from tool_calls.jsonl and return deduped artifacts.
+
+    Retains the most recent ``max_items`` unique artifacts so later waves are never starved
+    by noisy Phase 3 responses.
+    """
     ledger = Path(run_dir) / "tool_calls.jsonl"
     if not ledger.is_file():
         return []
@@ -298,31 +304,37 @@ def collect_wave0_artifacts(run_dir: Path, *, max_items: int = 24, persist: bool
                 continue
             seen.add(ref)
             artifacts.append(item)
-            if len(artifacts) >= max_items:
-                break
-        if len(artifacts) >= max_items:
-            break
+    if len(artifacts) > max_items:
+        artifacts = artifacts[-max_items:]
     if persist and artifacts:
         persist_artifact_store(Path(run_dir), artifacts)
     return artifacts
 
 
 def format_shared_artifacts_note(artifacts: list[dict], *, max_chars: int = 2200) -> str:
-    """Format runner-verified artifacts into a compact prompt appendix with symbolic handles."""
+    """Format runner-verified artifacts into a compact prompt appendix with symbolic handles.
+
+    Truncates strictly on line boundaries so symbolic ``artifact://...`` handles are never cut.
+    """
     if not artifacts:
         return ""
-    lines = [
-        "\n\n[RUNNER-VERIFIED UPSTREAM ARTIFACTS — pass the symbolic artifact_ref handle (or token) directly in tool arguments; the runner resolves full untruncated payloads]:"
-    ]
+    header = (
+        "\n\n[RUNNER-VERIFIED UPSTREAM ARTIFACTS — pass the symbolic artifact_ref handle (or token) "
+        "directly in tool arguments; the runner resolves full untruncated payloads]:"
+    )
+    lines = [header]
+    total_len = len(header)
     for item in artifacts:
         kind = item.get("kind", "artifact")
         src = item.get("source_url") or "unknown"
         ref = item.get("evidence_ref") or ""
         handle = item.get("artifact_ref") or ""
-        # Keep short tokens visible while large PEM/OTA payloads use compact excerpt + symbolic handle
         val = str(item.get("value") or "")
         body = val if (kind == "bearer_token" and len(val) <= 180) else str(item.get("excerpt") or val[:240])
         handle_tag = f" handle={handle}" if handle else ""
-        lines.append(f"- ({kind} from {src} ref={ref}{handle_tag}): {body}")
-    rendered = "\n".join(lines)
-    return rendered[:max_chars]
+        line = f"- ({kind} from {src} ref={ref}{handle_tag}): {body}"
+        if total_len + 1 + len(line) > max_chars and len(lines) > 1:
+            break
+        lines.append(line)
+        total_len += 1 + len(line)
+    return "\n".join(lines)

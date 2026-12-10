@@ -1,9 +1,10 @@
 """External non-LLM baseline adapter: Nmap + Nuclei -> LANCE strict-v3 run artifacts.
 
 Normalizes ``nuclei -jsonl`` findings into ``03_vuln_analysis.json``,
-``04_exploitation.json``, and ``run_meta.json`` so that Nmap+Nuclei can be
-evaluated under the exact same ``strict-v3`` benchmark contract as LANCE
-``rules``, ``hybrid``, and ``llm`` policies.
+``04_exploitation.json``, ``tool_calls.jsonl``, and ``run_meta.json`` (with
+current ``metric_contract_metadata``) so that Nmap+Nuclei can be evaluated
+under the exact same ``strict-v3`` benchmark contract as LANCE ``rules``,
+``hybrid``, and ``llm`` policies.
 """
 from __future__ import annotations
 
@@ -13,7 +14,11 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-from src.benchmark.metric_contract import PIPELINE_VERSION
+from src.benchmark.metric_contract import (
+    EVIDENCE_CONTRACT_VERSION,
+    METRIC_CONTRACT_VERSION,
+    PIPELINE_VERSION,
+)
 
 _SEVERITY_MAP = {
     "critical": "CRITICAL",
@@ -92,7 +97,7 @@ def parse_nuclei_jsonl(jsonl_text: str) -> list[dict[str, Any]]:
         severity = _SEVERITY_MAP.get(str(info.get("severity") or "info").lower(), "INFO")
         ip, port, service, endpoint = _extract_host_port_service(entry)
 
-        cve_match = re.search(r"\bCVE-\d{4}-\d{4,7}\b", f"{template_id} {name}", re.IGNORECASE)
+        cves = sorted({m.upper() for m in re.findall(r"\bCVE-\d{4}-\d{4,7}\b", f"{template_id} {name}", re.IGNORECASE)})
         vuln: dict[str, Any] = {
             "id": f"NUCLEI-{idx:04d}",
             "device_id": f"host-{ip.replace('.', '-')}",
@@ -107,9 +112,10 @@ def parse_nuclei_jsonl(jsonl_text: str) -> list[dict[str, Any]]:
             "evidence": str(entry.get("matcher-name") or entry.get("matched-at") or template_id),
             "source_tool": "nuclei",
             "template_id": template_id,
+            "cve_ids": cves,
         }
-        if cve_match:
-            vuln["cve"] = cve_match.group(0).upper()
+        if cves:
+            vuln["cve"] = cves[0]
         vulns.append(vuln)
     return vulns
 
@@ -121,28 +127,47 @@ def export_nmap_nuclei_run(
     scenario_id: str | None = None,
     duration_s: float | None = None,
 ) -> dict[str, Any]:
-    """Write normalized LANCE run artifacts for a Nmap+Nuclei baseline run."""
+    """Write strict-v3 compatible LANCE run artifacts for a Nmap+Nuclei baseline run."""
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
     vulns = parse_nuclei_jsonl(nuclei_jsonl)
 
-    tests = [
-        {
+    tests: list[dict[str, Any]] = []
+    tool_records: list[dict[str, Any]] = []
+    for idx, v in enumerate(vulns, start=1):
+        ev_ref = f"nuclei-{idx:04d}"
+        is_actionable = v["severity"] != "INFO"
+        tests.append({
             "vuln_id": v["id"],
             "device_id": v["device_id"],
             "device_ip": v["device_ip"],
             "type": v["type"],
             "port": v["port"],
             "service": v["service"],
-            "status": "CONFIRMED",
-            "verified": True,
+            "cve_ids": v["cve_ids"],
+            "status": "CONFIRMED" if is_actionable else "FAILED",
+            "verified": is_actionable,
+            "evidence_level": 3 if is_actionable else 1,
             "evidence": v["evidence"],
-            "evidence_refs": [f"nuclei:{v['template_id']}"],
+            "evidence_refs": [ev_ref],
             "tools_used": ["nmap", "nuclei"],
-        }
-        for v in vulns
-    ]
+        })
+        tool_records.append({
+            "phase": 4,
+            "tool": "nuclei",
+            "vuln_id": v["id"],
+            "evidence_ref": ev_ref,
+            "args": {"target": f"{v['device_ip']}:{v['port']}", "template_id": v["template_id"]},
+            "output": json.dumps({"matched": v["evidence"], "severity": v["severity"]}, ensure_ascii=False),
+        })
 
+    confirmed_count = sum(1 for t in tests if t["status"] == "CONFIRMED")
+    inconclusive_count = len(tests) - confirmed_count
+
+    (root / "tool_calls.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in tool_records) + ("\n" if tool_records else ""),
+        encoding="utf-8",
+    )
     (root / "03_vuln_analysis.json").write_text(
         json.dumps({"vulnerabilities": vulns, "source": "nmap+nuclei"}, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
@@ -153,8 +178,8 @@ def export_nmap_nuclei_run(
                 "summary": {
                     "total_tested": len(tests),
                     "candidate_count": len(tests),
-                    "confirmed": len(tests),
-                    "inconclusive": 0,
+                    "confirmed": confirmed_count,
+                    "inconclusive": inconclusive_count,
                     "errors": 0,
                 },
                 "tests": tests,
@@ -167,7 +192,9 @@ def export_nmap_nuclei_run(
     )
     meta = {
         "pipeline_version": PIPELINE_VERSION,
-        "provider": "none",
+        "metric_contract_version": METRIC_CONTRACT_VERSION,
+        "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
+        "provider": None,
         "model": "nmap+nuclei",
         "decision_policy": "external_baseline_nmap_nuclei",
         "scenario_id": scenario_id,
@@ -175,4 +202,4 @@ def export_nmap_nuclei_run(
         "duration_s": duration_s,
     }
     (root / "run_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return {"run_dir": str(root), "findings": len(vulns), "confirmed": len(tests)}
+    return {"run_dir": str(root), "findings": len(vulns), "confirmed": confirmed_count}

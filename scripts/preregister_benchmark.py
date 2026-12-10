@@ -50,6 +50,13 @@ def _hash_directory(root: Path, rel_dir: str) -> dict[str, Any]:
     }
 
 
+def _hash_optional_file(root: Path, rel_path: str) -> dict[str, Any]:
+    path = root / rel_path
+    if not path.is_file():
+        return {"path": rel_path, "present": False, "sha256": None}
+    return {"path": rel_path, "present": True, "sha256": _sha256_file(path)}
+
+
 def _git_info(root: Path) -> dict[str, Any]:
     def _run(args: list[str]) -> str:
         try:
@@ -69,13 +76,16 @@ def build_preregistration_manifest(root: Path | None = None) -> dict[str, Any]:
     """Build a deterministic SHA-256 pre-registration manifest covering test splits and contracts."""
     repo = Path(root) if root is not None else REPO_ROOT
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "created_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git": _git_info(repo),
         "metric_contract": metric_contract_metadata(repo),
         "frozen_trees": {
             "scenarios_test": _hash_directory(repo, "benchmarks/scenarios/test"),
             "ground_truth_test": _hash_directory(repo, "benchmarks/ground_truth/test"),
+        },
+        "frozen_files": {
+            "matching_contracts": _hash_optional_file(repo, "benchmarks/ground_truth/matching_contracts.yaml"),
         },
     }
 
@@ -86,17 +96,37 @@ def verify_preregistration_manifest(manifest_path: Path, root: Path | None = Non
     current = build_preregistration_manifest(root=root)
     mismatches: list[str] = []
 
-    for key in ("pipeline_version", "metric_contract_version", "evidence_contract_version", "prompt_manifest_sha256", "tool_schema_sha256"):
+    contract_keys = (
+        "pipeline_version",
+        "metric_contract_version",
+        "evidence_contract_version",
+        "prompt_manifest_sha256",
+        "tool_manifest_sha256",
+    )
+    for key in contract_keys:
         exp_val = expected.get("metric_contract", {}).get(key)
         cur_val = current.get("metric_contract", {}).get(key)
-        if exp_val != cur_val:
+        if exp_val is None or cur_val is None or exp_val != cur_val:
             mismatches.append(f"metric_contract.{key}: expected {exp_val!r}, got {cur_val!r}")
 
     for tree_name in ("scenarios_test", "ground_truth_test"):
-        exp_sha = expected.get("frozen_trees", {}).get(tree_name, {}).get("tree_sha256")
-        cur_sha = current.get("frozen_trees", {}).get(tree_name, {}).get("tree_sha256")
-        if exp_sha != cur_sha:
-            mismatches.append(f"frozen_trees.{tree_name}.tree_sha256: expected {exp_sha!r}, got {cur_sha!r}")
+        exp_tree = expected.get("frozen_trees", {}).get(tree_name, {})
+        cur_tree = current.get("frozen_trees", {}).get(tree_name, {})
+        if exp_tree.get("file_count", 0) == 0 or cur_tree.get("file_count", 0) == 0:
+            mismatches.append(
+                f"frozen_trees.{tree_name}.file_count: expected >0, got expected={exp_tree.get('file_count')}, current={cur_tree.get('file_count')}"
+            )
+        elif exp_tree.get("tree_sha256") != cur_tree.get("tree_sha256"):
+            mismatches.append(
+                f"frozen_trees.{tree_name}.tree_sha256: expected {exp_tree.get('tree_sha256')!r}, got {cur_tree.get('tree_sha256')!r}"
+            )
+
+    for file_key, exp_file in (expected.get("frozen_files") or {}).items():
+        cur_file = (current.get("frozen_files") or {}).get(file_key, {})
+        if exp_file.get("sha256") != cur_file.get("sha256"):
+            mismatches.append(
+                f"frozen_files.{file_key}.sha256: expected {exp_file.get('sha256')!r}, got {cur_file.get('sha256')!r}"
+            )
 
     return len(mismatches) == 0, mismatches
 

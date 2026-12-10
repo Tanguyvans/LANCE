@@ -633,7 +633,14 @@ class VerificationPhase:
             return new_count
 
         def _task_is_confirmed(task: dict) -> bool:
-            out_file = self.run_dir / str(task.get("output_file") or "")
+            vuln = task.get("vuln") if isinstance(task, dict) else None
+            if not isinstance(vuln, dict):
+                return False
+            out_file = self.run_dir / _exploit_relpath(
+                vuln.get("device_id", "unknown"),
+                vuln.get("type", ""),
+                vuln.get("id", "VULN-???"),
+            )
             if not out_file.is_file():
                 return False
             try:
@@ -642,7 +649,8 @@ class VerificationPhase:
                 return False
             if not isinstance(data, dict):
                 return False
-            return bool(data.get("verified")) or str(data.get("status") or "").upper() == "CONFIRMED"
+            status_norm = str(data.get("status") or "").strip().upper()
+            return bool(data.get("verified")) or status_norm in {"CONFIRMED", "EXPLOITED", "COMPROMISED"}
 
         _refresh_shared_artifacts()
         remaining_dependent = list(wave1_tasks)
@@ -821,10 +829,11 @@ class VerificationPhase:
             if entry.get("status") == "CONFIRMED":
                 from src.agent.phases.verification.proof_gate import evaluate_proof_gate
 
-                gate = evaluate_proof_gate(vuln, entry)
+                gate = evaluate_proof_gate(vuln, entry, tool_records=records_by_vuln.get(vuln_id, []))
                 entry["proof_gate"] = gate
                 if not gate["passed"]:
                     entry["status"] = "FAILED"
+                    entry["verification_status"] = verification_state(entry)
                     entry["evidence"] = (
                         f"[proof_gate downgraded: {gate['reason']}] {entry.get('evidence', '')}"
                     ).strip()

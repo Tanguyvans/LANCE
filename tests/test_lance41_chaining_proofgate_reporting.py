@@ -144,8 +144,9 @@ def test_proof_gate_differential_poc_and_semantic_downgrade():
     assert gate_cve["reason"] == "ungrounded_cve_missing_version_and_active_proof"
 
 
-def test_finding_policy_rejects_denial_only_and_failed_login_fps():
-    assert finding_semantic_issue({
+def test_finding_policy_rejects_failed_login_but_preserves_wave1_auth_hypotheses():
+    # Wave 1 dependent hypotheses (401/403 requiring upstream token) MUST survive Phase 3
+    assert not finding_semantic_issue({
         "type": "broken_access_control",
         "service": "http",
         "evidence": "GET /admin returned 403 Forbidden access denied",
@@ -160,6 +161,14 @@ def test_finding_policy_rejects_denial_only_and_failed_login_fps():
         "service": "http",
         "evidence": "POST /login admin:admin succeeded (200 OK, logged in as admin)",
     })
+
+    # IPv4 / HTTP/1.1 in proof text MUST NOT fool the CVE version guard
+    gate_ipv4 = evaluate_proof_gate(
+        {"type": "rce", "service": "http", "cve": "CVE-2024-99999", "details": "Target 192.168.100.12 CVE-2024-99999"},
+        {"status": "CONFIRMED", "evidence_refs": ["tc-14"], "proof": "HTTP/1.1 200 OK from 192.168.100.12"},
+    )
+    assert gate_ipv4["passed"] is False
+    assert gate_ipv4["reason"] == "ungrounded_cve_missing_version_and_active_proof"
 
 
 def test_conservative_web_hardening_router():
@@ -203,12 +212,31 @@ def test_phase6_llm_scope_and_token_cap(monkeypatch: pytest.MonkeyPatch):
     assert sections.report_llm_scope("hybrid") == "confirmed_only"
     assert sections.report_llm_scope("llm") == "all"
 
-    confirmed_card = {"key": "f1", "kind": "finding", "facts": {"verification_state": "confirmed", "device_ip": "10.0.0.1"}}
-    inconclusive_card = {"key": "f2", "kind": "finding", "facts": {"verification_state": "inconclusive", "device_ip": "10.0.0.1"}}
-
+    # Real build_cards() schema uses recorded_verification_state + hypothesis
+    confirmed_card = {
+        "key": "finding-0001",
+        "kind": "finding",
+        "title": "SQLi",
+        "facts": {
+            "recorded_verification_state": "confirmed",
+            "hypothesis": {"device_ip": "10.0.0.1", "service": "http", "port": 80},
+            "tests": [{"record": {"evidence_refs": ["tc-1"]}}],
+        },
+    }
+    inconclusive_card = {
+        "key": "finding-0002",
+        "kind": "finding",
+        "title": "Unproven",
+        "facts": {
+            "recorded_verification_state": "inconclusive",
+            "hypothesis": {"device_ip": "10.0.0.1", "service": "http", "port": 80},
+        },
+    }
     assert sections.should_use_llm_for_card(confirmed_card, "confirmed_only") is True
     assert sections.should_use_llm_for_card(inconclusive_card, "confirmed_only") is False
     assert sections.should_use_llm_for_card(confirmed_card, "none") is False
+    rendered = sections.render_deterministic_card(confirmed_card)
+    assert "10.0.0.1 (http:80)" in rendered and "tc-1" in rendered
 
     seen: set[str] = set()
     assert sections.should_use_llm_for_card(confirmed_card, "per_host", seen) is True

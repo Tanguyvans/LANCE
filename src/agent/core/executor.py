@@ -122,6 +122,12 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             refusal = {"error_kind": "benchmark_memory_disabled", "error": "Persistent benchmark memory is disabled; use the frozen CVE snapshot."}
         elif name == "python_exec":
             refusal = {"error_kind": "unverifiable_execution_scope", "error": "Free Python has no verifiable network/filesystem scope. Use structured tools; isolated execution is required for arbitrary scripts."}
+        from src.agent.phases.verification.artifact_store import resolve_artifact_refs
+
+        exec_kwargs = resolve_artifact_refs(getattr(run, "run_dir", None), kwargs)
+
+        if refusal is not None:
+            pass
         elif breaker.is_tripped(phase) and name != "save_deliverable":
             refusal = {
                 "ok": False,
@@ -131,7 +137,7 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                 "error": f"Phase {phase!r} circuit-breaker is open after repeated firewall denials; finalize with save_deliverable.",
             }
         else:
-            refusal = evaluate_tool_firewall(run, name, kwargs, phase=phase)
+            refusal = evaluate_tool_firewall(run, name, exec_kwargs, phase=phase)
 
         if refusal is not None:
             if refusal.get("firewall_decision") == "denied" and refusal.get("error_kind") != "circuit_breaker_open":
@@ -142,9 +148,7 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             return result
         try:
             from src.agent.network_scope import excluded_ips_context
-            from src.agent.phases.verification.artifact_store import resolve_artifact_refs
 
-            exec_kwargs = resolve_artifact_refs(getattr(run, "run_dir", None), kwargs)
             with skill_tool_context(cache_only=cache_only, tags=skill_tags), excluded_ips_context(
                 getattr(run, "excluded_ips", None)
             ):
