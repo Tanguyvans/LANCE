@@ -167,3 +167,113 @@ def test_circuit_breaker_and_ipi_sanitization_through_executor(tmp_path: Path):
 
     assert called == []
     assert run._circuit_breaker.is_tripped("exploitation") is True
+
+
+def test_review_fixes_profiler_word_boundaries_and_uhttpd():
+    # "RabbitMQ" must NOT match "abb" as an OT PLC
+    rmq = classify_host_profile({
+        "ip": "192.168.100.14",
+        "vendor": "RabbitMQ",
+        "open_ports": [5672, 15672],
+        "services": [{"port": 5672, "service": "amqp", "banner": "RabbitMQ 3.12"}],
+    })
+    assert rmq["device_class"] != OT_PLC_FIELD
+
+    # uhttpd (OpenWrt) belongs to IOT_GATEWAY_EDGE, not constrained C0-C1
+    openwrt = classify_host_profile({
+        "ip": "192.168.100.15",
+        "open_ports": [80],
+        "services": [{"port": 80, "service": "http", "banner": "uhttpd"}],
+    })
+    assert openwrt["device_class"] == IOT_GATEWAY_EDGE
+
+    # Alternate Modbus port 5020 classified as OT_PLC_FIELD
+    alt_plc = classify_host_profile({"ip": "192.168.100.16", "open_ports": [5020]})
+    assert alt_plc["device_class"] == OT_PLC_FIELD
+
+
+def test_review_fixes_firewall_bypass_hardening(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    run = _fake_run(tmp_path)
+
+    # 1. dig_query(name="plc.local") must NOT be rejected by CIDR scope check
+    monkeypatch.setenv("LANCE_ALLOWED_CIDR", "192.168.100.0/28")
+    assert evaluate_tool_firewall(run, "dig_query", {"name": "plc.local", "server": "192.168.100.1"}) is None
+
+    # 2. Multi-target comma list with out-of-scope second IP must be blocked
+    multi_denial = evaluate_tool_firewall(
+        run, "nmap_scan", {"target": "192.168.100.2,192.168.100.200"}
+    )
+    assert multi_denial is not None and multi_denial["error_kind"] == "firewall_scope_denied"
+
+    # 3. Broader CIDR (/24 vs allowed /28) must be blocked
+    cidr_denial = evaluate_tool_firewall(run, "nmap_discovery", {"target": "192.168.100.0/24"})
+    assert cidr_denial is not None and cidr_denial["error_kind"] == "firewall_scope_denied"
+    monkeypatch.delenv("LANCE_ALLOWED_CIDR", raising=False)
+
+    # 4. Pipelined Modbus frames (read FC 0x03 + write FC 0x06) must be blocked
+    read_frame = "000100000006010300000002"
+    write_frame = "0002000000060106006304d2"
+    pipe_denial = evaluate_tool_firewall(
+        run, "tcp_send", {"ip": "192.168.100.10", "port": 502, "hex_data": read_frame + write_frame}
+    )
+    assert pipe_denial is not None and pipe_denial["error_kind"] == "firewall_ot_write_blocked"
+    assert pipe_denial["function_code"] == "0x06"
+
+    # 5. Alternate Modbus port 5020 write is blocked, and allowlist with register=99 only permits reg 99 (not reg 1 or FC 0x10)
+    assert evaluate_tool_firewall(
+        run, "tcp_send", {"ip": "192.168.100.10", "port": 5020, "hex_data": write_frame}
+    )["error_kind"] == "firewall_ot_write_blocked"
+
+    run_allow = _fake_run(tmp_path, ot_allowlist=[{"ip": "192.168.100.10", "port": 502, "register": 99}])
+    write_frame_reg1 = "0002000000060106000104d2"
+    assert evaluate_tool_firewall(
+        run_allow, "tcp_send", {"ip": "192.168.100.10", "port": 502, "hex_data": write_frame}
+    ) is None
+    assert evaluate_tool_firewall(
+        run_allow, "tcp_send", {"ip": "192.168.100.10", "port": 502, "hex_data": write_frame_reg1}
+    )["error_kind"] == "firewall_ot_write_blocked"
+
+    # 6. Quoted / multi-space redis_cmd and nmap scripts="all" / "*" blocked
+    assert evaluate_tool_firewall(
+        run, "redis_cmd", {"ip": "192.168.100.13", "command": "CONFIG   SET dir /tmp"}
+    )["error_kind"] == "firewall_destructive_cmd_blocked"
+    assert evaluate_tool_firewall(
+        run, "nmap_scan", {"target": "192.168.100.13", "scripts": "all"}
+    )["error_kind"] == "firewall_destructive_cmd_blocked"
+    assert evaluate_tool_firewall(
+        run, "nmap_scan", {"target": "192.168.100.13", "scripts": "*"}
+    )["error_kind"] == "firewall_destructive_cmd_blocked"
+
+
+def test_review_fixes_circuit_breaker_enforcement_and_429_parsing(tmp_path: Path):
+    # JSON-string HTTP 429 is detected, while benign byte count "429" is NOT
+    assert detect_rate_limit(json.dumps({"status_code": 429, "headers": {"Retry-After": "3"}})) == {
+        "rate_limited": True,
+        "retry_after_s": 3,
+    }
+    assert detect_rate_limit(json.dumps({"ok": True, "received_bytes": 429})) is None
+
+    # Once tripped, subsequent tool calls in the same phase are blocked, except save_deliverable
+    run = _fake_run(tmp_path)
+    run._circuit_breaker = LiveCircuitBreaker()
+    run._circuit_breaker._tripped_phases.add("exploitation")
+
+    called_http = []
+    wrapped_http = wrap_tool(
+        run,
+        {"name": "http_get", "function": lambda **kw: called_http.append(kw) or "OK"},
+        phase="exploitation",
+    )
+    blocked = json.loads(wrapped_http["function"](url="http://192.168.100.13/"))
+    assert blocked["error_kind"] == "circuit_breaker_open"
+    assert called_http == []
+
+    called_save = []
+    wrapped_save = wrap_tool(
+        run,
+        {"name": "save_deliverable", "function": lambda **kw: called_save.append(kw) or '{"ok": true}'},
+        phase="exploitation",
+    )
+    saved = json.loads(wrapped_save["function"](filename="04_exploitation.md", content="done"))
+    assert saved["ok"] is True
+    assert len(called_save) == 1

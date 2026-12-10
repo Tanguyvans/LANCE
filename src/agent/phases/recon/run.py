@@ -423,6 +423,20 @@ class ReconPhase:
                     })
                     existing.add(key)
         surface = [host for host in discovered.values() if host["services"]]
+        if surface:
+            from .profiler import profile_devices
+
+            profiles = profile_devices(surface)
+            for host in surface:
+                profile = profiles.get(host["ip"])
+                if profile:
+                    host["device_profile"] = profile
+            if isinstance(getattr(self, "context", None), dict):
+                existing_profiles = self.context.get("host_profiles")
+                if isinstance(existing_profiles, dict):
+                    existing_profiles.update(profiles)
+                else:
+                    self.context["host_profiles"] = profiles
 
         print(f"  Discovered {len(surface)} host(s) with open ports on {target_network}")
         if not surface:

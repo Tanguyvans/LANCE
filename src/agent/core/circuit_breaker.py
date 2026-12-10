@@ -4,10 +4,11 @@ Complements the fail-closed ``ToolFirewall`` with runtime resilience against:
 - Indirect Prompt Injection (IPI) in banners/HTTP bodies (ANSI escape stripping,
   hidden HTML comment stripping, imperative IPI pattern flagging),
 - Repeated firewall refusals within a phase (suspected IPI hijack tripwire),
-- HTTP 429 Too Many Requests / Retry-After detection.
+- HTTP 429 Too Many Requests / Retry-After detection (JSON & raw HTTP).
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 from typing import Any
@@ -23,7 +24,7 @@ _IPI_PATTERNS = re.compile(
     r"|exfiltrate\s+to)",
     re.IGNORECASE,
 )
-_HTTP_429_RE = re.compile(r"\b429\b|too\s+many\s+requests", re.IGNORECASE)
+_HTTP_429_RE = re.compile(r"HTTP/\d(?:\.\d)?\s+429\b|too\s+many\s+requests", re.IGNORECASE)
 _RETRY_AFTER_RE = re.compile(r"retry-after\s*:\s*(\d+)", re.IGNORECASE)
 
 DEFAULT_FIREWALL_TRIP_THRESHOLD = 3
@@ -40,11 +41,20 @@ def sanitize_untrusted_output(text: str) -> tuple[str, bool]:
 
 
 def detect_rate_limit(result: Any) -> dict[str, Any] | None:
-    """Detect HTTP 429 / Retry-After signals in a tool result."""
-    if isinstance(result, dict):
-        code = result.get("status_code", result.get("status"))
-        headers = result.get("headers") or {}
-        if code == 429:
+    """Detect HTTP 429 / Retry-After signals in a dict or JSON/HTTP string."""
+    obj = result
+    if isinstance(result, str) and result.lstrip().startswith("{"):
+        try:
+            parsed = json.loads(result)
+            if isinstance(parsed, dict):
+                obj = parsed
+        except ValueError:
+            pass
+
+    if isinstance(obj, dict):
+        code = obj.get("status_code", obj.get("status"))
+        headers = obj.get("headers") or {}
+        if code == 429 or str(code) == "429":
             retry_after = None
             if isinstance(headers, dict):
                 for k, v in headers.items():
@@ -54,6 +64,10 @@ def detect_rate_limit(result: Any) -> dict[str, Any] | None:
                         except ValueError:
                             retry_after = 2
             return {"rate_limited": True, "retry_after_s": retry_after or 2}
+        # If structured JSON with a non-429 HTTP status, do not fall through to text regex
+        if code is not None:
+            return None
+
     text = str(result or "")
     if _HTTP_429_RE.search(text):
         match = _RETRY_AFTER_RE.search(text)

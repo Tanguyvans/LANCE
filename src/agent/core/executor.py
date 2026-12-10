@@ -78,7 +78,7 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         evidence_ref = f"tc-{uuid4().hex}"
         claim = dict(getattr(getattr(run, "_exploit_tool_context", None), "vulnerability", None) or {})
 
-        def archive(result):
+        def archive(result, *, signals=None):
             # Context belongs to the claim. It never overrides execution facts.
             entry = {
                 **claim, "claim_context": claim,
@@ -89,6 +89,8 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                 "evidence_ref": evidence_ref, "execution_origin": "runner",
                 "decision_source": decision_source or getattr(run, "decision_policy", "llm"),
             }
+            if signals:
+                entry["circuit_breaker_signals"] = signals
             if tracker is not None and hasattr(tracker, "record_execution"):
                 failed = tool_execution_failed(name, result)
                 tracker.record_execution(started, entry["duration_s"], error=failed)
@@ -120,11 +122,19 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             refusal = {"error_kind": "benchmark_memory_disabled", "error": "Persistent benchmark memory is disabled; use the frozen CVE snapshot."}
         elif name == "python_exec":
             refusal = {"error_kind": "unverifiable_execution_scope", "error": "Free Python has no verifiable network/filesystem scope. Use structured tools; isolated execution is required for arbitrary scripts."}
+        elif breaker.is_tripped(phase) and name != "save_deliverable":
+            refusal = {
+                "ok": False,
+                "firewall_decision": "denied",
+                "error_kind": "circuit_breaker_open",
+                "circuit_breaker_tripped": "suspected_ipi_hijack",
+                "error": f"Phase {phase!r} circuit-breaker is open after repeated firewall denials; finalize with save_deliverable.",
+            }
         else:
             refusal = evaluate_tool_firewall(run, name, kwargs, phase=phase)
 
         if refusal is not None:
-            if refusal.get("firewall_decision") == "denied":
+            if refusal.get("firewall_decision") == "denied" and refusal.get("error_kind") != "circuit_breaker_open":
                 if breaker.record_firewall_denial(phase):
                     refusal = {**refusal, "circuit_breaker_tripped": "suspected_ipi_hijack"}
             result = json.dumps(refusal, ensure_ascii=False)
@@ -140,8 +150,8 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         except Exception as exc:
             archive({"error": str(exc), "exception_type": type(exc).__name__})
             raise
-        breaker.observe_result(result)
-        archive(result)
+        signals = breaker.observe_result(result)
+        archive(result, signals=signals)
         return result
 
     observation_local = threading.local()

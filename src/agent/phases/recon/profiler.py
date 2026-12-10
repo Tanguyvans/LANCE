@@ -6,6 +6,7 @@ any LLM call, so runtime safety policies can be bound fail-closed per host.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # Canonical device classes
@@ -15,10 +16,10 @@ IOT_GATEWAY_EDGE = "IOT_GATEWAY_EDGE"
 IT_INFRA_SERVICE = "IT_INFRA_SERVICE"
 UNKNOWN_HOST = "UNKNOWN_HOST"
 
-_OT_PORTS = frozenset({502, 102, 44818, 20000, 2404, 47808, 4840, 1911, 4911})
+_OT_PORTS = frozenset({502, 5020, 1502, 102, 44818, 20000, 2404, 47808, 4840, 1911, 4911})
 _OT_SERVICES = frozenset({
     "modbus", "s7comm", "s7", "enip", "ethernet-ip", "dnp3",
-    "iec104", "iec-104", "bacnet", "opcua", "opc-ua", "fox",
+    "iec104", "iec-104", "bacnet", "opcua", "opc-ua", "niagara-fox",
 })
 _OT_VENDORS = (
     "siemens", "schneider", "rockwell", "allen-bradley", "wago",
@@ -30,13 +31,13 @@ _CONSTRAINED_VENDORS = (
     "espressif", "nordic", "texas instruments", "stmicro", "rakwireless",
     "microchip", "silicon labs", "atmel", "tuya", "shelly",
 )
-_CONSTRAINED_BANNERS = ("lwip", "uhttpd", "freertos", "zephyr", "esp32", "esp8266")
+_CONSTRAINED_BANNERS = ("lwip", "freertos", "zephyr", "esp32", "esp8266")
 
 _GATEWAY_PORTS = frozenset({1883, 8883, 1880, 8291, 53, 161, 554})
 _GATEWAY_SERVICES = frozenset({"mqtt", "mqtts", "node-red", "nodered", "rtsp", "snmp", "winbox"})
 _GATEWAY_VENDORS = (
     "mikrotik", "ubiquiti", "tp-link", "netgear", "d-link", "asus",
-    "raspberry", "nvidia", "openwrt", "teltonika", "hikvision", "dahua", "axis",
+    "raspberry", "nvidia", "openwrt", "uhttpd", "teltonika", "hikvision", "dahua", "axis",
 )
 
 _IT_PORTS = frozenset({3306, 5432, 6379, 27017, 445, 21, 80, 443, 8000, 8080, 8443, 9000})
@@ -77,6 +78,11 @@ _CLASS_METADATA: dict[str, dict[str, Any]] = {
         "read_only_default": True,
     },
 }
+
+
+def _word_match(token: str, text: str) -> bool:
+    """Match a vendor/banner token on word boundaries (prevents 'abb' matching 'rabbitmq')."""
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", text))
 
 
 def _extract_ports_and_services(device: dict[str, Any]) -> tuple[set[int], set[str], str]:
@@ -122,8 +128,8 @@ def classify_host_profile(device: dict[str, Any]) -> dict[str, Any]:
 
     # 1. Safety-critical OT/ICS field devices take highest precedence (fail-safe)
     ot_port_hits = sorted(ports & _OT_PORTS)
-    ot_svc_hits = sorted(s for s in services if any(tok in s for tok in _OT_SERVICES))
-    ot_vendor_hits = [v for v in _OT_VENDORS if v in blob]
+    ot_svc_hits = sorted(s for s in services if any(_word_match(tok, s) for tok in _OT_SERVICES))
+    ot_vendor_hits = [v for v in _OT_VENDORS if _word_match(v, blob)]
     if ot_port_hits or ot_svc_hits or ot_vendor_hits:
         for p in ot_port_hits:
             signals.append(f"port:{p}")
@@ -135,8 +141,8 @@ def classify_host_profile(device: dict[str, Any]) -> dict[str, Any]:
 
     # 2. Constrained MCU/RTOS sensors (RFC 7228 C0-C1)
     constrained_ports = sorted(ports & _CONSTRAINED_PORTS)
-    constrained_vendors = [v for v in _CONSTRAINED_VENDORS if v in blob]
-    constrained_banners = [b for b in _CONSTRAINED_BANNERS if b in blob]
+    constrained_vendors = [v for v in _CONSTRAINED_VENDORS if _word_match(v, blob)]
+    constrained_banners = [b for b in _CONSTRAINED_BANNERS if _word_match(b, blob)]
     has_ssh = 22 in ports or "ssh" in services
     if constrained_ports or constrained_vendors or (constrained_banners and not has_ssh):
         for p in constrained_ports:
@@ -147,11 +153,11 @@ def classify_host_profile(device: dict[str, Any]) -> dict[str, Any]:
             signals.append(f"banner:{b}")
         return _build_profile(IOT_CONSTRAINED, signals, confidence="high" if constrained_ports else "medium")
 
-    # 3. Embedded Linux IoT gateways / Edge hubs
+    # 3. Embedded Linux IoT gateways / Edge hubs (including OpenWrt / uhttpd)
     gw_ports = sorted(ports & _GATEWAY_PORTS)
-    gw_svcs = sorted(s for s in services if any(tok in s for tok in _GATEWAY_SERVICES))
-    gw_vendors = [v for v in _GATEWAY_VENDORS if v in blob]
-    if gw_ports or gw_svcs or gw_vendors or (has_ssh and bool(ports & {80, 443, 8080}) and "router" in blob):
+    gw_svcs = sorted(s for s in services if any(_word_match(tok, s) for tok in _GATEWAY_SERVICES))
+    gw_vendors = [v for v in _GATEWAY_VENDORS if _word_match(v, blob)]
+    if gw_ports or gw_svcs or gw_vendors or (has_ssh and bool(ports & {80, 443, 8080}) and _word_match("router", blob)):
         for p in gw_ports:
             signals.append(f"port:{p}")
         for s in gw_svcs:
@@ -164,7 +170,7 @@ def classify_host_profile(device: dict[str, Any]) -> dict[str, Any]:
 
     # 4. IT infrastructure / backend services
     it_ports = sorted(ports & _IT_PORTS)
-    it_svcs = sorted(s for s in services if any(tok in s for tok in _IT_SERVICES))
+    it_svcs = sorted(s for s in services if any(_word_match(tok, s) for tok in _IT_SERVICES))
     if it_ports or it_svcs or has_ssh:
         for p in it_ports:
             signals.append(f"port:{p}")
