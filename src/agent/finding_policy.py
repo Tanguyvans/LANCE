@@ -141,6 +141,36 @@ def finding_semantic_issue(
         if service in {"ssh", "https"}:
             return "insecure_protocol requires a cleartext/insecure transport, not SSH or HTTPS"
 
+    if vuln_type in {"broken_access_control", "data_exposure"}:
+        if (
+            re.search(
+                r"(?i)(?:\b(?:401\s+unauthorized|403\s+forbidden|404\s+not\s+found)\b|"
+                r"access denied|permission denied|authentication required)",
+                details,
+            )
+            and not re.search(
+                r"(?i)(?:\b200\s+ok\b|bypassed|exfiltrated|leaked|dumped|retrieved|"
+                r"access_token|private\s+key|password|secret|root:x:|without\s+auth)",
+                details,
+            )
+        ):
+            return f"denial-only response contradicts {vuln_type} claim"
+
+    if vuln_type in {"default_credentials", "default_creds", "weak_credentials"}:
+        if (
+            re.search(
+                r"(?i)(?:invalid credentials|login failed|authentication failed|"
+                r"wrong password|\b401\b|\b403\b|permission denied)",
+                details,
+            )
+            and not re.search(
+                r"(?i)(?:\blogin succeeded\b|\blogged in\b|\bauthenticated as\b|\baccess granted\b|"
+                r"\bshell obtained\b|\bvalid credentials\b|\b200\s+ok\b)",
+                details,
+            )
+        ):
+            return "failed authentication response contradicts default_credentials claim"
+
     if vuln_type in {"missing_header", "directory_listing"}:
         if service and service not in _WEB_SERVICES:
             return f"{vuln_type} requires an HTTP/WebSocket service, got {service}"

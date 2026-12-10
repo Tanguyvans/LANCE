@@ -1,0 +1,202 @@
+"""Proof-Carrying Verification Gate (Differential PoC Replay & Anti-FP).
+
+Prevents ungrounded or catch-all HTTP 200 / hardened-endpoint false positives
+from being promoted to ``CONFIRMED`` during Phase 4 verification aggregation.
+
+Design principles:
+- Deterministic, zero LLM tokens, strictly grounded in recorded evidence.
+- Supports differential PoC verification (benign control vs active PoC probe):
+  if both responses are recorded and show no observable semantic delta (same
+  status, near-identical body length, no injection/exfiltration marker), the
+  claim is downgraded to ``INCONCLUSIVE``.
+- Blocks semantic contradictions via ``finding_semantic_issue()`` and rejects
+  ungrounded CVE claims when product/version evidence is absent.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Mapping
+
+from src.agent.finding_policy import finding_semantic_issue
+from src.agent.vuln_taxonomy import canonicalize
+
+DIFFERENTIAL_REQUIRED_TYPES = frozenset({
+    "sql_injection",
+    "sqli",
+    "cmd_injection",
+    "command_injection",
+    "code_injection",
+    "path_traversal",
+    "xss",
+    "ssrf",
+    "broken_access_control",
+})
+
+_EXPLOIT_PROOF_MARKERS = re.compile(
+    r"(?i)(?:uid=\d+|gid=\d+|root:x:0:0:|syntax error.*sql|sqlite3|mysql_fetch|"
+    r"pg_query|ora-\d{5}|access_token|-----begin\s+(?:rsa\s+)?private\s+key|"
+    r"-----begin\s+certificate|169\.254\.169\.254|meta-data/iam|set-cookie:|"
+    r"alert\(|<script>|/etc/passwd|flag\{|secret_key|password\s*[:=])"
+)
+_CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
+_DENIAL_ONLY_RE = re.compile(
+    r"(?i)\b(?:401\s+unauthorized|403\s+forbidden|404\s+not\s+found|"
+    r"access\s+denied|permission\s+denied|authentication\s+required|"
+    r"invalid\s+credentials|login\s+failed|not\s+authorized)\b"
+)
+
+
+def _extract_response_signature(resp: Mapping | str | None) -> dict[str, Any]:
+    if isinstance(resp, Mapping):
+        body = str(resp.get("body") or resp.get("stdout") or resp.get("text") or "")
+        status = resp.get("status_code") if resp.get("status_code") is not None else resp.get("status")
+        try:
+            status_int = int(status) if status is not None else None
+        except (TypeError, ValueError):
+            status_int = None
+        return {
+            "status_code": status_int,
+            "length": len(body),
+            "body": body,
+            "has_marker": bool(_EXPLOIT_PROOF_MARKERS.search(body)),
+        }
+    text = str(resp or "")
+    status_match = re.search(r"\bHTTP/\d(?:\.\d)?\s+(\d{3})\b|\bstatus(?:_code)?[\"']?\s*[:=]\s*(\d{3})\b", text, re.IGNORECASE)
+    status_int = int(status_match.group(1) or status_match.group(2)) if status_match else None
+    return {
+        "status_code": status_int,
+        "length": len(text),
+        "body": text,
+        "has_marker": bool(_EXPLOIT_PROOF_MARKERS.search(text)),
+    }
+
+
+def check_differential_poc(
+    control_response: Mapping | str | None,
+    poc_response: Mapping | str | None,
+) -> dict[str, Any]:
+    """Compare a benign control probe against an active PoC probe.
+
+    Returns ``{"distinguishable": bool, "reason": str, "delta": dict}``.
+    """
+    ctrl = _extract_response_signature(control_response)
+    poc = _extract_response_signature(poc_response)
+
+    status_diff = (
+        ctrl["status_code"] is not None
+        and poc["status_code"] is not None
+        and ctrl["status_code"] != poc["status_code"]
+    )
+    len_delta = abs(poc["length"] - ctrl["length"])
+    max_len = max(1, ctrl["length"], poc["length"])
+    rel_delta = len_delta / max_len
+    new_marker = poc["has_marker"] and not ctrl["has_marker"]
+
+    delta = {
+        "control_status": ctrl["status_code"],
+        "poc_status": poc["status_code"],
+        "length_delta": len_delta,
+        "relative_delta": round(rel_delta, 3),
+        "new_exploit_marker": new_marker,
+    }
+
+    if new_marker:
+        return {"distinguishable": True, "reason": "exploit_marker_absent_in_control", "delta": delta}
+    if status_diff and poc["status_code"] not in {400, 401, 403, 404, 429}:
+        return {"distinguishable": True, "reason": "status_code_transition", "delta": delta}
+    if len_delta >= 48 and rel_delta >= 0.15 and poc["status_code"] not in {401, 403, 404}:
+        return {"distinguishable": True, "reason": "significant_response_body_delta", "delta": delta}
+    return {
+        "distinguishable": False,
+        "reason": "poc_indistinguishable_from_benign_control",
+        "delta": delta,
+    }
+
+
+def evaluate_proof_gate(
+    finding: Mapping[str, Any],
+    test_record: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Evaluate whether a Phase 4 ``CONFIRMED`` verdict passes the Proof-Carrying gate.
+
+    Returns a structured verdict dict:
+    ``{"passed": bool, "verdict": "CONFIRMED" | "INCONCLUSIVE", "reason": str, "differential": dict | None}``.
+    """
+    status = str(test_record.get("status") or "").strip().upper()
+    verified = bool(test_record.get("verified"))
+    if not verified and status != "CONFIRMED":
+        return {"passed": True, "verdict": status or "INCONCLUSIVE", "reason": "not_claiming_confirmed", "differential": None}
+
+    # 1. Require at least one concrete evidence reference or structured proof
+    evidence_refs = test_record.get("evidence_refs") or []
+    proof_text = str(test_record.get("proof") or test_record.get("evidence") or test_record.get("output") or "").strip()
+    if not evidence_refs and len(proof_text) < 12:
+        return {
+            "passed": False,
+            "verdict": "INCONCLUSIVE",
+            "reason": "missing_evidence_ref_and_proof",
+            "differential": None,
+        }
+
+    # 2. Semantic contradiction guard via finding_policy
+    merged_finding = dict(finding)
+    if proof_text and not merged_finding.get("evidence"):
+        merged_finding["evidence"] = proof_text
+    semantic_err = finding_semantic_issue(merged_finding)
+    if semantic_err:
+        return {
+            "passed": False,
+            "verdict": "INCONCLUSIVE",
+            "reason": f"semantic_contradiction:{semantic_err}",
+            "differential": None,
+        }
+
+    # 3. Differential PoC replay check (when control + PoC probes are recorded)
+    vtype = canonicalize(str(finding.get("type") or "").casefold())
+    ctrl_resp = test_record.get("control_response") or test_record.get("baseline_response")
+    poc_resp = test_record.get("poc_response")
+    diff_result = None
+    if ctrl_resp is not None and poc_resp is not None and vtype in DIFFERENTIAL_REQUIRED_TYPES:
+        diff_result = check_differential_poc(ctrl_resp, poc_resp)
+        if not diff_result["distinguishable"]:
+            return {
+                "passed": False,
+                "verdict": "INCONCLUSIVE",
+                "reason": diff_result["reason"],
+                "differential": diff_result,
+            }
+
+    # 4. Catch denial-only proof text for access-control / data-exposure claims
+    if vtype in {"no_auth", "broken_access_control", "data_exposure", "default_credentials"}:
+        if proof_text and _DENIAL_ONLY_RE.search(proof_text) and not _EXPLOIT_PROOF_MARKERS.search(proof_text):
+            if not re.search(r"(?i)\b(?:200\s+ok|logged\s+in|authenticated|session\s+created|dumped|retrieved)\b", proof_text):
+                return {
+                    "passed": False,
+                    "verdict": "INCONCLUSIVE",
+                    "reason": "denial_only_response_cannot_confirm_access_flaw",
+                    "differential": diff_result,
+                }
+
+    # 5. CVE grounding guard: a CVE claim without observed product/version or exploit marker is rejected
+    claim_blob = " ".join(
+        str(finding.get(k) or "") for k in ("cve", "details", "evidence", "title")
+    )
+    if _CVE_RE.search(claim_blob):
+        has_version = bool(str(finding.get("version") or "").strip()) or bool(
+            re.search(r"\b\d+\.\d+(?:\.\d+)?\b", str(finding.get("details") or "") + " " + proof_text)
+        )
+        has_active_marker = bool(_EXPLOIT_PROOF_MARKERS.search(proof_text))
+        if not has_version and not has_active_marker:
+            return {
+                "passed": False,
+                "verdict": "INCONCLUSIVE",
+                "reason": "ungrounded_cve_missing_version_and_active_proof",
+                "differential": diff_result,
+            }
+
+    return {
+        "passed": True,
+        "verdict": "CONFIRMED",
+        "reason": "proof_gate_passed",
+        "differential": diff_result,
+    }

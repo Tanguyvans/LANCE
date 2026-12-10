@@ -96,15 +96,93 @@ def render_summary(facts: dict) -> str:
     return "\n".join(lines)
 
 
-def generation_policy(provider: str, token_limit: int) -> dict:
+VALID_REPORT_LLM_SCOPES = frozenset({"none", "confirmed_only", "per_host", "all"})
+
+
+def report_llm_scope(decision_policy: str | None = None) -> str:
+    """Resolve Phase 6 LLM scope from ``LANCE_REPORT_LLM_SCOPE`` or decision policy.
+
+    - ``none``: pure deterministic cards (0 LLM tokens in Phase 6).
+    - ``confirmed_only``: LLM prose only for confirmed findings / observed accesses.
+    - ``per_host``: at most one LLM card per host (prioritizing confirmed findings).
+    - ``all``: legacy per-card LLM prose for every card.
+    """
+    env_scope = os.environ.get("LANCE_REPORT_LLM_SCOPE", "").strip().lower()
+    if env_scope in VALID_REPORT_LLM_SCOPES:
+        return env_scope
+    policy = str(decision_policy or "").strip().lower()
+    if policy == "rules":
+        return "none"
+    if policy == "hybrid":
+        return "confirmed_only"
+    return "all"
+
+
+def should_use_llm_for_card(
+    card: dict,
+    scope: str,
+    seen_hosts: set[str] | None = None,
+) -> bool:
+    """Return True if ``card`` should invoke the LLM under ``scope``."""
+    if card.get("kind") == "summary":
+        return False
+    if scope == "none":
+        return False
+    if scope == "all":
+        return True
+    facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+    vstate = str(facts.get("verification_state") or "").strip().lower()
+    is_confirmed = vstate == "confirmed"
+    if card.get("kind") == "intrusion":
+        is_confirmed = bool(facts.get("observed_access_count") or facts.get("accesses"))
+    if scope == "confirmed_only":
+        return is_confirmed
+    if scope == "per_host":
+        host = str(facts.get("device_ip") or facts.get("device_id") or card.get("key") or "")
+        if seen_hosts is not None:
+            if host in seen_hosts:
+                return False
+            seen_hosts.add(host)
+        return True
+    return True
+
+
+def render_deterministic_card(card: dict) -> str:
+    """Render a grounded, zero-token deterministic card when LLM prose is skipped by scope."""
+    title = str(card.get("title") or card.get("key") or "Section")
+    facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+    vstate = str(facts.get("verification_state") or "recorded")
+    target = str(facts.get("device_ip") or facts.get("device_id") or "target")
+    service = str(facts.get("service") or "")
+    port = facts.get("port")
+    endpoint = f"{target} ({service}:{port})" if service and port else target
+    refs = facts.get("evidence_refs") or []
+    ref_note = f" Preuves : {', '.join(str(r) for r in refs[:4])}." if refs else ""
+    return f"{title} — {endpoint} · état={vstate}.{ref_note}"
+
+
+def generation_policy(provider: str, token_limit: int, *, allow_retry: bool | None = None) -> dict:
     """Bound prose recovery without changing analysis/verification model settings.
 
     The registered ollama / ollama-* providers use Ollama's documented
     reasoning_effort control. Other compatible APIs receive no extra option.
     """
     ollama = provider == "ollama" or provider.startswith("ollama-")
+    if allow_retry is None:
+        env_retry = os.environ.get("LANCE_REPORT_ALLOW_RETRY", "").strip().lower()
+        if env_retry in {"0", "false", "no", "off"}:
+            allow_retry = False
+        elif env_retry in {"1", "true", "yes", "on"}:
+            allow_retry = True
+        else:
+            allow_retry = True
+    limits = (
+        [token_limit, max(token_limit, min(2048, token_limit * 2))]
+        if allow_retry
+        else [min(token_limit, 512)]
+    )
     return {
-        "token_limits": [token_limit, max(token_limit, min(8192, token_limit * 2))],
+        "token_limits": limits,
         "reasoning_effort": "none" if ollama else None,
     }
 

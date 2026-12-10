@@ -142,11 +142,13 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             return result
         try:
             from src.agent.network_scope import excluded_ips_context
+            from src.agent.phases.verification.artifact_store import resolve_artifact_refs
 
+            exec_kwargs = resolve_artifact_refs(getattr(run, "run_dir", None), kwargs)
             with skill_tool_context(cache_only=cache_only, tags=skill_tags), excluded_ips_context(
                 getattr(run, "excluded_ips", None)
             ):
-                result = original(**kwargs)
+                result = original(**exec_kwargs)
         except Exception as exc:
             archive({"error": str(exc), "exception_type": type(exc).__name__})
             raise

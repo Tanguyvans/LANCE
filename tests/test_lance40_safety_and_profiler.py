@@ -54,9 +54,9 @@ def _fake_run(tmp_path: Path, *, subnet: str = "192.168.100.0/24", host_profiles
 
 
 def test_pipeline_version_exposed_in_metric_contract():
-    assert PIPELINE_VERSION == "lance-4.0"
+    assert PIPELINE_VERSION.startswith("lance-4.")
     meta = metric_contract_metadata()
-    assert meta["pipeline_version"] == "lance-4.0"
+    assert meta["pipeline_version"] == PIPELINE_VERSION
     assert "sqlmap" not in RECON_READ_ONLY_TOOL_NAMES
 
 

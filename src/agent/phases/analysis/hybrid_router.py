@@ -185,6 +185,66 @@ def _mqtt_surface_is_hardened(scan_data: Mapping | None, findings_count: int) ->
     return saw_auth_denied
 
 
+def _web_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> bool:
+    """Strictly conservative check: return True ONLY when HTTP probes prove hardening.
+
+    A plain 404 or generic 200 MUST return False (escalate to Deep-Path).
+    Returns True only when:
+    - Phase 3a ran clean HTTP/header probes with 0 findings and no timeouts/errors,
+    - Every probed HTTP response enforced authentication (401/403) or login redirect,
+    - At least two core security headers are present (CSP / X-Frame-Options / X-Content-Type-Options / HSTS),
+    - No unauthenticated 200 dynamic/API response was observed.
+    """
+    if findings_count > 0 or not _has_clean_deterministic_probes(scan_data):
+        return False
+
+    saw_http_probe = False
+    saw_auth_enforced = False
+    security_headers_seen: set[str] = set()
+    core_headers = (
+        "content-security-policy",
+        "x-frame-options",
+        "x-content-type-options",
+        "strict-transport-security",
+    )
+
+    for entry in _iter_scan_entries(scan_data):
+        tool = str(entry.get("tool") or "").strip().lower()
+        if tool not in {"http_get", "http_request", "curl_headers"}:
+            continue
+        saw_http_probe = True
+        payload = _parse_entry_payload(entry)
+        if payload.get("error") or payload.get("timed_out") is True:
+            return False
+
+        status_raw = payload.get("status_code") if payload.get("status_code") is not None else payload.get("status")
+        try:
+            status_code = int(status_raw) if status_raw is not None else None
+        except (TypeError, ValueError):
+            status_code = None
+
+        stdout = str(payload.get("stdout") or "")
+        headers_raw = payload.get("headers")
+        headers_blob = (
+            json.dumps(headers_raw, ensure_ascii=False).casefold()
+            if isinstance(headers_raw, Mapping)
+            else stdout.casefold()
+        )
+        for hdr in core_headers:
+            if hdr in headers_blob:
+                security_headers_seen.add(hdr)
+
+        if status_code in {401, 403}:
+            saw_auth_enforced = True
+        elif status_code in {301, 302, 303, 307, 308} and "login" in headers_blob:
+            saw_auth_enforced = True
+        elif status_code == 200 or status_code == 404 or status_code is None:
+            # Conservative: generic 200 or 404 does NOT prove hardening
+            return False
+
+    return saw_http_probe and saw_auth_enforced and len(security_headers_seen) >= 2
+
+
 _SERVICE_ALIASES = {
     "domain": "dns",
     "mbap": "modbus",
@@ -236,8 +296,13 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
 
     reasons: list[str] = []
 
-    if (names & WEB_API_SERVICES) or (ports & WEB_API_PORTS):
-        reasons.append("web_or_api_surface")
+    has_web = bool((names & WEB_API_SERVICES) or (ports & WEB_API_PORTS))
+    web_hardened = False
+    if has_web:
+        if _web_surface_is_hardened(scan_data, findings_count):
+            web_hardened = True
+        else:
+            reasons.append("web_or_api_surface")
 
     if (names & SEMANTIC_IOT_SERVICES) or (ports & SEMANTIC_IOT_PORTS):
         reasons.append("semantic_iot_payload")
@@ -261,8 +326,16 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
     ):
         reasons.append("pivot_or_gateway_role")
 
-    allowed_names = SIGNATURE_COVERED_SERVICES | (MQTT_SERVICES if mqtt_hardened else frozenset())
-    allowed_ports = SIGNATURE_COVERED_PORTS | (MQTT_PORTS if mqtt_hardened else frozenset())
+    allowed_names = (
+        SIGNATURE_COVERED_SERVICES
+        | (MQTT_SERVICES if mqtt_hardened else frozenset())
+        | (WEB_API_SERVICES if web_hardened else frozenset())
+    )
+    allowed_ports = (
+        SIGNATURE_COVERED_PORTS
+        | (MQTT_PORTS if mqtt_hardened else frozenset())
+        | (WEB_API_PORTS if web_hardened else frozenset())
+    )
     has_uncovered_service = bool(names - (allowed_names | WEB_API_SERVICES | SEMANTIC_IOT_SERVICES | MQTT_SERVICES))
     if has_uncovered_service and not reasons:
         reasons.append("uncovered_service_surface")
@@ -276,7 +349,9 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
         all_ports_covered = (not names) and bool(ports) and ports.issubset(allowed_ports)
         if clean_probes and (all_names_covered or all_ports_covered):
             fast_reason = (
-                "mqtt_auth_enforced_no_payload"
+                "web_auth_and_headers_enforced"
+                if web_hardened
+                else "mqtt_auth_enforced_no_payload"
                 if mqtt_hardened
                 else "hardened_signature_surface_clean"
             )

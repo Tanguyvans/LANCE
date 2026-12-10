@@ -69,6 +69,8 @@ class ReportPhase:
                     path.unlink()
             sections.write_object(self.run_dir, sections.MANIFEST, manifest)
             cards, summary = sections.build_cards(self.run_dir, getattr(self, "_run_results", {}))
+            llm_scope = sections.report_llm_scope(getattr(self, "decision_policy", None))
+            seen_llm_hosts: set[str] = set()
             manifest["expected_sections"] = len(cards) + 1
             # Extend the deadline once the workload is known; sections are
             # written sequentially, one bounded LLM call each.
@@ -84,10 +86,14 @@ class ReportPhase:
                 else:
                     card = cards[index]
                 prompt = sections.section_prompt(card)
+                use_llm = sections.should_use_llm_for_card(card, llm_scope, seen_llm_hosts)
                 token_limit = self.execution_profile.report_max_tokens
-                policy = sections.generation_policy(self.provider.provider, token_limit)
+                allow_retry = True if llm_scope == "all" else False
+                policy = sections.generation_policy(self.provider.provider, token_limit, allow_retry=allow_retry)
                 if card["kind"] == "summary":
                     policy = {"renderer": "recorded-facts-summary"}
+                elif not use_llm:
+                    policy = {"renderer": f"deterministic-scope:{llm_scope}"}
                 fingerprint = sections.digest({"card": card, "prompt": prompt,
                                                "provider": self.provider.provider, "model": self.provider.model,
                                                "generation": policy, "contract": manifest["contract"]})
@@ -110,6 +116,11 @@ class ReportPhase:
                         text = sections.render_summary(card["facts"])
                         record.update(status="usable", cause="none", text=text,
                                       text_digest=sections.digest(text), generated_by="pipeline")
+                    elif not use_llm:
+                        text = sections.render_deterministic_card(card)
+                        record.update(status="usable", cause="none", text=text,
+                                      text_digest=sections.digest(text),
+                                      generated_by=f"pipeline_scope_{llm_scope}")
                     elif len(prompt.encode("utf-8")) > sections.CONTEXT_MAX_BYTES:
                         record["cause"] = "context_too_large"
                     else:
@@ -221,6 +232,7 @@ class ReportPhase:
                 "phase6_status": status, "phase6_cause": cause, "phase6_error": phase_error,
                 "phase6_budget_exceeded": pending_budget_error is not None,
                 "phase6_report_contract": "sectioned-report", "phase6_llm": "independent_sections",
+                "phase6_llm_scope": sections.report_llm_scope(getattr(self, "decision_policy", None)),
                 "phase6_note_status": "usable" if summary_text else "unavailable",
                 "phase6_summary_source": "pipeline",
                 "phase6_analysis": "06_report_analysis.md" if summary_text else None,

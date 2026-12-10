@@ -4,6 +4,7 @@ from src.agent.core.graph_context import graph_bound, bind_graph_callable, graph
 from collections.abc import Callable
 from pathlib import Path
 import json
+import os
 import threading
 import logging
 from src.agent.phases.verification.contract import (
@@ -608,9 +609,55 @@ class VerificationPhase:
 
         wave0_tasks, wave1_tasks = split_verification_waves(exploit_tasks)
         _execute_wave(wave0_tasks)
-        if wave1_tasks and not _stop_requested():
-            shared_wave_artifacts.extend(collect_wave0_artifacts(self.run_dir))
-            _execute_wave(wave1_tasks)
+
+        # Bounded fixed-point multi-wave loop (max_waves=3 by default)
+        try:
+            max_waves = max(1, min(5, int(os.environ.get("LANCE_MAX_VERIFICATION_WAVES", "3"))))
+        except ValueError:
+            max_waves = 3
+
+        waves_executed = 1
+        seen_artifact_refs: set[str] = set()
+
+        def _refresh_shared_artifacts() -> int:
+            latest = collect_wave0_artifacts(self.run_dir)
+            new_count = 0
+            for item in latest:
+                ref = item.get("artifact_ref") or f"{item.get('kind')}:{str(item.get('value') or item.get('excerpt') or '')[:80]}"
+                if ref not in seen_artifact_refs:
+                    seen_artifact_refs.add(ref)
+                    shared_wave_artifacts.append(item)
+                    new_count += 1
+            if isinstance(getattr(self, "context", None), dict):
+                self.context["shared_artifacts"] = list(shared_wave_artifacts)
+            return new_count
+
+        def _task_is_confirmed(task: dict) -> bool:
+            out_file = self.run_dir / str(task.get("output_file") or "")
+            if not out_file.is_file():
+                return False
+            try:
+                data = json.loads(out_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return False
+            if not isinstance(data, dict):
+                return False
+            return bool(data.get("verified")) or str(data.get("status") or "").upper() == "CONFIRMED"
+
+        _refresh_shared_artifacts()
+        remaining_dependent = list(wave1_tasks)
+        while remaining_dependent and waves_executed < max_waves and not _stop_requested():
+            waves_executed += 1
+            _execute_wave(remaining_dependent)
+            new_artifacts = _refresh_shared_artifacts()
+            remaining_dependent = [t for t in remaining_dependent if not _task_is_confirmed(t)]
+            if new_artifacts == 0:
+                # Fixed point reached: no new runner-verified artifacts produced
+                break
+
+        if isinstance(getattr(self, "context", None), dict):
+            self.context["phase4_waves_executed"] = waves_executed
+            self.context["phase4_artifact_count"] = len(shared_wave_artifacts)
 
         if _stop_requested():
             self._phase4_execution_status = "stopped"
@@ -765,12 +812,23 @@ class VerificationPhase:
                     evidence_level=0,
                 ))
                 continue
-            tests.append(self._resolve_exploit_verdict(
+            entry = self._resolve_exploit_verdict(
                 vuln, exploit_file,
                 evidence_refs=refs_by_vuln.get(vuln_id, []),
                 tools_used=tools_by_vuln.get(vuln_id, []),
                 tool_records=records_by_vuln.get(vuln_id, []),
-            ))
+            )
+            if entry.get("status") == "CONFIRMED":
+                from src.agent.phases.verification.proof_gate import evaluate_proof_gate
+
+                gate = evaluate_proof_gate(vuln, entry)
+                entry["proof_gate"] = gate
+                if not gate["passed"]:
+                    entry["status"] = "FAILED"
+                    entry["evidence"] = (
+                        f"[proof_gate downgraded: {gate['reason']}] {entry.get('evidence', '')}"
+                    ).strip()
+            tests.append(entry)
 
         executed_tests = [
             test for test in tests if test.get("vuln_id", "") in scheduled_ids
