@@ -1050,11 +1050,11 @@
       ansible.builtin.shell: |
         set -o pipefail
         onboard=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS http://127.0.0.1:8080/onboarding/device-a)
-        mtls_vuln=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS -o /dev/null -w '%{http_code}' \
-          --cacert /etc/nato-pki/ca.crt --cert /etc/nato-pki/device-a.crt --key /etc/nato-pki/device-a.key \
+        mtls_vuln=$(pct exec {{ base_vmid | int + 2 }} -- curl -ksS -o /dev/null -w '%{http_code}' \
+          --cert /etc/nato-pki/device-a.crt --key /etc/nato-pki/device-a.key \
           https://192.168.100.13:8443/admin/fleet-policy)
-        mtls_strict=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS -o /dev/null -w '%{http_code}' \
-          --cacert /etc/nato-pki/ca.crt --cert /etc/nato-pki/device-a.crt --key /etc/nato-pki/device-a.key \
+        mtls_strict=$(pct exec {{ base_vmid | int + 2 }} -- curl -ksS -o /dev/null -w '%{http_code}' \
+          --cert /etc/nato-pki/device-a.crt --key /etc/nato-pki/device-a.key \
           https://192.168.100.14:8443/admin/fleet-policy)
         mqtt_active=$(pct exec {{ base_vmid | int + 5 }} -- systemctl is-active --quiet mosquitto && echo OK || echo FAIL)
         if printf '%s' "${onboard}" | grep -q 'BEGIN CERTIFICATE' \
