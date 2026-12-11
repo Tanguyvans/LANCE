@@ -388,6 +388,16 @@ def _evaluate_single_run(pipeline: Any, req: StartRequest) -> dict[str, Any]:
     try:
         from src.agent.batch import _evaluation_metrics
         from src.benchmark.evaluator import evaluate
+        from src.benchmark.metrics.target_health import (
+            TARGET_HEALTH_FILENAME,
+            capture_target_health_from_ground_truth,
+        )
+
+        if not (run_dir / TARGET_HEALTH_FILENAME).is_file():
+            try:
+                capture_target_health_from_ground_truth(run_dir, ground_truth)
+            except Exception:
+                pass
 
         result = evaluate(run_dir, ground_truth, policy="strict-v3")
         result.split = getattr(pipeline, "benchmark_split", None)

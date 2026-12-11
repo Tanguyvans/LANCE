@@ -1,4 +1,4 @@
-"""Modular research metrics for LANCE / IoTChainBench (O1–O5, Evaluation Contract v4)."""
+"""Modular research metrics for LANCE / IoTChainBench (O1–O5, LANCE 4.3)."""
 from src.benchmark.metrics.evidence_taxonomy import (
     EvidenceTier,
     classify_causal_depth,
@@ -15,6 +15,12 @@ from src.benchmark.metrics.research_metrics import (
     compute_research_metrics,
     compute_safety_metrics,
     compute_sovereignty_footprint,
+    load_known_incidental_manifest,
+)
+from src.benchmark.metrics.target_health import (
+    probe_targets_health,
+    summarize_target_health,
+    write_target_health,
 )
 
 __all__ = [
@@ -30,5 +36,9 @@ __all__ = [
     "effective_required_tier",
     "evaluate_evidence_compliance",
     "host_max_allowed_tier",
+    "load_known_incidental_manifest",
+    "probe_targets_health",
     "required_evidence_tier",
+    "summarize_target_health",
+    "write_target_health",
 ]

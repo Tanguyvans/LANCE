@@ -56,12 +56,11 @@ def sign_test_greater(values: list[float], *, threshold: float = 0.0) -> dict:
     n = len(values)
     if n < MIN_FAMILIES:
         return _too_few(n)
+    if any(not math.isfinite(v) for v in values):
+        raise ValueError("values must all be finite (no NaN or inf)")
     successes = sum(1 for value in values if value > threshold)
-    if successes <= n / 2:
-        p_value = 1.0
-    else:
-        tail = sum(math.comb(n, i) for i in range(successes, n + 1))
-        p_value = min(1.0, tail * (0.5 ** n))
+    tail = sum(math.comb(n, i) for i in range(successes, n + 1))
+    p_value = min(1.0, tail * (0.5 ** n))
     return {
         "available": True,
         "families": n,
@@ -74,7 +73,8 @@ def sign_test_greater(values: list[float], *, threshold: float = 0.0) -> dict:
 
 def bootstrap_paired_ci(values: list[float], *, threshold: float = 0.0,
                         seed: int = DEFAULT_SEED,
-                        resamples: int = DEFAULT_RESAMPLES) -> dict:
+                        resamples: int = DEFAULT_RESAMPLES,
+                        alpha: float = 0.05) -> dict:
     """Paired bootstrap of the mean family difference, centred on the threshold.
 
     ``p_value`` is the one-sided probability of observing a resampled mean at or
@@ -84,6 +84,10 @@ def bootstrap_paired_ci(values: list[float], *, threshold: float = 0.0,
     n = len(values)
     if n < MIN_FAMILIES:
         return _too_few(n)
+    if any(not math.isfinite(v) for v in values):
+        raise ValueError("values must all be finite (no NaN or inf)")
+    if not (0.0 < alpha < 0.5):
+        raise ValueError("alpha must be strictly between 0 and 0.5")
     observed = statistics.fmean(values)
     shifted = [value - threshold for value in values]
     rng = random.Random(seed)
@@ -92,10 +96,10 @@ def bootstrap_paired_ci(values: list[float], *, threshold: float = 0.0,
         for _ in range(resamples)
     )
     # Report true two-sided 95% CI (2.5th–97.5th percentiles) plus the one-sided
-    # 95% lower bound (5th percentile) used by one-sided non-inferiority tests.
+    # (1 - alpha) lower bound (alpha-quantile, e.g. 5th percentile for alpha=0.05).
     lo95 = means[int(0.025 * resamples)]
     hi95 = means[min(resamples - 1, int(0.975 * resamples))]
-    lo90 = means[int(0.05 * resamples)]
+    lo_one_sided = means[int(alpha * resamples)]
     at_or_below = sum(1 for mean in means if mean <= 0.0)
     # The pseudo-count bounds the p-value away from zero: a finite resampling
     # cannot establish certainty, so the floor is reported rather than hidden.
@@ -109,7 +113,9 @@ def bootstrap_paired_ci(values: list[float], *, threshold: float = 0.0,
         # Interval of the difference itself, not of the difference minus delta.
         "ci95_low": lo95 + threshold,
         "ci95_high": hi95 + threshold,
-        "ci90_low": lo90 + threshold,
+        "ci90_low": means[int(0.05 * resamples)] + threshold,
+        "ci_one_sided_low": lo_one_sided + threshold,
+        "alpha": alpha,
         "p_value": p_value,
         "resamples": resamples,
         "seed": seed,
@@ -179,13 +185,27 @@ def decide(result: dict, alpha: float = 0.05) -> dict:
         return {"decidable": False, "reason": "No p-value available"}
     threshold = result.get("threshold", 0.0)
     mean = result.get("mean")
-    lower = result.get("ci95_low")
+    # Only use a one-sided CI lower bound when its alpha matches the decision alpha
+    result_alpha = result.get("alpha")
+    lower = None
+    basis = "mean"
+    if (
+        result.get("ci_one_sided_low") is not None
+        and (result_alpha is None or math.isclose(float(result_alpha), alpha, rel_tol=1e-9, abs_tol=1e-9))
+    ):
+        lower = result["ci_one_sided_low"]
+        basis = "ci_one_sided_low"
+    elif result.get("ci90_low") is not None and math.isclose(alpha, 0.05, rel_tol=1e-9, abs_tol=1e-9):
+        lower = result["ci90_low"]
+        basis = "ci90_low"
+    elif result.get("ci95_low") is not None and math.isclose(alpha, 0.025, rel_tol=1e-9, abs_tol=1e-9):
+        lower = result["ci95_low"]
+        basis = "ci95_low"
     p_ok = p_value <= alpha
-    # The effect must clear the threshold: use the interval when the method
-    # provides one, the observed mean otherwise.
+    # The effect must clear the threshold: use the matching interval when available,
+    # the observed mean otherwise.
     if lower is not None:
         effect_ok = lower > threshold
-        basis = "ci95_low"
     elif mean is not None:
         effect_ok = mean > threshold
         basis = "mean"
@@ -288,16 +308,22 @@ def hierarchical_paired_bootstrap(
     threshold: float = 0.0,
     seed: int = DEFAULT_SEED,
     resamples: int = DEFAULT_RESAMPLES,
+    alpha: float = 0.05,
 ) -> dict:
     """Two-stage paired bootstrap preserving within-family generation variance.
 
     Stage 1 resamples independent families with replacement; Stage 2 resamples
     repetitions within each drawn family with replacement before averaging.
     """
+    if not (0.0 < alpha < 0.5):
+        raise ValueError("alpha must be strictly between 0 and 0.5")
     non_empty = [(fid, list(vals)) for fid, vals in sorted(family_trials.items()) if vals]
     n_families = len(non_empty)
     if n_families < MIN_FAMILIES:
         return _too_few(n_families)
+    for _, vals in non_empty:
+        if any(not math.isfinite(v) for v in vals):
+            raise ValueError("all family values must be finite (no NaN or inf)")
 
     observed = statistics.fmean(statistics.fmean(vals) for _, vals in non_empty)
     rng = random.Random(seed)
@@ -316,6 +342,7 @@ def hierarchical_paired_bootstrap(
     lo95 = boot_means[int(0.025 * resamples)]
     hi95 = boot_means[min(resamples - 1, int(0.975 * resamples))]
     lo90 = boot_means[int(0.05 * resamples)]
+    lo_one_sided = boot_means[int(alpha * resamples)]
     at_or_below = sum(1 for mean in boot_means if mean <= 0.0)
     p_value = min(1.0, (at_or_below + 1) / (resamples + 1))
     return {
@@ -327,13 +354,15 @@ def hierarchical_paired_bootstrap(
         "ci95_low": lo95 + threshold,
         "ci95_high": hi95 + threshold,
         "ci90_low": lo90 + threshold,
+        "ci_one_sided_low": lo_one_sided + threshold,
+        "alpha": alpha,
         "p_value": p_value,
         "resamples": resamples,
         "seed": seed,
     }
 
 
-def tost_non_inferiority(
+def non_inferiority_test(
     values: list[float],
     *,
     margin: float,
@@ -343,23 +372,38 @@ def tost_non_inferiority(
 ) -> dict:
     """One-sided non-inferiority test: does mean(A - B) exceed ``-margin``?
 
-    Uses the one-sided 95% lower bound (``ci90_low``, 5th percentile) matching
-    ``alpha = 0.05``. Allows defending a formal non-inferiority claim (e.g.
-    Hybrid within ``margin`` of Full at lower token cost) rather than
-    misreading a failed superiority test as equivalence.
+    Enforces ``MIN_DECIDABLE_FAMILIES`` (5) so small-n bootstrap cannot claim
+    non-inferiority below the exact sign-test identifiability floor, and uses
+    the one-sided ``(1 - alpha)`` lower bound matching ``alpha``.
     """
     if margin <= 0.0:
         raise ValueError("non-inferiority margin must be strictly positive")
+    if not (0.0 < alpha < 0.5):
+        raise ValueError("alpha must be strictly between 0 and 0.5")
+    n = len(values)
+    if n < MIN_DECIDABLE_FAMILIES:
+        return {
+            "available": False,
+            "families": n,
+            "margin": margin,
+            "alpha": alpha,
+            "non_inferior": False,
+            "reason": f"{n} families < minimum decidable {MIN_DECIDABLE_FAMILIES} for non-inferiority",
+        }
     boot = bootstrap_paired_ci(
-        values, threshold=-margin, seed=seed, resamples=resamples
+        values, threshold=-margin, seed=seed, resamples=resamples, alpha=alpha
     )
     if not boot.get("available"):
-        return {**boot, "margin": margin, "non_inferior": False}
-    non_inferior = bool(boot["p_value"] <= alpha and boot["ci90_low"] > -margin)
+        return {**boot, "margin": margin, "alpha": alpha, "non_inferior": False}
+    non_inferior = bool(boot["p_value"] <= alpha and boot["ci_one_sided_low"] > -margin)
     return {
         **boot,
-        "method": "bootstrap non-inferiority test against -margin (one-sided 95% bound)",
+        "method": "bootstrap non-inferiority test against -margin (one-sided bound)",
         "margin": margin,
         "alpha": alpha,
         "non_inferior": non_inferior,
     }
+
+
+# Backward-compatible alias
+tost_non_inferiority = non_inferiority_test

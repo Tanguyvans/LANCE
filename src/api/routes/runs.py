@@ -31,24 +31,30 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT_DIR = ROOT / "output" / "agent"
 
-_BENCHMARK_CACHE_SCHEMA = 2
+_BENCHMARK_CACHE_SCHEMA = 3
 _BENCHMARK_CACHE_INPUTS = (
     "scenario_meta.json",
     "run_meta.json",
+    "02_recon_evidence.json",
     "03_phase3_status.json",
     "03_vuln_analysis.json",
     "03_vuln_analysis_raw.json",
+    "03_hybrid_routing.json",
     "04_exploitation.json",
+    "04_hybrid_routing.json",
+    "04_artifact_store.json",
     "05_intrusion.json",
     "05_intrusion_context.json",
     "cost_summary.json",
     "tool_calls.jsonl",
+    "target_health.json",
     "benchmark_llm.json",
 )
 _COMPACT_SCORE_FIELDS = frozenset({
     "status",
     "metrics",
     "scoring_policy",
+    "lance_version",
     "metric_contract_version",
     "evidence_contract_version",
     "run_metric_contract_version",
@@ -57,6 +63,7 @@ _COMPACT_SCORE_FIELDS = frozenset({
     "metrics_compatibility_reason",
     "score_unavailable_reason",
     "funnel",
+    "research_metrics",
     "is_zero_gt",
     "recall",
     "precision",
@@ -464,6 +471,8 @@ def _benchmark_fingerprint(run_dir: Path, ground_truth: Path) -> str:
     paths.append(ROOT / "src" / "agent" / "exploit_evidence.py")
     paths.extend(sorted((ROOT / "src" / "agent" / "evidence").glob("*.py")))
     paths.extend(sorted((ROOT / "src" / "benchmark").glob("*.py")))
+    paths.extend(sorted((ROOT / "src" / "benchmark" / "metrics").glob("*.py")))
+    paths.append(ROOT / "benchmarks" / "known_incidental_manifest.yaml")
     for path in paths:
         digest.update(str(path).encode("utf-8", errors="surrogateescape"))
         digest.update(b"\0")

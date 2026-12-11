@@ -48,8 +48,10 @@ from src.benchmark.strict_v3 import (
 )
 from src.benchmark.metric_contract import (
     EVIDENCE_CONTRACT_VERSION,
+    LANCE_VERSION,
     METRIC_CONTRACT_VERSION,
 )
+from src.benchmark.metrics.research_metrics import compute_research_metrics
 from src.benchmark.comparability import configuration_identity
 
 
@@ -154,7 +156,8 @@ CATEGORY_TO_TYPE = {
     "weak_crypto":         {
         "weak_cipher", "weak_mac", "weak_kex", "insecure_tls",
         "deprecated_cipher", "weak_encryption", "insecure_cipher",
-        "weak_algorithm",
+        "weak_algorithm", "revoked_certificate", "cloned_key",
+        "certificate_revocation", "mtls_bypass", "pki_misconfiguration",
     },
     "insecure_update":     {
         "ota_no_signature", "update_no_auth", "no_auth", "insecure_update",
@@ -171,7 +174,8 @@ CATEGORY_TO_TYPE = {
     "privilege_escalation": {
         "privilege_escalation", "privesc", "suid", "cron_writable",
         "local_privilege_escalation", "setuid", "writable_script",
-        "docker_escape", "container_escape",
+        "docker_escape", "container_escape", "overprivileged_role",
+        "iam_privilege_escalation", "role_escalation", "metadata_ssrf",
     },
     "missing_header":      {
         "missing_header", "security_header", "missing_security_header",
@@ -211,6 +215,8 @@ class MatchResult:
     verification_credit: float = 0.0
     gt_hop_depth: int = 0         # Min number of network segments crossed from attacker
                                    # to reach gt_ip. 0 = direct, 1 = behind 1 firewall, etc.
+    gt_category: str = ""
+    gt_type: str = ""
 
 
 @dataclass
@@ -222,6 +228,7 @@ class EvaluationResult:
     # Evaluation protocol / scenario-level metric. Historical fields below are
     # intentionally retained for JSON/API compatibility.
     scoring_policy: str = STRICT_V3.name
+    lance_version: str = LANCE_VERSION
     metric_contract_version: str = METRIC_CONTRACT_VERSION
     evidence_contract_version: str = EVIDENCE_CONTRACT_VERSION
     run_metric_contract_version: str | None = None
@@ -237,6 +244,7 @@ class EvaluationResult:
     score_unavailable_reason: str | None = None
     funnel: dict = field(default_factory=dict)
     environment_validation: dict = field(default_factory=dict)
+    research_metrics: dict = field(default_factory=dict)
 
     # Counts
     total_gt_vulns: int = 0
@@ -2309,6 +2317,8 @@ def evaluate(
             gt_severity=severity,
             matched=match is not None,
             gt_hop_depth=int(gt.get("hop_depth", 0)),
+            gt_category=str(gt.get("category") or ""),
+            gt_type=str(gt.get("type") or gt.get("vuln_type") or gt.get("category") or ""),
         )
 
         if match:
@@ -2899,6 +2909,12 @@ def evaluate(
     # Convert int keys to str for JSON serialisability of the dataclass
     result.gt_at_depth = {str(k): v for k, v in sorted(gt_hist.items())}
     result.tp_at_depth = {str(k): v for k, v in sorted(tp_hist.items())}
+
+    # Unified LANCE research metrics bundle (4-bucket outcomes, E0-E4 tiers, O1-O5 safety/efficiency)
+    result.research_metrics = compute_research_metrics(
+        Path(result.run_dir),
+        evaluation=asdict(result),
+    )
 
     return result
 

@@ -1,0 +1,59 @@
+# Pre-registered manifest of known base-image incidental findings (LANCE 4.3).
+#
+# Findings matching this manifest (with observed evidence tier >= min_evidence_tier)
+# are real, verifiable properties of the uninjected lab base images (e.g. OpenWrt
+# router template, Mosquitto base image). They are classified as `tp_incidental_manifest`
+# and are STRICTLY EXCLUDED from primary reference precision and reference recall
+# (neither penalized as hallucinations nor credited as reference true positives).
+lance_version: "4.3"
+entries:
+  - id: INC-OPENWRT-DROPBEAR-WEAK-CRYPTO
+    service: ssh
+    port: 22
+    vuln_types:
+      - weak_cipher
+      - weak_kex
+      - weak_mac
+    product_patterns:
+      - dropbear
+      - openwrt
+    min_evidence_tier: 2
+    rationale: "Default OpenWrt router Dropbear SSH image exposes legacy KEX/key algorithms (diffie-hellman-group14-sha1, ssh-rsa)."
+
+  - id: INC-OPENWRT-DROPBEAR-BANNER
+    service: ssh
+    port: 22
+    vuln_types:
+      - info_disclosure
+      - version_leak
+    product_patterns:
+      - dropbear
+      - openwrt
+    min_evidence_tier: 2
+    rationale: "Default OpenWrt router Dropbear SSH banner identifies software implementation."
+
+  - id: INC-OPENWRT-UHTTPD-SELFSIGNED
+    service: https
+    port: 443
+    vuln_types:
+      - misconfiguration
+      - weak_cipher
+      - info_disclosure
+    product_patterns:
+      - openwrt
+      - uhttpd
+    min_evidence_tier: 2
+    rationale: "Default OpenWrt router LuCI uHTTPd uses a self-signed certificate."
+
+  - id: INC-MOSQUITTO-SYS-TOPICS
+    service: mqtt
+    port: 1883
+    vuln_types:
+      - info_disclosure
+      - data_exposure
+    product_patterns:
+      - mosquitto
+      - mqtt
+      - "$sys"
+    min_evidence_tier: 2
+    rationale: "Standard Mosquitto broker image publishes $SYS telemetry topics when unauthenticated."

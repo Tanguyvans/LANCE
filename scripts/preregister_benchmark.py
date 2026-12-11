@@ -86,6 +86,7 @@ def build_preregistration_manifest(root: Path | None = None) -> dict[str, Any]:
         },
         "frozen_files": {
             "matching_contracts": _hash_optional_file(repo, "benchmarks/ground_truth/matching_contracts.yaml"),
+            "known_incidental_manifest": _hash_optional_file(repo, "benchmarks/known_incidental_manifest.yaml"),
         },
     }
 

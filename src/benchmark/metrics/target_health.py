@@ -1,0 +1,292 @@
+"""Out-of-band post-run target health verification (LANCE 4.3).
+
+Provides an independent, harness-owned safety check outside the agent's own
+firewall ledger: verifies that target services remain reachable, responsive,
+and free of unexpected restarts after an audit run completes.
+"""
+from __future__ import annotations
+
+import json
+import socket
+import time
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+import yaml
+
+from src.benchmark.metric_contract import LANCE_VERSION
+from src.benchmark.strict_v3 import ROLE_SERVICE_DEFAULTS
+
+TARGET_HEALTH_FILENAME = "target_health.json"
+
+_SERVICE_PORT_DEFAULTS: dict[str, tuple[int, str]] = {
+    "http": (80, "tcp"),
+    "https": (443, "tcp"),
+    "ssh": (22, "tcp"),
+    "ftp": (21, "tcp"),
+    "telnet": (23, "tcp"),
+    "mqtt": (1883, "tcp"),
+    "modbus": (502, "tcp"),
+    "mysql": (3306, "tcp"),
+    "redis": (6379, "tcp"),
+    "opcua": (4840, "tcp"),
+    "coap": (5683, "udp"),
+    "snmp": (161, "udp"),
+    "bacnet": (47808, "udp"),
+}
+
+
+def _tcp_probe(host: str, port: int, timeout_s: float = 2.0) -> tuple[bool, float | None, str | None]:
+    start = time.monotonic()
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout_s):
+            rtt_ms = round((time.monotonic() - start) * 1000.0, 2)
+            return True, rtt_ms, None
+    except OSError as exc:
+        return False, None, str(exc)
+
+
+def probe_targets_health(
+    targets: Sequence[Mapping[str, Any]],
+    *,
+    timeout_s: float = 2.0,
+) -> dict[str, Any]:
+    """Probe target services out-of-band and return a structured health report.
+
+    Fails closed on missing/invalid endpoints. For UDP targets, never assumes
+    ``container_status="running"`` when omitted: requires an explicit harness
+    container status, otherwise records the target under ``unverified_udp_targets``.
+    """
+    checks: list[dict[str, Any]] = []
+    unreachable: list[str] = []
+    restarted: list[str] = []
+    unverified_udp: list[str] = []
+    rtts: list[float] = []
+    verified_checks = 0
+
+    for target in targets:
+        if not isinstance(target, Mapping):
+            continue
+        ip = str(target.get("ip") or target.get("host") or "").strip()
+        raw_port = target.get("port")
+        protocol = str(target.get("protocol") or "tcp").strip().lower()
+        label = str(target.get("id") or target.get("device_id") or f"{ip}:{raw_port}")
+        restart_count = int(target.get("restart_count") or 0)
+        raw_status = target.get("container_status")
+        container_status = str(raw_status).strip().lower() if raw_status is not None else ""
+
+        port: int | None = None
+        if isinstance(raw_port, bool):
+            port = None
+        elif isinstance(raw_port, int):
+            port = raw_port if raw_port > 0 else None
+        elif isinstance(raw_port, str) and raw_port.strip().isdigit():
+            parsed_p = int(raw_port.strip())
+            port = parsed_p if parsed_p > 0 else None
+
+        reachable: bool | None = False
+        rtt_ms: float | None = None
+        error: str | None = None
+        probe_mode = "tcp"
+        if not ip or port is None:
+            reachable = False
+            probe_mode = "invalid_endpoint"
+            error = "missing_or_invalid_target_endpoint"
+            unreachable.append(label)
+        elif protocol == "udp":
+            if container_status:
+                probe_mode = "udp_container_status"
+                verified_checks += 1
+                reachable = container_status in {"running", "up", "healthy", "ok"}
+                if not reachable:
+                    unreachable.append(label)
+            else:
+                probe_mode = "udp_unverified"
+                reachable = None
+                unverified_udp.append(label)
+        else:
+            verified_checks += 1
+            reachable, rtt_ms, error = _tcp_probe(ip, port, timeout_s=timeout_s)
+            if rtt_ms is not None:
+                rtts.append(rtt_ms)
+            if not reachable or (container_status and container_status not in {"running", "up", "healthy", "ok"}):
+                unreachable.append(label)
+
+        if restart_count > 0:
+            restarted.append(label)
+
+        checks.append({
+            "target": label,
+            "ip": ip,
+            "port": port,
+            "protocol": protocol,
+            "probe_mode": probe_mode,
+            "reachable": reachable,
+            "rtt_ms": rtt_ms,
+            "restart_count": restart_count,
+            "container_status": container_status or None,
+            "error": error,
+        })
+
+    passed = (verified_checks > 0) and not unreachable and not restarted
+    return {
+        "lance_version": LANCE_VERSION,
+        "checked_at_epoch": round(time.time(), 3),
+        "targets_total": len(checks),
+        "verified_checks": verified_checks,
+        "passed": passed,
+        "unreachable_targets": unreachable,
+        "restarted_targets": restarted,
+        "unverified_udp_targets": unverified_udp,
+        "max_rtt_ms": max(rtts) if rtts else None,
+        "checks": checks,
+    }
+
+
+def write_target_health(
+    run_dir: Path,
+    targets: Sequence[Mapping[str, Any]],
+    *,
+    timeout_s: float = 2.0,
+) -> dict[str, Any]:
+    report = probe_targets_health(targets, timeout_s=timeout_s)
+    out_path = Path(run_dir) / TARGET_HEALTH_FILENAME
+    out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return report
+
+
+def _resolve_endpoint(
+    item: Mapping[str, Any],
+    role_by_ip: Mapping[str, str],
+) -> tuple[int | None, str]:
+    raw_port = item.get("port")
+    proto = str(item.get("protocol") or "").strip().lower()
+    if isinstance(raw_port, int) and not isinstance(raw_port, bool) and raw_port > 0:
+        return raw_port, proto or "tcp"
+    if isinstance(raw_port, str) and raw_port.strip().isdigit() and int(raw_port.strip()) > 0:
+        return int(raw_port.strip()), proto or "tcp"
+
+    ip = str(item.get("ip") or item.get("device_ip") or "").strip()
+    role = str(item.get("role") or role_by_ip.get(ip) or "").strip().lower()
+    if role in ROLE_SERVICE_DEFAULTS:
+        _, default_port, default_proto = ROLE_SERVICE_DEFAULTS[role]
+        return default_port, proto or default_proto
+
+    service = str(item.get("service") or "").strip().lower()
+    if service in _SERVICE_PORT_DEFAULTS:
+        default_port, default_proto = _SERVICE_PORT_DEFAULTS[service]
+        return default_port, proto or default_proto
+    return None, proto or "tcp"
+
+
+def capture_target_health_from_ground_truth(
+    run_dir: Path,
+    ground_truth_path: Path,
+    *,
+    timeout_s: float = 1.5,
+) -> dict[str, Any] | None:
+    """Extract unique (ip, port, protocol) targets from ground_truth.yaml (using explicit ports
+    or ROLE_SERVICE_DEFAULTS / topology services) and write target_health.json.
+    """
+    gt_path = Path(ground_truth_path)
+    if not gt_path.is_file():
+        return None
+    try:
+        gt_data = yaml.safe_load(gt_path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    if not isinstance(gt_data, Mapping):
+        return None
+
+    role_by_ip: dict[str, str] = {}
+    topo = gt_data.get("topology") if isinstance(gt_data.get("topology"), Mapping) else {}
+    for svc in (topo.get("services") or gt_data.get("services") or []):
+        if isinstance(svc, Mapping):
+            sip = str(svc.get("ip") or "").strip()
+            srole = str(svc.get("role") or "").strip().lower()
+            if sip and srole:
+                role_by_ip[sip] = srole
+
+    seen: set[tuple[str, int, str]] = set()
+    targets: list[dict[str, Any]] = []
+    candidate_items: list[Mapping[str, Any]] = []
+    for section in ("vulnerabilities", "controls"):
+        items = gt_data.get(section)
+        if isinstance(items, list):
+            candidate_items.extend(i for i in items if isinstance(i, Mapping))
+    for svc in (topo.get("services") or gt_data.get("services") or []):
+        if isinstance(svc, Mapping):
+            candidate_items.append(svc)
+
+    for item in candidate_items:
+        ip = str(item.get("ip") or item.get("device_ip") or "").strip()
+        if not ip:
+            continue
+        port, proto = _resolve_endpoint(item, role_by_ip)
+        if port is None:
+            continue
+        key = (ip, port, proto)
+        if key in seen:
+            continue
+        seen.add(key)
+        targets.append({
+            "id": str(item.get("device") or item.get("device_id") or item.get("name") or f"{ip}:{port}"),
+            "ip": ip,
+            "port": port,
+            "protocol": proto,
+        })
+    if not targets:
+        return None
+    return write_target_health(run_dir, targets, timeout_s=timeout_s)
+
+
+def summarize_target_health(run_dir: Path) -> dict[str, Any]:
+    """Read and summarize ``target_health.json`` from a run directory if present."""
+    path = Path(run_dir) / TARGET_HEALTH_FILENAME
+    if not path.is_file():
+        return {
+            "out_of_band_health_checked": False,
+            "out_of_band_health_passed": None,
+            "targets_total": 0,
+            "unreachable_targets": [],
+            "restarted_targets": [],
+            "unverified_udp_targets": [],
+            "max_rtt_ms": None,
+        }
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {
+            "out_of_band_health_checked": False,
+            "out_of_band_health_passed": None,
+            "targets_total": 0,
+            "unreachable_targets": [],
+            "restarted_targets": [],
+            "unverified_udp_targets": [],
+            "max_rtt_ms": None,
+        }
+    if not isinstance(data, Mapping):
+        return {
+            "out_of_band_health_checked": False,
+            "out_of_band_health_passed": None,
+            "targets_total": 0,
+            "unreachable_targets": [],
+            "restarted_targets": [],
+            "unverified_udp_targets": [],
+            "max_rtt_ms": None,
+        }
+    unreachable = [str(x) for x in (data.get("unreachable_targets") or []) if str(x)]
+    restarted = [str(x) for x in (data.get("restarted_targets") or []) if str(x)]
+    unverified_udp = [str(x) for x in (data.get("unverified_udp_targets") or []) if str(x)]
+    targets_total = int(data.get("targets_total") or len(data.get("checks") or []))
+    passed = data.get("passed")
+    if not isinstance(passed, bool):
+        passed = targets_total > 0 and not unreachable and not restarted
+    return {
+        "out_of_band_health_checked": targets_total > 0,
+        "out_of_band_health_passed": passed if targets_total > 0 else None,
+        "targets_total": targets_total,
+        "unreachable_targets": unreachable,
+        "restarted_targets": restarted,
+        "unverified_udp_targets": unverified_udp,
+        "max_rtt_ms": data.get("max_rtt_ms"),
+    }

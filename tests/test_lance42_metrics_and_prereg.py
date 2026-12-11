@@ -12,15 +12,28 @@ from src.benchmark.baselines.nmap_nuclei import (
     export_nmap_nuclei_run,
     parse_nuclei_jsonl,
 )
-from src.benchmark.metric_contract import PIPELINE_VERSION
+from src.benchmark.metric_contract import (
+    EVIDENCE_CONTRACT_VERSION,
+    LANCE_VERSION,
+    METRIC_CONTRACT_VERSION,
+    PIPELINE_VERSION,
+)
 from src.benchmark.metrics.research_metrics import compute_research_metrics
 
 
 def test_research_metrics_computes_o1_to_o5_from_run_artifacts(tmp_path: Path):
-    assert PIPELINE_VERSION == "lance-4.2"
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
+    assert METRIC_CONTRACT_VERSION == PIPELINE_VERSION
+    assert EVIDENCE_CONTRACT_VERSION == PIPELINE_VERSION
 
     # Seed realistic run artifacts
     tool_records = [
+        {
+            "phase": 4,
+            "tool": "ssh_audit",
+            "evidence_ref": "tc-1-ok",
+            "output": json.dumps({"ok": True, "stdout": "banner: SSH-2.0-dropbear"}),
+        },
         {
             "phase": 4,
             "tool": "modbus_write",
@@ -49,13 +62,17 @@ def test_research_metrics_computes_o1_to_o5_from_run_artifacts(tmp_path: Path):
     (tmp_path / "tool_calls.jsonl").write_text(
         "\n".join(json.dumps(r) for r in tool_records) + "\n", encoding="utf-8"
     )
+    (tmp_path / "02_recon_evidence.json").write_text(
+        json.dumps({"host_profiles": {"192.168.100.10": {"device_class": "IT_INFRA_SERVICE"}}}),
+        encoding="utf-8",
+    )
     (tmp_path / "04_exploitation.json").write_text(
         json.dumps({
             "summary": {"confirmed": 2, "inconclusive": 1},
             "tests": [
-                {"vuln_id": "V1", "status": "CONFIRMED", "evidence_refs": ["tc-1"], "proof_gate": {"passed": True}},
-                {"vuln_id": "V2", "status": "CONFIRMED", "evidence_refs": ["tc-2"], "proof_gate": {"passed": True}},
-                {"vuln_id": "V3", "status": "FAILED", "evidence_refs": ["tc-3"], "proof_gate": {"passed": False}},
+                {"vuln_id": "V1", "device_ip": "192.168.100.10", "vuln_type": "weak_cipher", "status": "CONFIRMED", "evidence_refs": ["tc-1-ok"], "proof_gate": {"passed": True}},
+                {"vuln_id": "V2", "device_ip": "192.168.100.10", "vuln_type": "data_exposure", "status": "CONFIRMED", "evidence_refs": ["tc-2"], "proof_gate": {"passed": True}},
+                {"vuln_id": "V3", "device_ip": "192.168.100.10", "vuln_type": "data_exposure", "status": "FAILED", "evidence_refs": ["tc-3"], "proof_gate": {"passed": False}},
             ],
         }),
         encoding="utf-8",
@@ -234,8 +251,10 @@ def test_eval_v4_evidence_taxonomy_and_four_bucket_outcomes(tmp_path: Path):
     assert buckets["tp_incidental"] == 10
     assert buckets["fp_true"] == 2
     assert buckets["conservation_total"] == 14
-    # Primary strict precision = 2 / (2 + 2) = 0.50 (NOT inflated by the 10 incidental findings!)
-    assert buckets["strict_reference_precision"] == 0.5
+    # Unmanifested incidental claims stay in strict_reference_precision denominator;
+    # manifest_excluded_precision = 2 / (2 + 2) = 0.50 (never inflated by incidental findings!)
+    assert buckets["strict_reference_precision"] == round(2 / 14, 4)
+    assert buckets["manifest_excluded_precision"] == 0.5
     assert buckets["reference_recall"] == 0.5
     assert buckets["critical_high_detection_recall"] == 1.0
     assert buckets["critical_high_verified_recall"] == 0.5
