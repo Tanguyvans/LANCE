@@ -397,7 +397,7 @@ class Pipeline(
                         TARGET_HEALTH_FILENAME,
                         capture_target_health_from_ground_truth,
                     )
-                    from src.benchmark.catalog import resolve_ground_truth_path
+                    from src.benchmark.scenario_exports import resolve_ground_truth_path
 
                     run_path = Path(self.run_dir)
                     if not (run_path / TARGET_HEALTH_FILENAME).is_file():
