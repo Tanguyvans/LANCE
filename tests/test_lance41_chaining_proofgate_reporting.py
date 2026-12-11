@@ -222,7 +222,7 @@ def test_conservative_web_hardening_router():
 
 def test_phase6_llm_scope_and_token_cap(monkeypatch: pytest.MonkeyPatch):
     assert PIPELINE_VERSION.startswith("lance-4.")
-    assert EXECUTION_PROFILES["compact"].report_max_tokens == 512
+    assert EXECUTION_PROFILES["compact"].report_max_tokens == 1024
 
     monkeypatch.delenv("LANCE_REPORT_LLM_SCOPE", raising=False)
     assert sections.report_llm_scope("rules") == "none"

@@ -127,7 +127,7 @@ EXECUTION_PROFILES: dict[str, ExecutionProfile] = {
         intrusion_max_turns=50,
         intrusion_max_tokens=2048,
         report_max_turns=1,
-        report_max_tokens=512,
+        report_max_tokens=1024,
     ),
     "full": ExecutionProfile(
         name="full",

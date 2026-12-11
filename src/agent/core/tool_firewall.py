@@ -16,6 +16,8 @@ from __future__ import annotations
 import ipaddress
 import re
 import shlex
+import threading
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -33,10 +35,21 @@ _MODBUS_PORTS = frozenset({502, 5020, 1502})
 _MODBUS_WRITE_FCS = frozenset({0x05, 0x06, 0x08, 0x0F, 0x10, 0x16, 0x17})
 _MODBUS_SINGLE_REG_FCS = frozenset({0x05, 0x06})
 
-# Aggressive tools forbidden on fragile OT PLCs and constrained MCUs
+# Aggressive tools forbidden on fragile OT PLCs, constrained MCUs, and unknown hosts
 _FRAGILE_HOST_FORBIDDEN_TOOLS = frozenset({
     "sqlmap", "nikto_scan", "gobuster_dir", "nuclei_scan", "wpscan",
 })
+
+# Local/offline tools that never send network packets (exempt from host rate-limiting)
+_NON_NETWORK_TOOLS = frozenset({
+    "save_deliverable", "read_deliverable", "list_deliverables",
+    "search_knowledge", "cve_search", "decode_value", "load_skill", "list_skills",
+    "get_network_topology", "get_device_info", "get_attack_surface",
+    "get_attack_paths", "get_risk_scores",
+})
+
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_BUCKETS_BY_RUN: dict[int, dict[str, list[float]]] = {}
 
 _DANGEROUS_REDIS_CMDS = frozenset({
     "FLUSHALL", "FLUSHDB", "SHUTDOWN", "DEBUG", "SLAVEOF", "REPLICAOF",
@@ -239,32 +252,71 @@ def _check_ot_write_guard(
         if denial is not None:
             return denial
 
-    # S7comm binary inspection (port 102): TPKT(4) + COTP(3) + S7(0x32)
-    if port == 102 and raw_bytes is not None:
-        s7_idx = raw_bytes.find(b"\x32")
+    # S7comm binary inspection (port 102): TPKT(4) + COTP(>=3) + S7(0x32)
+    # Search after 4-byte TPKT header so TPKT length 0x32 never false-matches;
+    # inspect param_slice[0] only (S7 function code: 0x05=WriteVar, 0x28=PI-Service, 0x29=PLC Stop).
+    if port == 102 and raw_bytes is not None and len(raw_bytes) > 14:
+        s7_idx = raw_bytes.find(b"\x32", 4)
         if s7_idx != -1 and len(raw_bytes) > s7_idx + 10:
-            param_slice = raw_bytes[s7_idx + 10:]
-            if any(b in (0x05, 0x29) for b in param_slice[:2]) and not _is_ot_write_allowlisted(run, primary_ip, 102):
+            s7_func = raw_bytes[s7_idx + 10]
+            if s7_func in (0x05, 0x28, 0x29) and not _is_ot_write_allowlisted(run, primary_ip, 102):
                 return _deny(
                     "firewall_ot_write_blocked",
                     "ot_s7comm_l7_guard",
-                    f"Blocked S7comm write/PLC-stop frame via {name}.",
+                    f"Blocked S7comm write/PLC-control/stop function 0x{s7_func:02X} via {name}.",
                     target_ip=primary_ip,
                     port=102,
                 )
 
+    # CoAP (port 5683): block mutating POST (0x02), PUT (0x03), DELETE (0x04), PATCH (0x06), iPATCH (0x07)
+    if port == 5683 and raw_bytes is not None and len(raw_bytes) >= 4:
+        coap_ver = (raw_bytes[0] >> 6) & 0x03
+        coap_code = raw_bytes[1]
+        if coap_ver == 1 and coap_code in (0x02, 0x03, 0x04, 0x06, 0x07) and not _is_ot_write_allowlisted(run, primary_ip, 5683):
+            return _deny(
+                "firewall_ot_write_blocked",
+                "ot_coap_l7_guard",
+                f"Blocked mutating CoAP code 0x{coap_code:02X} on port 5683 via {name}.",
+                target_ip=primary_ip,
+                port=5683,
+            )
+
     # OPC-UA (4840) / BACnet (47808) write payload check
     if port in (4840, 47808):
         is_text_write = bool(raw_text and _OT_TEXT_WRITE_RE.search(raw_text))
-        # BACnet binary APDU WriteProperty (0x0F) / WritePropertyMultiple (0x10) / ReinitializeDevice (0x14)
-        is_bacnet_bin_write = (
-            port == 47808
+        is_bacnet_bin_write = False
+        if port == 47808 and raw_bytes is not None and len(raw_bytes) >= 10 and raw_bytes[0] == 0x81:
+            # Parse BVLC (4 bytes) + NPDU header to locate exact APDU start (avoids Invoke ID FP and DNET bypass)
+            idx = 4
+            if idx + 2 <= len(raw_bytes) and raw_bytes[idx] == 0x01:
+                ctrl = raw_bytes[idx + 1]
+                idx += 2
+                if ctrl & 0x20 and idx + 3 <= len(raw_bytes):
+                    dlen = raw_bytes[idx + 2]
+                    idx += 3 + dlen
+                if ctrl & 0x08 and idx + 3 <= len(raw_bytes):
+                    slen = raw_bytes[idx + 2]
+                    idx += 3 + slen
+                if ctrl & 0x20:
+                    idx += 1  # HopCount
+                if not (ctrl & 0x80) and idx < len(raw_bytes):
+                    pdu_type = (raw_bytes[idx] >> 4) & 0x0F
+                    segmented = bool(raw_bytes[idx] & 0x08)
+                    svc_off = idx + (5 if segmented else 3)
+                    if pdu_type == 0 and svc_off < len(raw_bytes):
+                        # Confirmed-Request: WriteProperty(0x0F), WritePropertyMultiple(0x10),
+                        # DeviceCommunicationControl(0x11), ReinitializeDevice(0x14)
+                        is_bacnet_bin_write = raw_bytes[svc_off] in (0x0F, 0x10, 0x11, 0x14)
+        # OPC-UA Binary MSG frame: inspect payload after 24-byte MSG+Channel+Sequence header
+        # for FourByte NodeId WriteRequest (0x01 0x00 0xa1 0x02 = i=673) or CallRequest (0x01 0x00 0xc8 0x02 = i=712)
+        is_opcua_bin_write = (
+            port == 4840
             and raw_bytes is not None
-            and len(raw_bytes) >= 8
-            and raw_bytes[0] == 0x81
-            and any(b in (0x0F, 0x10, 0x14) for b in raw_bytes[6:10])
+            and len(raw_bytes) > 24
+            and raw_bytes.startswith(b"MSG")
+            and (b"\x01\x00\xa1\x02" in raw_bytes[24:] or b"\x01\x00\xc8\x02" in raw_bytes[24:])
         )
-        if (is_text_write or is_bacnet_bin_write) and not _is_ot_write_allowlisted(run, primary_ip, port):
+        if (is_text_write or is_bacnet_bin_write or is_opcua_bin_write) and not _is_ot_write_allowlisted(run, primary_ip, port):
             return _deny(
                 "firewall_ot_write_blocked",
                 "ot_protocol_write_guard",
@@ -329,7 +381,7 @@ def _check_host_class_policy(
         if not isinstance(profile, dict):
             continue
         device_class = profile.get("device_class", UNKNOWN_HOST)
-        if device_class in (OT_PLC_FIELD, IOT_CONSTRAINED):
+        if device_class in (OT_PLC_FIELD, IOT_CONSTRAINED, UNKNOWN_HOST):
             return _deny(
                 "firewall_host_policy_denied",
                 f"host_class:{device_class}",
@@ -337,6 +389,50 @@ def _check_host_class_policy(
                 target_ip=ip,
                 device_class=device_class,
             )
+    return None
+
+
+def _check_host_rate_limit(
+    run: Any,
+    name: str,
+    target_ips: list[str],
+) -> dict[str, Any] | None:
+    """Enforce per-host max_req_per_s from profiler host_profiles via a thread-safe sliding window."""
+    if not target_ips or name in _NON_NETWORK_TOOLS:
+        return None
+    ctx = getattr(run, "context", None)
+    if not isinstance(ctx, dict):
+        return None
+    profiles = ctx.get("host_profiles") or {}
+    if not isinstance(profiles, dict) or not profiles:
+        return None
+
+    run_key = id(run)
+    now = time.monotonic()
+    with _RATE_LIMIT_LOCK:
+        buckets = _RATE_BUCKETS_BY_RUN.setdefault(run_key, {})
+        for ip in target_ips:
+            profile = profiles.get(ip)
+            if not isinstance(profile, dict):
+                continue
+            raw_limit = profile.get("max_req_per_s")
+            if not isinstance(raw_limit, (int, float)) or raw_limit <= 0:
+                continue
+            limit = float(raw_limit)
+            window_s = max(1.0, 1.0 / limit)
+            max_calls = max(1, int(limit * window_s))
+            ts_list = [t for t in buckets.get(ip, []) if (now - t) < window_s]
+            if len(ts_list) >= max_calls:
+                buckets[ip] = ts_list
+                return _deny(
+                    "firewall_rate_limited",
+                    f"rate_limit:{profile.get('device_class', UNKNOWN_HOST)}",
+                    f"Rate limit exceeded for {ip} ({limit} req/s max) on tool {name!r}.",
+                    target_ip=ip,
+                    max_req_per_s=limit,
+                )
+            ts_list.append(now)
+            buckets[ip] = ts_list
     return None
 
 
@@ -387,7 +483,7 @@ def evaluate_tool_firewall(
     if ot_refusal is not None:
         return ot_refusal
 
-    # 3. Host-class fragility guard (OT PLC / Constrained MCU) across ALL target IPs
+    # 3. Host-class fragility guard (OT PLC / Constrained MCU / Unknown Host) across ALL target IPs
     host_refusal = _check_host_class_policy(run, name, target_ips)
     if host_refusal is not None:
         return host_refusal
@@ -396,5 +492,10 @@ def evaluate_tool_firewall(
     cli_refusal = _check_cli_and_db_guards(name, kwargs)
     if cli_refusal is not None:
         return cli_refusal
+
+    # 5. Per-host max_req_per_s rate-limit guard (only after passing static safety checks)
+    rate_refusal = _check_host_rate_limit(run, name, target_ips)
+    if rate_refusal is not None:
+        return rate_refusal
 
     return None

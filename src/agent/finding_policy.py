@@ -69,6 +69,11 @@ def normalise_full_finding_semantics(
         finding["_semantic_origin"] = "unauthenticated_api"
         return
 
+    is_overpriv_iam_role = (
+        vuln_type == "privilege_escalation"
+        and not re.search(r"(?i)/(?:fetch|proxy)\b", endpoint or text)
+        and bool(re.search(r"(?i)(?:over[- ]?privileged|iam\s+role|admin[- ]?role|control[- ]?plane|security-credentials)", text))
+    )
     if (
         vuln_type in {
             "privilege_escalation",
@@ -77,6 +82,7 @@ def normalise_full_finding_semantics(
             "misconfiguration",
             "info_disclosure",
         }
+        and not is_overpriv_iam_role
         and service in {"http", "https", "web"}
         and (
             re.search(r"(?i)\bssrf\b|server[- ]side\s+request\s+forgery", text)
@@ -87,6 +93,7 @@ def normalise_full_finding_semantics(
         )
     ):
         # Canonical LANCE taxonomy maps SSRF to code_injection (see vuln_taxonomy.py).
+        # Never reclassify IAM/metadata over-privileged role findings as SSRF.
         finding["type"] = "code_injection"
         finding["_semantic_origin"] = "ssrf_canonical_projection"
 

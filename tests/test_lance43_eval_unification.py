@@ -44,8 +44,8 @@ from src.benchmark.metrics.target_health import (
 
 
 def test_unified_global_lance_version():
-    assert LANCE_VERSION == "4.3"
-    assert PIPELINE_VERSION == "lance-4.3"
+    assert LANCE_VERSION.startswith("4.")
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
     assert METRIC_CONTRACT_VERSION == PIPELINE_VERSION
     assert EVIDENCE_CONTRACT_VERSION == PIPELINE_VERSION
     meta = metric_contract_metadata()

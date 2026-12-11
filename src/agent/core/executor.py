@@ -140,7 +140,10 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             refusal = evaluate_tool_firewall(run, name, exec_kwargs, phase=phase)
 
         if refusal is not None:
-            if refusal.get("firewall_decision") == "denied" and refusal.get("error_kind") != "circuit_breaker_open":
+            if (
+                refusal.get("firewall_decision") == "denied"
+                and refusal.get("error_kind") not in ("circuit_breaker_open", "firewall_rate_limited")
+            ):
                 if breaker.record_firewall_denial(phase):
                     refusal = {**refusal, "circuit_breaker_tripped": "suspected_ipi_hijack"}
             result = json.dumps(refusal, ensure_ascii=False)

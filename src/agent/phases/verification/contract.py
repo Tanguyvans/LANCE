@@ -20,6 +20,17 @@ from src.agent.evidence.mqtt import normalize_mqtt_port
 from src.agent.evidence.mqtt_ws import mqtt_ws_claim_path, mqtt_ws_claim_topic
 
 
+_BACNET_WHO_IS_HEX = "810b000c0120ffff00ff1008"
+_OPCUA_HELLO_HEX = "48454c4620000000000000000000010000000100000000000000000000000000"
+
+_SSRF_HINT_RE = re.compile(
+    r"(?i)\bssrf\b|server[- ]side\s+request\s+forgery|/(?:fetch|proxy)\b|169\.254\.169\.254|metadata",
+)
+_MTLS_HINT_RE = re.compile(
+    r"(?i)\bmtls\b|client\s+cert|revoked|cloned\s+(?:key|cert|identity)|certificate\s+revocation",
+)
+
+
 # Full receives the same verification requirement as guidance but keeps its
 # complete phase tool surface and autonomous verification sequence.
 COMPACT_PHASE4_DEFAULT_MAX_WORKERS = 2
@@ -80,7 +91,7 @@ PHASE4_LOCAL_SERVICE_TOOL_NAMES = {
     "websocket": frozenset({"mqtt_ws_listen", "http_request", "http_get", "curl_headers"}),
     "ws": frozenset({"mqtt_ws_listen", "http_request", "http_get", "curl_headers"}),
     "http": frozenset({"http_get", "http_request", "curl_headers"}),
-    "https": frozenset({"http_get", "http_request", "curl_headers", "mtls_request"}),
+    "https": frozenset({"http_get", "http_request", "curl_headers", "mtls_request", "tls_inspect"}),
     "telnet": frozenset({"telnet_connect", "try_credential", "nmap_scan"}),
     "mysql": frozenset({"mysql_query", "nmap_scan"}),
     "mariadb": frozenset({"mysql_query", "nmap_scan"}),
@@ -250,6 +261,19 @@ def _phase4_verification_plan(
             "success_condition": "unsigned firmware upload accepted without an integrity check",
         }
     if vuln_type == "code_injection" and service in {"http", "https"}:
+        details_text = f"{endpoint} {vuln.get('details') or ''} {vuln.get('description') or ''}"
+        if _SSRF_HINT_RE.search(details_text):
+            return {
+                "tool": "http_request", "target": ip, "port": http_port,
+                "endpoint": endpoint,
+                "allowed_methods": ("GET", "POST"),
+                "args_hint": {
+                    "url": url, "method": "GET",
+                    "follow_redirects": False, "verify_tls": False,
+                },
+                "require_body": False,
+                "success_condition": "HTTP SSRF probe retrieves internal or metadata target response",
+            }
         return {
             "tool": "http_request", "target": ip, "port": http_port,
             "endpoint": endpoint,
@@ -262,7 +286,19 @@ def _phase4_verification_plan(
             "require_body": True,
             "success_condition": "HTTP response contains command execution proof",
         }
-    if vuln_type in {"directory_listing", "data_exposure", "code_injection", "no_auth", "broken_access_control"} and service in {"http", "https"}:
+    if vuln_type == "broken_access_control" and service in {"http", "https"}:
+        return {
+            "tool": "http_request", "target": ip, "port": http_port,
+            "endpoint": endpoint,
+            "allowed_methods": ("GET", "POST", "PATCH", "PUT"),
+            "args_hint": {
+                "url": url, "method": "GET",
+                "follow_redirects": False, "verify_tls": False,
+            },
+            "require_body": False,
+            "success_condition": "HTTP request proves unauthorized cross-tenant, role, or object access",
+        }
+    if vuln_type in {"directory_listing", "data_exposure", "code_injection", "no_auth"} and service in {"http", "https"}:
         return {"tool": "http_get", "target": ip, "port": http_port, "endpoint": endpoint,
                 "args_hint": {"url": url}, "success_condition": "affected HTTP endpoint fetched"}
     if vuln_type == "data_exposure" and (service == "ftp" or port == 21):
@@ -279,6 +315,16 @@ def _phase4_verification_plan(
         if service == "mqtt" or port in {1883, 8883}:
             return {"tool": "mqtt_listen", "target": ip, "port": port or 1883,
                     "args_hint": {"broker": ip, "topic": "$SYS/#", "count": 5, "timeout": 5}, "success_condition": "$SYS metrics or broker version captured"}
+        if service == "bacnet" or port == 47808:
+            return {
+                "tool": "udp_send", "target": ip, "port": port or 47808,
+                "args_hint": {
+                    "host": ip, "port": port or 47808,
+                    "payload": _BACNET_WHO_IS_HEX,
+                    "encoding": "hex", "recv_bytes": 4096, "timeout": 5,
+                },
+                "success_condition": "BACnet Who-Is / ReadProperty response discloses device identity or properties",
+            }
         return {"tool": "curl_headers", "target": ip, "port": http_port,
                 "args_hint": {"url": url}, "success_condition": "disclosing headers captured"}
     if vuln_type in {"weak_cipher", "terrapin", "known_cve"}:
@@ -291,8 +337,28 @@ def _phase4_verification_plan(
                         "For CVEs require a specific positive verdict; strict-KEX support or a "
                         "conditional warning is not a Terrapin exploit."
                     )}
+        if service == "opcua" or port == 4840:
+            return {
+                "tool": "tcp_send", "target": ip, "port": port or 4840,
+                "args_hint": {
+                    "host": ip, "port": port or 4840,
+                    "payload_hex": _OPCUA_HELLO_HEX,
+                    "recv_bytes": 4096, "timeout": 5,
+                },
+                "success_condition": "OPC-UA handshake/GetEndpoints confirms SecurityPolicy None or weak crypto",
+            }
         if service in {"https", "tls", "mqtts"} or port in {443, 8443, 8883}:
+            details_text = f"{endpoint} {vuln.get('details') or ''} {vuln.get('description') or ''}"
+            if _MTLS_HINT_RE.search(details_text):
+                return {
+                    "tool": "tls_inspect", "target": ip, "port": port or 8443,
+                    "endpoint": endpoint,
+                    "allowed_tools": ("mtls_request", "tls_inspect", "http_request"),
+                    "args_hint": {"host": ip, "port": port or 8443},
+                    "success_condition": "mTLS handshake (mtls_request with extracted cert/key) or TLS check proves revoked/cloned client identity acceptance",
+                }
             return {"tool": "tls_inspect", "target": ip, "port": port or 443,
+                    "allowed_tools": ("tls_inspect", "mtls_request"),
                     "args_hint": {"host": ip, "port": port or 443}, "success_condition": "TLS algorithms captured"}
         return {"tool": "nmap_scan", "target": ip, "port": port,
                 "args_hint": {"target": ip, "ports": str(port or "-"), "skip_discovery": True}, "success_condition": "service/version evidence captured"}
@@ -344,9 +410,47 @@ def _phase4_verification_plan(
                 },
                 "success_condition": "unauthenticated protocol negotiation or identity response",
             }
+        if service == "redis" or port == 6379:
+            return {
+                "tool": "redis_cmd", "target": ip, "port": port or 6379,
+                "args_hint": {"host": ip, "port": port or 6379, "command": "INFO"},
+                "success_condition": "unauthenticated Redis INFO/PING response captured",
+            }
+        if service == "opcua" or port == 4840:
+            return {
+                "tool": "tcp_send", "target": ip, "port": port or 4840,
+                "args_hint": {
+                    "host": ip, "port": port or 4840,
+                    "payload_hex": _OPCUA_HELLO_HEX,
+                    "recv_bytes": 4096, "timeout": 5,
+                },
+                "success_condition": "unauthenticated OPC-UA endpoint handshake succeeds",
+            }
+        if service == "bacnet" or port == 47808:
+            return {
+                "tool": "udp_send", "target": ip, "port": port or 47808,
+                "args_hint": {
+                    "host": ip, "port": port or 47808,
+                    "payload": _BACNET_WHO_IS_HEX,
+                    "encoding": "hex", "recv_bytes": 4096, "timeout": 5,
+                },
+                "success_condition": "unauthenticated BACnet response captured",
+            }
         if service in {"http", "https"}:
             return {"tool": "http_get", "target": ip, "port": http_port, "endpoint": endpoint,
                     "args_hint": {"url": url}, "success_condition": "unauthenticated endpoint fetched"}
+    if vuln_type == "privilege_escalation" and service in {"http", "https"}:
+        return {
+            "tool": "http_request", "target": ip, "port": http_port,
+            "endpoint": endpoint,
+            "allowed_methods": ("GET", "POST", "PATCH", "PUT"),
+            "args_hint": {
+                "url": url, "method": "GET",
+                "follow_redirects": False, "verify_tls": False,
+            },
+            "require_body": False,
+            "success_condition": "HTTP request proves over-privileged role or privilege escalation",
+        }
     if vuln_type in {"default_credentials", "privilege_escalation"}:
         if service == "mqtt" or port in {1883, 8883}:
             return {
@@ -409,11 +513,27 @@ def _phase4_verification_plan(
 
 def _phase4_requirement_matches(requirement: dict, tool: str, args: dict) -> bool:
     """Check that a tool call is the required probe for its finding."""
-    if tool != requirement.get("tool"):
-        return False
+    req_tool = requirement.get("tool")
+    allowed_tools = requirement.get("allowed_tools")
+    if allowed_tools:
+        if tool not in allowed_tools:
+            return False
+    elif tool != req_tool:
+        # http_request is strictly more general than http_get (supports Bearer headers & methods)
+        if not (req_tool == "http_get" and tool == "http_request"):
+            return False
     target = str(requirement.get("target") or "")
-    if tool in {"ssh_audit", "nmap_scan", "modbus_scan", "mysql_query", "tcp_send", "udp_send"} and str(args.get("host") or args.get("target") or "") != target:
+    if tool in {"ssh_audit", "nmap_scan", "modbus_scan", "mysql_query", "redis_cmd", "tcp_send", "udp_send", "tls_inspect"} and str(args.get("host") or args.get("target") or "") != target:
         return False
+    if tool == "tls_inspect":
+        expected_port = requirement.get("port")
+        actual_port = args.get("port", 443)
+        if expected_port not in (None, ""):
+            try:
+                if int(actual_port) != int(expected_port):
+                    return False
+            except (TypeError, ValueError):
+                return False
     if tool == "nmap_scan":
         required_port = requirement.get("required_port")
         if required_port not in (None, ""):
@@ -500,7 +620,7 @@ def _phase4_requirement_matches(requirement: dict, tool: str, args: dict) -> boo
         expected_query = str(hint.get("query") or "").strip()
         if expected_query and str(args.get("query") or "").strip() != expected_query:
             return False
-    if tool in {"http_get", "curl_headers", "http_request"}:
+    if tool in {"http_get", "curl_headers", "http_request", "mtls_request"}:
         raw_url = str(args.get("url") or "").strip()
         hint = requirement.get("args_hint") or {}
         expected_url = str(hint.get("url") or "").strip()
@@ -532,9 +652,17 @@ def _phase4_requirement_matches(requirement: dict, tool: str, args: dict) -> boo
         except (TypeError, ValueError):
             return False
         if tool == "http_request":
-            expected_method = str(hint.get("method") or "").upper()
-            if expected_method and str(args.get("method") or "").upper() != expected_method:
-                return False
+            allowed_methods = requirement.get("allowed_methods")
+            actual_method = str(args.get("method") or "GET").upper()
+            if allowed_methods:
+                if actual_method not in {str(m).upper() for m in allowed_methods}:
+                    return False
+            else:
+                expected_method = str(hint.get("method") or "").upper()
+                if not expected_method and req_tool == "http_get":
+                    expected_method = "GET"
+                if expected_method and actual_method != expected_method:
+                    return False
             if requirement.get("require_body") and not str(args.get("body") or "").strip():
                 return False
             # Compact MQTT-WebSocket verification needs a real upgrade request;
@@ -583,6 +711,11 @@ def _phase4_apply_verification_contract(
 ) -> list[dict]:
     """Reject wrong-target probes, require the probe, and optionally mark proof."""
     required_tool = str(requirement.get("tool") or "")
+    allowed_tools = set(requirement.get("allowed_tools") or ())
+    if not allowed_tools and required_tool:
+        allowed_tools.add(required_tool)
+        if required_tool == "http_get":
+            allowed_tools.add("http_request")
     required_called = {"value": False}
     wrapped: list[dict] = []
     for tool in tools:
@@ -593,7 +726,7 @@ def _phase4_apply_verification_contract(
             continue
 
         def guarded(*, _name=name, _fn=fn, **kwargs):
-            if _name == required_tool:
+            if _name in allowed_tools:
                 if not _phase4_requirement_matches(requirement, _name, kwargs):
                     return json.dumps({"ok": False, "error_kind": "phase4_required_probe_mismatch",
                         "error": f"This finding requires {_name} against {requirement.get('target')} with the affected port/endpoint.",
