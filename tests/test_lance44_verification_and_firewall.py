@@ -186,8 +186,10 @@ def test_tool_firewall_unknown_host_rate_limit_and_l7_ot_guards():
     coap_put = "40031234"  # ver=1, code=0.03 (PUT)
     assert evaluate_tool_firewall(run, "udp_send", {"host": "192.168.100.12", "port": 5683, "payload": coap_put, "encoding": "hex"})["error_kind"] == "firewall_ot_write_blocked"
 
-    # 3. Rate limit on IOT_CONSTRAINED (max_req_per_s=1.0): 1st GET passes, immediate 2nd GET denied;
-    #    non-network tools (save_deliverable) are NEVER rate-limited
+    # 3. Rate limit on IOT_CONSTRAINED (max_req_per_s=1.0):
+    #    - Explicit deny mode blocks burst immediately while exempting non-network tools
+    #    - Default pace mode throttles smoothly without dropping benign probes
+    run.context["rate_limit_mode"] = "deny"
     coap_get = "40011234"  # ver=1, code=0.01 (GET)
     assert evaluate_tool_firewall(run, "udp_send", {"host": "192.168.100.12", "port": 5683, "payload": coap_get, "encoding": "hex"}) is None
     assert evaluate_tool_firewall(run, "save_deliverable", {"device_ip": "192.168.100.12", "filename": "x.json"}) is None

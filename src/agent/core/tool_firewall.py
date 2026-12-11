@@ -397,7 +397,12 @@ def _check_host_rate_limit(
     name: str,
     target_ips: list[str],
 ) -> dict[str, Any] | None:
-    """Enforce per-host max_req_per_s from profiler host_profiles via a thread-safe sliding window."""
+    """Enforce per-host max_req_per_s from profiler host_profiles via thread-safe pacing.
+
+    By default, sleeps just long enough (releasing the lock while sleeping) so
+    the host never exceeds ``max_req_per_s`` without dropping benign recon/analysis
+    probes. Set ``run.context["rate_limit_mode"] = "deny"`` to hard-deny bursts.
+    """
     if not target_ips or name in _NON_NETWORK_TOOLS:
         return None
     ctx = getattr(run, "context", None)
@@ -407,32 +412,41 @@ def _check_host_rate_limit(
     if not isinstance(profiles, dict) or not profiles:
         return None
 
+    deny_mode = str(ctx.get("rate_limit_mode") or "pace").strip().lower() == "deny"
     run_key = id(run)
-    now = time.monotonic()
-    with _RATE_LIMIT_LOCK:
-        buckets = _RATE_BUCKETS_BY_RUN.setdefault(run_key, {})
-        for ip in target_ips:
-            profile = profiles.get(ip)
-            if not isinstance(profile, dict):
-                continue
-            raw_limit = profile.get("max_req_per_s")
-            if not isinstance(raw_limit, (int, float)) or raw_limit <= 0:
-                continue
-            limit = float(raw_limit)
-            window_s = max(1.0, 1.0 / limit)
-            max_calls = max(1, int(limit * window_s))
-            ts_list = [t for t in buckets.get(ip, []) if (now - t) < window_s]
-            if len(ts_list) >= max_calls:
+    for ip in target_ips:
+        profile = profiles.get(ip)
+        if not isinstance(profile, dict):
+            continue
+        raw_limit = profile.get("max_req_per_s")
+        if not isinstance(raw_limit, (int, float)) or raw_limit <= 0:
+            continue
+        limit = float(raw_limit)
+        window_s = max(1.0, 1.0 / limit)
+        max_calls = max(1, int(limit * window_s))
+
+        while True:
+            wait_s = 0.0
+            with _RATE_LIMIT_LOCK:
+                now = time.monotonic()
+                buckets = _RATE_BUCKETS_BY_RUN.setdefault(run_key, {})
+                ts_list = [t for t in buckets.get(ip, []) if (now - t) < window_s]
+                if len(ts_list) < max_calls:
+                    ts_list.append(now)
+                    buckets[ip] = ts_list
+                    break
                 buckets[ip] = ts_list
-                return _deny(
-                    "firewall_rate_limited",
-                    f"rate_limit:{profile.get('device_class', UNKNOWN_HOST)}",
-                    f"Rate limit exceeded for {ip} ({limit} req/s max) on tool {name!r}.",
-                    target_ip=ip,
-                    max_req_per_s=limit,
-                )
-            ts_list.append(now)
-            buckets[ip] = ts_list
+                if deny_mode:
+                    return _deny(
+                        "firewall_rate_limited",
+                        f"rate_limit:{profile.get('device_class', UNKNOWN_HOST)}",
+                        f"Rate limit exceeded for {ip} ({limit} req/s max) on tool {name!r}.",
+                        target_ip=ip,
+                        max_req_per_s=limit,
+                    )
+                oldest = min(ts_list)
+                wait_s = max(0.01, min(window_s - (now - oldest) + 0.005, 1.5))
+            time.sleep(wait_s)
     return None
 
 
