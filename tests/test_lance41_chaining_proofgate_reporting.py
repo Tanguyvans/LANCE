@@ -92,6 +92,23 @@ def test_symbolic_artifact_ref_preserves_full_pem_without_truncation(tmp_path: P
     wrapped["function"](url="https://192.168.100.12:8443/admin", key_pem=item["artifact_ref"])
     assert received["key_pem"] == full_pem
 
+    # Also unwrap http_request JSON envelope {"status_code": 200, "body": "-----BEGIN ..."}
+    ledger2 = tmp_path / "env_case"
+    ledger2.mkdir()
+    (ledger2 / "tool_calls.jsonl").write_text(
+        json.dumps({
+            "phase": 4,
+            "tool": "http_request",
+            "evidence_ref": "tc-pem-2",
+            "args": {"url": "http://192.168.100.11:8080/ca/private-key"},
+            "result": json.dumps({"status_code": 200, "body": full_pem}),
+        }) + "\n",
+        encoding="utf-8",
+    )
+    unwrapped = collect_wave0_artifacts(ledger2)
+    assert len(unwrapped) == 1
+    assert unwrapped[0]["value"] == full_pem
+
 
 def test_proof_gate_differential_poc_and_semantic_downgrade():
     # 1. Identical catch-all HTTP 200 between control and PoC -> downgraded
@@ -210,6 +227,7 @@ def test_phase6_llm_scope_and_token_cap(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("LANCE_REPORT_LLM_SCOPE", raising=False)
     assert sections.report_llm_scope("rules") == "none"
     assert sections.report_llm_scope("hybrid") == "confirmed_only"
+    assert sections.report_llm_scope("llm", hybrid_routing=True) == "confirmed_only"
     assert sections.report_llm_scope("llm") == "all"
 
     # Real build_cards() schema uses recorded_verification_state + hypothesis

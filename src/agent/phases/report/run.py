@@ -69,7 +69,10 @@ class ReportPhase:
                     path.unlink()
             sections.write_object(self.run_dir, sections.MANIFEST, manifest)
             cards, summary = sections.build_cards(self.run_dir, getattr(self, "_run_results", {}))
-            llm_scope = sections.report_llm_scope(getattr(self, "decision_policy", None))
+            llm_scope = sections.report_llm_scope(
+                getattr(self, "decision_policy", None),
+                hybrid_routing=bool(getattr(self, "hybrid_routing", False)),
+            )
             seen_llm_hosts: set[str] = set()
             manifest["expected_sections"] = len(cards) + 1
             # Extend the deadline once the workload is known; sections are
@@ -232,7 +235,10 @@ class ReportPhase:
                 "phase6_status": status, "phase6_cause": cause, "phase6_error": phase_error,
                 "phase6_budget_exceeded": pending_budget_error is not None,
                 "phase6_report_contract": "sectioned-report", "phase6_llm": "independent_sections",
-                "phase6_llm_scope": sections.report_llm_scope(getattr(self, "decision_policy", None)),
+                "phase6_llm_scope": sections.report_llm_scope(
+                    getattr(self, "decision_policy", None),
+                    hybrid_routing=bool(getattr(self, "hybrid_routing", False)),
+                ),
                 "phase6_note_status": "usable" if summary_text else "unavailable",
                 "phase6_summary_source": "pipeline",
                 "phase6_analysis": "06_report_analysis.md" if summary_text else None,

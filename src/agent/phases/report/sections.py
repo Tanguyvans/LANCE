@@ -99,7 +99,11 @@ def render_summary(facts: dict) -> str:
 VALID_REPORT_LLM_SCOPES = frozenset({"none", "confirmed_only", "per_host", "all"})
 
 
-def report_llm_scope(decision_policy: str | None = None) -> str:
+def report_llm_scope(
+    decision_policy: str | None = None,
+    *,
+    hybrid_routing: bool = False,
+) -> str:
     """Resolve Phase 6 LLM scope from ``LANCE_REPORT_LLM_SCOPE`` or decision policy.
 
     - ``none``: pure deterministic cards (0 LLM tokens in Phase 6).
@@ -113,7 +117,7 @@ def report_llm_scope(decision_policy: str | None = None) -> str:
     policy = str(decision_policy or "").strip().lower()
     if policy == "rules":
         return "none"
-    if policy == "hybrid":
+    if policy == "hybrid" or hybrid_routing:
         return "confirmed_only"
     return "all"
 

@@ -112,13 +112,28 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
         return []
     raw_output = record.get("result") or record.get("output") or ""
     if isinstance(raw_output, Mapping):
-        text = str(raw_output.get("stdout") or json.dumps(raw_output, ensure_ascii=False))
+        text = str(raw_output.get("body") or raw_output.get("stdout") or json.dumps(raw_output, ensure_ascii=False))
     else:
         text = str(raw_output)
         try:
             parsed_outer = json.loads(text)
-            if isinstance(parsed_outer, Mapping) and "stdout" in parsed_outer:
-                text = str(parsed_outer.get("stdout") or "")
+            if isinstance(parsed_outer, Mapping):
+                if isinstance(parsed_outer.get("body"), str) and parsed_outer["body"].strip():
+                    text = parsed_outer["body"]
+                elif "stdout" in parsed_outer:
+                    text = str(parsed_outer.get("stdout") or "")
+        except ValueError:
+            pass
+    # Unwrap nested JSON body if the inner body itself is a JSON object with a PEM/cert field
+    if text.strip().startswith("{"):
+        try:
+            inner = json.loads(text)
+            if isinstance(inner, Mapping):
+                for key in ("private_key", "key", "certificate", "cert", "pem", "body"):
+                    val = inner.get(key)
+                    if isinstance(val, str) and "-----BEGIN " in val:
+                        text = val
+                        break
         except ValueError:
             pass
     if not text.strip():
