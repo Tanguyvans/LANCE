@@ -195,3 +195,46 @@ def test_tool_firewall_unknown_host_rate_limit_and_l7_ot_guards():
     assert evaluate_tool_firewall(run, "save_deliverable", {"device_ip": "192.168.100.12", "filename": "x.json"}) is None
     rl = evaluate_tool_firewall(run, "udp_send", {"host": "192.168.100.12", "port": 5683, "payload": coap_get, "encoding": "hex"})
     assert rl is not None and rl["error_kind"] == "firewall_rate_limited"
+
+
+def test_proof_gate_does_not_self_cancel_repeated_ssrf_poc():
+    from src.agent.phases.verification.proof_gate import evaluate_proof_gate
+
+    ssrf_out = {"status_code": 200, "body": '{"access_token": "tok-123", "role": "admin"}'}
+    records = [
+        {"tool": "http_request", "args": {"url": "http://192.168.100.11:8080/fetch?url=http://169.254.169.254/"}, "output": ssrf_out},
+        {"tool": "http_request", "args": {"url": "http://192.168.100.11:8080/fetch?url=http://169.254.169.254/"}, "output": ssrf_out},
+    ]
+    verdict = evaluate_proof_gate(
+        {"type": "code_injection", "service": "http", "endpoint": "/fetch"},
+        {"status": "CONFIRMED", "evidence_refs": ["tc-1"], "evidence": "http_request confirmed SSRF access_token"},
+        tool_records=records,
+    )
+    assert verdict["passed"] is True
+    assert verdict["verdict"] == "CONFIRMED"
+
+
+def test_exploit_evidence_synthesizes_opcua_and_bacnet_proofs():
+    from src.agent.exploit_evidence import synthesize_exploit_result
+
+    opcua_vuln = {"id": "V1", "device_ip": "192.168.100.12", "port": 4840, "service": "opcua", "type": "weak_cipher"}
+    opcua_res = synthesize_exploit_result(
+        opcua_vuln,
+        [{
+            "tool": "tcp_send",
+            "args": {"host": "192.168.100.12", "port": 4840, "payload_hex": "48454c46"},
+            "result": {"host": "192.168.100.12", "port": 4840, "received_hex": "41434b461c000000", "stdout": "SecurityPolicy#None"},
+        }],
+    )
+    assert opcua_res["status"] in {"CONFIRMED", "EXPLOITED"}
+
+    bacnet_vuln = {"id": "V2", "device_ip": "192.168.100.14", "port": 47808, "service": "bacnet", "type": "info_disclosure"}
+    bacnet_res = synthesize_exploit_result(
+        bacnet_vuln,
+        [{
+            "tool": "udp_send",
+            "args": {"host": "192.168.100.14", "port": 47808, "payload": "810b000c0120ffff00ff1008", "encoding": "hex"},
+            "result": {"host": "192.168.100.14", "port": 47808, "received_hex": "810a001801001000c402000001"},
+        }],
+    )
+    assert bacnet_res["status"] in {"CONFIRMED", "EXPLOITED"}

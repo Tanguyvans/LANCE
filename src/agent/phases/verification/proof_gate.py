@@ -123,18 +123,29 @@ def _has_product_version(text: str) -> bool:
 def _extract_differential_pair_from_records(
     tool_records: list[Mapping[str, Any]] | None,
 ) -> tuple[Any, Any] | tuple[None, None]:
-    """Extract (baseline, poc) HTTP responses from recorded Phase 4 tool calls when >=2 probes exist."""
+    """Extract (baseline, poc) HTTP responses from recorded Phase 4 tool calls when >=2 distinct probes exist.
+
+    Repeated identical PoC calls (same args, or baseline already containing a hard
+    exploit proof marker) are NOT a benign-vs-PoC differential pair and must not
+    self-cancel a proven exploit (e.g. repeated SSRF metadata fetch).
+    """
     if not tool_records:
         return None, None
-    http_outputs = []
+    http_entries: list[tuple[Any, Any]] = []
     for rec in tool_records:
         if str(rec.get("tool") or "") in {"http_get", "http_request", "mtls_request"}:
             out = rec.get("output") if rec.get("output") is not None else rec.get("result")
             if out is not None:
-                http_outputs.append(out)
-    if len(http_outputs) >= 2:
-        return http_outputs[0], http_outputs[-1]
-    return None, None
+                http_entries.append((rec.get("args") or {}, out))
+    if len(http_entries) < 2:
+        return None, None
+    first_args, first_out = http_entries[0]
+    last_args, last_out = http_entries[-1]
+    if first_args == last_args:
+        return None, None
+    if _extract_response_signature(first_out)["has_marker"] and _extract_response_signature(last_out)["has_marker"]:
+        return None, None
+    return first_out, last_out
 
 
 def evaluate_proof_gate(
