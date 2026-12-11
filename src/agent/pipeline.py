@@ -390,26 +390,21 @@ class Pipeline(
                             self._termination = "budget_exceeded"
                     except (Exception, KeyboardInterrupt, SystemExit) as exc:
                         capture_lifecycle_error("budget", exc)
-            # Capture out-of-band target health BEFORE auto-teardown destroys the scenario containers
-            if self.scenario_id and not self.dry_run and self.run_dir:
-                try:
-                    from src.benchmark.metrics.target_health import (
-                        TARGET_HEALTH_FILENAME,
-                        capture_target_health_from_ground_truth,
-                    )
-                    from src.benchmark.scenario_exports import resolve_ground_truth_path
-
-                    run_path = Path(self.run_dir)
-                    if not (run_path / TARGET_HEALTH_FILENAME).is_file():
-                        gt_path = run_path / "ground_truth.yaml"
-                        if not gt_path.is_file():
-                            gt_path = resolve_ground_truth_path(str(self.scenario_id))
-                        if gt_path.is_file():
-                            capture_target_health_from_ground_truth(run_path, gt_path)
-                except Exception:
-                    pass
             cleanup = "not_required"
             if self._scenario_owned and self.auto_teardown and not self.dry_run:
+                # Capture out-of-band target health from recon evidence (zero oracle access)
+                # right BEFORE auto-teardown destroys the scenario containers.
+                if self.run_dir:
+                    try:
+                        from src.benchmark.metrics.target_health import (
+                            TARGET_HEALTH_FILENAME,
+                            capture_target_health_from_recon,
+                        )
+                        run_path = Path(self.run_dir)
+                        if not (run_path / TARGET_HEALTH_FILENAME).is_file():
+                            capture_target_health_from_recon(run_path)
+                    except Exception:
+                        pass
                 try:
                     cleanup = "completed" if self._run_teardown(stream_callback) else "failed"
                 except (Exception, KeyboardInterrupt, SystemExit) as exc:

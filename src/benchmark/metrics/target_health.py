@@ -178,6 +178,65 @@ def _resolve_endpoint(
     return None, proto or "tcp"
 
 
+def capture_target_health_from_recon(
+    run_dir: Path,
+    *,
+    timeout_s: float = 1.5,
+) -> dict[str, Any] | None:
+    """Extract unique discovered (ip, port, protocol) targets from 02_recon_evidence.json
+    (zero oracle access, blind/sealed-safe) and write target_health.json.
+    """
+    recon_path = Path(run_dir) / "02_recon_evidence.json"
+    if not recon_path.is_file():
+        return None
+    try:
+        data = json.loads(recon_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, Mapping):
+        return None
+
+    seen: set[tuple[str, int, str]] = set()
+    targets: list[dict[str, Any]] = []
+    hosts = data.get("hosts") or data.get("devices") or []
+    if isinstance(hosts, Mapping):
+        hosts = list(hosts.values())
+    if isinstance(hosts, list):
+        for host in hosts:
+            if not isinstance(host, Mapping):
+                continue
+            ip = str(host.get("ip") or host.get("device_ip") or "").strip()
+            if not ip:
+                continue
+            label_base = str(host.get("device_id") or host.get("hostname") or ip)
+            for svc in (host.get("services") or host.get("ports") or []):
+                if not isinstance(svc, Mapping):
+                    continue
+                state = str(svc.get("state") or "open").strip().lower()
+                if state and state != "open":
+                    continue
+                raw_port = svc.get("port")
+                port = raw_port if isinstance(raw_port, int) and not isinstance(raw_port, bool) and raw_port > 0 else (
+                    int(raw_port.strip()) if isinstance(raw_port, str) and raw_port.strip().isdigit() and int(raw_port.strip()) > 0 else None
+                )
+                if port is None:
+                    continue
+                proto = str(svc.get("protocol") or "tcp").strip().lower()
+                key = (ip, port, proto)
+                if key in seen:
+                    continue
+                seen.add(key)
+                targets.append({
+                    "id": f"{label_base}:{port}",
+                    "ip": ip,
+                    "port": port,
+                    "protocol": proto,
+                })
+    if not targets:
+        return None
+    return write_target_health(run_dir, targets, timeout_s=timeout_s)
+
+
 def capture_target_health_from_ground_truth(
     run_dir: Path,
     ground_truth_path: Path,
