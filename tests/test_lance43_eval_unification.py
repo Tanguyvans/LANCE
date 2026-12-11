@@ -157,9 +157,9 @@ def test_disjoint_fp_breakdown_and_strict_incidental_manifest():
 
 
 def test_evidence_taxonomy_fail_closed_on_blocked_calls_and_missing_profiles():
-    # Missing/unknown host profile fails closed to E2_CONFIG_PROTOCOL
-    assert host_max_allowed_tier(None) == EvidenceTier.E2_CONFIG_PROTOCOL
-    assert host_max_allowed_tier({"device_class": "UNKNOWN_XYZ"}) == EvidenceTier.E2_CONFIG_PROTOCOL
+    # Missing/unknown host profile fails closed to E3_NON_DESTRUCTIVE_STATE (read-only safe; E4 forbidden)
+    assert host_max_allowed_tier(None) == EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+    assert host_max_allowed_tier({"device_class": "UNKNOWN_XYZ"}) == EvidenceTier.E3_NON_DESTRUCTIVE_STATE
 
     # Blocked modbus_write and local non-network tools earn E0_UNVERIFIED (never E4 or E1)
     records = {

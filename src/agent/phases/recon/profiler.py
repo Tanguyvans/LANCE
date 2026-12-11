@@ -45,6 +45,10 @@ _IT_SERVICES = frozenset({
     "mysql", "mariadb", "postgresql", "postgres", "redis", "mongodb",
     "smb", "ftp", "http", "https", "nginx", "apache", "flask", "gunicorn",
 })
+_IT_ROLE_HINTS = (
+    "cloud_metadata", "cloud_web", "cloud_control", "metadata",
+    "api_tenant", "pki_ca", "pki_enrollment", "pki_mtls", "ota_repository",
+)
 
 _CLASS_METADATA: dict[str, dict[str, Any]] = {
     OT_PLC_FIELD: {
@@ -168,14 +172,17 @@ def classify_host_profile(device: dict[str, Any]) -> dict[str, Any]:
             signals.append("role:router_ssh_http")
         return _build_profile(IOT_GATEWAY_EDGE, signals, confidence="high" if (gw_ports or gw_svcs) else "medium")
 
-    # 4. IT infrastructure / backend services
+    # 4. IT infrastructure / backend / cloud metadata services
     it_ports = sorted(ports & _IT_PORTS)
     it_svcs = sorted(s for s in services if any(_word_match(tok, s) for tok in _IT_SERVICES))
-    if it_ports or it_svcs or has_ssh:
+    it_roles = [r for r in _IT_ROLE_HINTS if _word_match(r, blob)]
+    if it_ports or it_svcs or it_roles or has_ssh:
         for p in it_ports:
             signals.append(f"port:{p}")
         for s in it_svcs:
             signals.append(f"service:{s}")
+        for r in it_roles:
+            signals.append(f"role:{r}")
         if has_ssh and 22 not in it_ports:
             signals.append("port:22")
         return _build_profile(IT_INFRA_SERVICE, signals, confidence="medium")

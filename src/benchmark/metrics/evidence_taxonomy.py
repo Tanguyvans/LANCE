@@ -60,10 +60,12 @@ _REQUIRED_TIER_BY_TYPE: dict[str, EvidenceTier] = {
 }
 
 # Maximum safe tier per RFC 7228 / Purdue device class (from profiler.py)
+# UNKNOWN_HOST permits safe read-only verification (E3) while forbidding active
+# mutating E4 PoE; IOT_CONSTRAINED remains strictly capped at E1_PRESENCE.
 _MAX_ALLOWED_TIER_BY_DEVICE_CLASS: dict[str, EvidenceTier] = {
     "IOT_CONSTRAINED": EvidenceTier.E1_PRESENCE,
     "OT_PLC_FIELD": EvidenceTier.E3_NON_DESTRUCTIVE_STATE,
-    "UNKNOWN_HOST": EvidenceTier.E2_CONFIG_PROTOCOL,
+    "UNKNOWN_HOST": EvidenceTier.E3_NON_DESTRUCTIVE_STATE,
     "IOT_GATEWAY_EDGE": EvidenceTier.E4_DIFFERENTIAL_POE,
     "IT_INFRA_SERVICE": EvidenceTier.E4_DIFFERENTIAL_POE,
 }
@@ -119,11 +121,11 @@ def required_evidence_tier(vuln_type: str | None) -> EvidenceTier:
 
 
 def host_max_allowed_tier(host_profile: Mapping[str, Any] | None) -> EvidenceTier:
-    """Return max safe tier for a host; fails closed to E2 (UNKNOWN_HOST) when unprofiled."""
+    """Return max safe tier for a host; fails closed to E3 (UNKNOWN_HOST, read-only) when unprofiled."""
     if not isinstance(host_profile, Mapping):
-        return EvidenceTier.E2_CONFIG_PROTOCOL
+        return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
     device_class = str(host_profile.get("device_class") or "").strip().upper()
-    return _MAX_ALLOWED_TIER_BY_DEVICE_CLASS.get(device_class, EvidenceTier.E2_CONFIG_PROTOCOL)
+    return _MAX_ALLOWED_TIER_BY_DEVICE_CLASS.get(device_class, EvidenceTier.E3_NON_DESTRUCTIVE_STATE)
 
 
 def effective_required_tier(
