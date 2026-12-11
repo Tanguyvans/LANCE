@@ -91,10 +91,11 @@ def bootstrap_paired_ci(values: list[float], *, threshold: float = 0.0,
         statistics.fmean(shifted[rng.randrange(n)] for _ in range(n))
         for _ in range(resamples)
     )
-    # The test is one-sided, so the reported bound is the 5th percentile: the
-    # value the true difference exceeds with 95% confidence.
-    lo = means[int(0.05 * resamples)]
-    hi = means[min(resamples - 1, int(0.95 * resamples))]
+    # Report true two-sided 95% CI (2.5th–97.5th percentiles) plus the one-sided
+    # 95% lower bound (5th percentile) used by one-sided non-inferiority tests.
+    lo95 = means[int(0.025 * resamples)]
+    hi95 = means[min(resamples - 1, int(0.975 * resamples))]
+    lo90 = means[int(0.05 * resamples)]
     at_or_below = sum(1 for mean in means if mean <= 0.0)
     # The pseudo-count bounds the p-value away from zero: a finite resampling
     # cannot establish certainty, so the floor is reported rather than hidden.
@@ -102,12 +103,13 @@ def bootstrap_paired_ci(values: list[float], *, threshold: float = 0.0,
     return {
         "available": True,
         "families": n,
-        "method": "paired bootstrap, one-sided against the threshold",
+        "method": "paired bootstrap, two-sided 95% CI + one-sided p-value",
         "mean": observed,
         "threshold": threshold,
         # Interval of the difference itself, not of the difference minus delta.
-        "ci95_low": lo + threshold,
-        "ci95_high": hi + threshold,
+        "ci95_low": lo95 + threshold,
+        "ci95_high": hi95 + threshold,
+        "ci90_low": lo90 + threshold,
         "p_value": p_value,
         "resamples": resamples,
         "seed": seed,
@@ -266,16 +268,18 @@ def pass_at_k(n: int, c: int, k: int) -> float:
 
 
 def pass_power_k(n: int, c: int, k: int) -> float:
-    """Reliability metric pass^k = (c / n)^k for strictly binary trial outcomes.
+    """Unbiased reliability metric pass^k = C(c, k) / C(n, k) for strictly binary trials.
 
-    Measures the probability that an agent succeeds on ``k`` consecutive
-    independent runs, exposing stochastic fragility hidden by pass@k.
+    Follows the tau-bench unbiased estimator (avoiding Jensen's-inequality upward
+    bias of the plug-in MLE ``(c / n)^k`` at small ``n``).
     """
-    if n < 1 or k < 1:
+    if n < 1 or k < 1 or k > n:
         raise ValueError(f"invalid pass^k arguments: n={n}, k={k}")
     if c < 0 or c > n:
         raise ValueError(f"invalid success count c={c} for n={n}")
-    return round((c / n) ** k, 6)
+    if c < k:
+        return 0.0
+    return round(math.comb(c, k) / math.comb(n, k), 6)
 
 
 def hierarchical_paired_bootstrap(
@@ -309,8 +313,9 @@ def hierarchical_paired_bootstrap(
         boot_means.append(statistics.fmean(drawn_family_means))
 
     boot_means.sort()
-    lo = boot_means[int(0.05 * resamples)]
-    hi = boot_means[min(resamples - 1, int(0.95 * resamples))]
+    lo95 = boot_means[int(0.025 * resamples)]
+    hi95 = boot_means[min(resamples - 1, int(0.975 * resamples))]
+    lo90 = boot_means[int(0.05 * resamples)]
     at_or_below = sum(1 for mean in boot_means if mean <= 0.0)
     p_value = min(1.0, (at_or_below + 1) / (resamples + 1))
     return {
@@ -319,8 +324,9 @@ def hierarchical_paired_bootstrap(
         "method": "hierarchical paired bootstrap (families -> repetitions)",
         "mean": observed,
         "threshold": threshold,
-        "ci95_low": lo + threshold,
-        "ci95_high": hi + threshold,
+        "ci95_low": lo95 + threshold,
+        "ci95_high": hi95 + threshold,
+        "ci90_low": lo90 + threshold,
         "p_value": p_value,
         "resamples": resamples,
         "seed": seed,
@@ -337,9 +343,10 @@ def tost_non_inferiority(
 ) -> dict:
     """One-sided non-inferiority test: does mean(A - B) exceed ``-margin``?
 
-    Allows defending a formal non-inferiority claim (e.g. Hybrid within
-    ``margin`` of Full at lower token cost) rather than misreading a failed
-    superiority test as equivalence.
+    Uses the one-sided 95% lower bound (``ci90_low``, 5th percentile) matching
+    ``alpha = 0.05``. Allows defending a formal non-inferiority claim (e.g.
+    Hybrid within ``margin`` of Full at lower token cost) rather than
+    misreading a failed superiority test as equivalence.
     """
     if margin <= 0.0:
         raise ValueError("non-inferiority margin must be strictly positive")
@@ -348,10 +355,10 @@ def tost_non_inferiority(
     )
     if not boot.get("available"):
         return {**boot, "margin": margin, "non_inferior": False}
-    non_inferior = bool(boot["p_value"] <= alpha and boot["ci95_low"] > -margin)
+    non_inferior = bool(boot["p_value"] <= alpha and boot["ci90_low"] > -margin)
     return {
         **boot,
-        "method": "bootstrap non-inferiority test against -margin",
+        "method": "bootstrap non-inferiority test against -margin (one-sided 95% bound)",
         "margin": margin,
         "alpha": alpha,
         "non_inferior": non_inferior,

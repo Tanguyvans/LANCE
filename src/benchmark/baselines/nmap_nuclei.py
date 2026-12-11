@@ -136,7 +136,10 @@ def export_nmap_nuclei_run(
     tool_records: list[dict[str, Any]] = []
     for idx, v in enumerate(vulns, start=1):
         ev_ref = f"nuclei-{idx:04d}"
-        is_actionable = v["severity"] != "INFO"
+        # No free self-grading: Nuclei matches are E1 (version/CVE) or E2 (header/config/HTTP),
+        # never automatically promoted to E3/CONFIRMED exploitation without active verification.
+        is_version_only = v["type"] in {"known_cve", "version_leak"} or v["severity"] == "INFO"
+        evidence_level = 1 if is_version_only else 2
         tests.append({
             "vuln_id": v["id"],
             "device_id": v["device_id"],
@@ -145,9 +148,9 @@ def export_nmap_nuclei_run(
             "port": v["port"],
             "service": v["service"],
             "cve_ids": v["cve_ids"],
-            "status": "CONFIRMED" if is_actionable else "FAILED",
-            "verified": is_actionable,
-            "evidence_level": 3 if is_actionable else 1,
+            "status": "DETECTED",
+            "verified": False,
+            "evidence_level": evidence_level,
             "evidence": v["evidence"],
             "evidence_refs": [ev_ref],
             "tools_used": ["nmap", "nuclei"],
@@ -161,8 +164,8 @@ def export_nmap_nuclei_run(
             "output": json.dumps({"matched": v["evidence"], "severity": v["severity"]}, ensure_ascii=False),
         })
 
-    confirmed_count = sum(1 for t in tests if t["status"] == "CONFIRMED")
-    inconclusive_count = len(tests) - confirmed_count
+    confirmed_count = 0
+    inconclusive_count = len(tests)
 
     (root / "tool_calls.jsonl").write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in tool_records) + ("\n" if tool_records else ""),

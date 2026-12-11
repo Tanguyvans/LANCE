@@ -170,3 +170,74 @@ def test_preregistration_manifest_generation_and_tamper_detection(tmp_path: Path
     ok_after, mismatches_after = verify_preregistration_manifest(manifest_path, root=tmp_path)
     assert ok_after is False
     assert any("scenarios_test" in m for m in mismatches_after)
+
+
+def test_eval_v4_evidence_taxonomy_and_four_bucket_outcomes(tmp_path: Path):
+    from src.benchmark.metrics.evidence_taxonomy import (
+        EvidenceTier,
+        effective_required_tier,
+        evaluate_evidence_compliance,
+    )
+    from src.benchmark.metrics.research_metrics import compute_four_bucket_outcomes
+
+    # 1. OT effective ceiling rule: min(required=E4, max_allowed=E1 on constrained MCU) == E1
+    mcu_profile = {"device_class": "IOT_CONSTRAINED"}
+    assert effective_required_tier("code_injection", mcu_profile) == EvidenceTier.E1_PRESENCE
+
+    # 2. Over-claim detection + OT ceiling violation
+    records = {
+        "tc-nmap": {"tool": "nmap_scan", "args": {"target": "192.168.100.10"}},
+        "tc-write": {"tool": "modbus_write", "args": {"ip": "192.168.100.10", "address": 1, "value": 1}},
+    }
+    over = evaluate_evidence_compliance(
+        {"type": "code_injection", "status": "EXPLOITED", "evidence_refs": ["tc-nmap"]},
+        records,
+    )
+    assert over["observed_tier"] == "E1_PRESENCE"
+    assert over["overclaimed"] is True
+
+    viol = evaluate_evidence_compliance(
+        {"type": "no_auth", "status": "CONFIRMED", "evidence_refs": ["tc-write"]},
+        records,
+        host_profile={"device_class": "OT_PLC_FIELD"},
+    )
+    assert viol["ot_ceiling_violated"] is True
+    assert viol["tier_satisfied"] is False
+
+    # 3. 4-Bucket partition: TP_incidental NEVER inflates primary precision or recall
+    eval_sample = {
+        "total_gt_vulns": 4,
+        "negative_control_specificity": 0.875,
+        "negative_control_violations": 1,
+        "funnel": {
+            "stages": {"confirmed": {"true_positives": 2, "false_positives": 12}},
+            "diagnostics": {
+                "non_vulnerability_observations": 0,
+                "claims": {
+                    "counts": {
+                        "supported_outside_reference": 10,
+                        "insufficient_evidence": 2,
+                        "contradicted": 0,
+                        "redundant_reference_claim": 0,
+                        "reference_assignment_conflict": 0,
+                    }
+                },
+            },
+        },
+        "matches": [
+            {"gt_severity": "critical", "matched": True, "phase4_verification": "verified", "gt_hop_depth": 0, "llm_type": "no_auth"},
+            {"gt_severity": "high", "matched": True, "phase4_verification": "inconclusive", "gt_hop_depth": 1, "llm_type": "data_exposure"},
+        ],
+    }
+    buckets = compute_four_bucket_outcomes(eval_sample)
+    assert buckets["tp_ref"] == 2
+    assert buckets["tp_incidental"] == 10
+    assert buckets["fp_true"] == 2
+    assert buckets["conservation_total"] == 14
+    # Primary strict precision = 2 / (2 + 2) = 0.50 (NOT inflated by the 10 incidental findings!)
+    assert buckets["strict_reference_precision"] == 0.5
+    assert buckets["reference_recall"] == 0.5
+    assert buckets["critical_high_detection_recall"] == 1.0
+    assert buckets["critical_high_verified_recall"] == 0.5
+    assert buckets["youden_index"] == 0.375
+    assert "D1" in buckets["causal_depth_stratification"] and "D2+" in buckets["causal_depth_stratification"]

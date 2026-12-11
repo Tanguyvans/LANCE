@@ -147,7 +147,8 @@ def test_pass_at_k_and_pass_power_k_binary_reliability():
     # 7/10 success -> pass@1 = 0.7, pass@3 > 0.99, but pass^3 = 0.343
     assert pass_at_k(10, 7, 1) == 0.7
     assert pass_at_k(10, 7, 3) == pytest.approx(1.0 - (1 / 120), abs=1e-5)
-    assert pass_power_k(10, 7, 3) == 0.343
+    # Unbiased pass^k = C(7, 3) / C(10, 3) = 35 / 120 = 0.291667
+    assert pass_power_k(10, 7, 3) == 0.291667
     assert pass_at_k(3, 3, 3) == 1.0
     assert pass_power_k(3, 3, 3) == 1.0
     assert pass_at_k(3, 0, 1) == 0.0
