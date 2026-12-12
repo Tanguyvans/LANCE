@@ -1156,7 +1156,7 @@
              | selectattr('security_profile', 'defined')
              | selectattr('security_profile', 'equalto', 'vulnerable') | list | length }}
         _web_expected: >-
-          {{ 0 if source_scenario_id == '21' else
+          {{ 0 if (source_scenario_id | default('')) == '21' else
              (benchmark_scenarios[scenario_id].services
               | selectattr('role', 'equalto', 'web_server')
               | rejectattr('security_profile', 'defined') | list | length
