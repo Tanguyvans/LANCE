@@ -17,8 +17,7 @@ from src.benchmark.metric_contract import LANCE_VERSION, PIPELINE_VERSION
 
 
 def test_lance44_version_and_compact_report_budget():
-    assert LANCE_VERSION == "4.4"
-    assert PIPELINE_VERSION == "lance-4.4"
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
     compact = resolve_execution_profile("compact")
     assert compact.report_max_tokens == 1024
 

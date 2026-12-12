@@ -278,16 +278,19 @@ def _request_timeout_for(provider: str) -> float:
     return API_TIMEOUT
 
 
-def _compact_messages_for_finalization(messages: list[dict]) -> int:
+def _compact_messages_for_finalization(
+    messages: list[dict], *, keep_recent: int = 0
+) -> int:
     """Trim verbose tool/assistant payloads in-place when context is saturated.
 
-    Preserves message ordering and ``tool_call_id`` pairing so the next
-    finalization turn fits comfortably inside bounded local context windows
-    (e.g. 32k Ollama models on 15-device scenarios) with room to emit the
-    terminal ``save_deliverable`` call.
+    Preserves message ordering and ``tool_call_id`` pairing so the next turn
+    fits comfortably inside bounded local context windows (e.g. 32k Ollama
+    models on multi-subnet or large scenarios) with room to continue or emit
+    the terminal ``save_deliverable`` call.
     """
     saved_chars = 0
-    for idx in range(2, len(messages)):
+    stop = max(2, len(messages) - keep_recent) if keep_recent > 0 else len(messages)
+    for idx in range(2, stop):
         msg = messages[idx]
         if not isinstance(msg, dict):
             continue
@@ -572,6 +575,13 @@ class LLMProvider:
                     count=completion_policy.continuation_count,
                     turn=current_turn,
                 )
+                if response_category == "length":
+                    freed = _compact_messages_for_finalization(messages, keep_recent=2)
+                    if freed > 0:
+                        log.info(
+                            "Compacted %d chars of older tool/assistant outputs before continuation after length truncation",
+                            freed,
+                        )
                 messages.append({
                     "role": "user",
                     "content": (
@@ -833,6 +843,14 @@ class LLMProvider:
 
             if cost_tracker and response.usage:
                 cost_tracker.record_turn(input_tokens=response.usage.prompt_tokens or 0, output_tokens=response.usage.completion_tokens or 0, tool_call_count=len(message.tool_calls or []))
+            if response.usage and (response.usage.prompt_tokens or 0) >= 24000:
+                freed = _compact_messages_for_finalization(messages, keep_recent=4)
+                if freed > 0:
+                    log.info(
+                        "Proactively compacted %d chars of older tool/assistant outputs at prompt_tokens=%d",
+                        freed,
+                        response.usage.prompt_tokens,
+                    )
 
             if choice.finish_reason == "error":
                 if finalize_required_tool_on_stall and required_tool and not required_tool_called:

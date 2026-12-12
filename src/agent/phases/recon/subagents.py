@@ -123,6 +123,7 @@ def merge_recon_progress(
     covered: dict[str, set[int]] = defaultdict(set)
     failed: dict[str, set[int]] = defaultdict(set)
     failure_counts: dict[tuple[str, tuple[int, ...]], int] = defaultdict(int)
+    discovery_failure_counts: dict[str, int] = defaultdict(int)
     completed = {"arp_scan": False, "nmap_discovery": set(), "read_phase1": False}
 
     for entry in ledger_entries:
@@ -140,8 +141,18 @@ def merge_recon_progress(
             completed["arp_scan"] = True
         elif tool == "nmap_discovery":
             target = str(args.get("target", ""))
-            if success and target in target_subnets:
-                completed["nmap_discovery"].add(target)
+            matched_subnets = list(dict.fromkeys(
+                tok for tok in target.replace(",", " ").split()
+                if tok in target_subnets
+            ))
+            if success:
+                for subnet in matched_subnets:
+                    completed["nmap_discovery"].add(subnet)
+            else:
+                for subnet in matched_subnets:
+                    discovery_failure_counts[subnet] += 1
+                    if discovery_failure_counts[subnet] >= 2:
+                        completed["nmap_discovery"].add(subnet)
         elif tool == "read_deliverable":
             if success and args.get("filename") == "01_graph_analysis.md":
                 completed["read_phase1"] = True

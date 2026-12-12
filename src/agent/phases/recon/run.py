@@ -532,6 +532,7 @@ class ReconPhase:
         completed_calls: set[str] = set()
         scan_cache: dict[str, str] = {}
         scan_failure_counts: dict[str, int] = {}
+        discovery_failure_counts: dict[str, int] = {}
         strict_compact_completion = self._uses_compact_local_moe()
         target_subnets = [
             value for value in str(self.context.get("target_subnet", "")).split()
@@ -765,8 +766,22 @@ class ReconPhase:
                 if name == "nmap_discovery":
                     target = str(kwargs.get("target", ""))
                     result = original_fn(target=target)
-                    if _succeeded(result) and target in target_subnets:
-                        completed_calls.add(f"nmap_discovery:{target}")
+                    matched_subnets = list(dict.fromkeys(
+                        tok for tok in target.replace(",", " ").split()
+                        if tok in target_subnets
+                    ))
+                    if _succeeded(result):
+                        for subnet in matched_subnets:
+                            completed_calls.add(f"nmap_discovery:{subnet}")
+                    else:
+                        for subnet in matched_subnets:
+                            attempts = discovery_failure_counts.get(subnet, 0) + 1
+                            discovery_failure_counts[subnet] = attempts
+                            if attempts >= 2:
+                                # Two failed/timed-out discovery probes on an
+                                # isolated VLAN subnet are conclusive enough to
+                                # record it as unreachable without deadlocking Phase 2.
+                                completed_calls.add(f"nmap_discovery:{subnet}")
                     _discover_targets(result)
                     return _with_progress(result)
 

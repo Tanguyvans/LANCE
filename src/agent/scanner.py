@@ -400,6 +400,107 @@ def _listed_sensitive_urls(
     return sorted(urls)[: max(0, limit)]
 
 
+_JSON_ENDPOINT_KEYS = frozenset({
+    "endpoints", "routes", "paths", "links", "urls", "operations", "actions",
+})
+_HTTP_METHOD_PREFIX_RE = re.compile(
+    r"^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/\S*)$", re.IGNORECASE
+)
+
+
+def _extract_json_paths(obj: Any, *, depth: int = 0) -> set[str]:
+    """Recursively collect relative URL paths advertised under standard API metadata keys."""
+    if depth > 4:
+        return set()
+    found: set[str] = set()
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            key_l = str(key).strip().lower()
+            if key_l in _JSON_ENDPOINT_KEYS:
+                if isinstance(value, list):
+                    for item in value:
+                        if isinstance(item, str):
+                            found.update(_extract_json_paths(item, depth=depth + 1))
+                        elif isinstance(item, dict):
+                            for sub_k in ("path", "url", "endpoint", "href", "route"):
+                                if isinstance(item.get(sub_k), str):
+                                    found.update(_extract_json_paths(item[sub_k], depth=depth + 1))
+                elif isinstance(value, dict):
+                    for sub_k, sub_v in value.items():
+                        if isinstance(sub_k, str):
+                            found.update(_extract_json_paths(sub_k, depth=depth + 1))
+                        if isinstance(sub_v, str):
+                            found.update(_extract_json_paths(sub_v, depth=depth + 1))
+                elif isinstance(value, str):
+                    found.update(_extract_json_paths(value, depth=depth + 1))
+            elif isinstance(value, (dict, list)):
+                found.update(_extract_json_paths(value, depth=depth + 1))
+    elif isinstance(obj, list):
+        for item in obj[:32]:
+            if isinstance(item, (dict, list)):
+                found.update(_extract_json_paths(item, depth=depth + 1))
+    elif isinstance(obj, str):
+        raw = obj.strip()
+        m = _HTTP_METHOD_PREFIX_RE.match(raw)
+        if m:
+            raw = m.group(1)
+        if raw.startswith("/") and not raw.startswith("//") and len(raw) <= 200:
+            # Strip template placeholders like /items/{id} only if unresolvable; keep concrete paths.
+            if "{" not in raw and "}" not in raw:
+                found.add(raw)
+    return found
+
+
+def _discovered_json_endpoints(
+    results: dict[str, list[dict]], device_ip: str, *, limit: int = 8
+) -> list[str]:
+    """Return bounded, same-host URLs advertised in observed HTTP 200 JSON responses."""
+    urls: set[str] = set()
+    already_probed: set[str] = set()
+    snapshot = [entry for entries in results.values() for entry in entries]
+    for entry in snapshot:
+        if entry.get("tool") not in {"curl_headers", "http_get", "http_request"}:
+            continue
+        url = str((entry.get("kwargs") or {}).get("url", ""))
+        if url:
+            already_probed.add(url)
+    for entry in snapshot:
+        if entry.get("tool") not in {"curl_headers", "http_get", "http_request"}:
+            continue
+        base_url = str((entry.get("kwargs") or {}).get("url", ""))
+        if not base_url:
+            continue
+        result = _parse_result(entry)
+        stdout = str(result.get("stdout", "") or result.get("body", ""))
+        if entry.get("tool") == "curl_headers":
+            lines = stdout.splitlines()
+            if not lines or not re.match(r"^HTTP/\S+\s+200\b", lines[0]):
+                continue
+            parts = re.split(r"\r?\n\r?\n", stdout, maxsplit=1)
+            if len(parts) < 2:
+                continue
+            body_text = parts[1].strip()
+        else:
+            status = result.get("status_code")
+            if status not in (200, "200", None):
+                continue
+            body_text = stdout.strip()
+        if not body_text or body_text[0] not in "{[":
+            continue
+        try:
+            parsed_json = json.loads(body_text)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+        for rel_path in _extract_json_paths(parsed_json):
+            candidate = urljoin(base_url, rel_path)
+            parsed = urlsplit(candidate)
+            if parsed.scheme not in {"http", "https"} or parsed.hostname != device_ip:
+                continue
+            if candidate not in already_probed:
+                urls.add(candidate)
+    return sorted(urls)[: max(0, limit)]
+
+
 def _phase2_recon_scan_entries(run_dir: Path, device: dict) -> list[dict]:
     """Project recorded Phase 2 service versions into the Phase 3 evidence set."""
     path = run_dir / "02_recon_evidence.json"
@@ -694,6 +795,11 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
     # Follow only suspicious file links already disclosed by same-host directory
     # listings. This remains bounded and avoids benchmark-specific filenames.
     for url in _listed_sensitive_urls(results, ip):
+        _call("curl_headers", {"url": url}, "http_discovered")
+
+    # Follow bounded same-host read-only GET probes for endpoints explicitly
+    # advertised in observed HTTP 200 JSON metadata (e.g., /docs, /health, /status).
+    for url in _discovered_json_endpoints(results, ip):
         _call("curl_headers", {"url": url}, "http_discovered")
 
     return results

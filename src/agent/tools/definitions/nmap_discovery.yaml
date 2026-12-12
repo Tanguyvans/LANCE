@@ -1,6 +1,6 @@
 name: "nmap_discovery"
 command: "nmap"
-args: ["-sn"]
+args: ["-sn", "--max-retries", "1", "--host-timeout", "2s", "-T4"]
 enabled: true
 timeout: 30
 short_description: "Host discovery (ping scan)"
