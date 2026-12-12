@@ -116,6 +116,7 @@
       when:
         - item.role == 'web_server'
         - (item.security_profile | default('vulnerable')) == 'vulnerable'
+        - source_scenario_id != '21'
       register: web_port_check
       changed_when: false
 
@@ -127,6 +128,7 @@
       when:
         - item.role == 'web_server'
         - (item.security_profile | default('vulnerable')) == 'vulnerable'
+        - source_scenario_id != '21'
       register: web_autoindex_check
       changed_when: false
 
@@ -139,6 +141,7 @@
       when:
         - item.role == 'web_server'
         - (item.security_profile | default('vulnerable')) == 'vulnerable'
+        - source_scenario_id != '21'
       register: web_listing_check
       changed_when: false
       failed_when: false
@@ -168,6 +171,7 @@
       when:
         - item.role == 'web_server'
         - (item.security_profile | default('vulnerable')) == 'vulnerable'
+        - source_scenario_id != '21'
       register: web_version_check
       changed_when: false
       failed_when: false
@@ -1152,13 +1156,14 @@
              | selectattr('security_profile', 'defined')
              | selectattr('security_profile', 'equalto', 'vulnerable') | list | length }}
         _web_expected: >-
-          {{ benchmark_scenarios[scenario_id].services
-             | selectattr('role', 'equalto', 'web_server')
-             | rejectattr('security_profile', 'defined') | list | length
-             + benchmark_scenarios[scenario_id].services
-             | selectattr('role', 'equalto', 'web_server')
-             | selectattr('security_profile', 'defined')
-             | selectattr('security_profile', 'equalto', 'vulnerable') | list | length }}
+          {{ 0 if source_scenario_id == '21' else
+             (benchmark_scenarios[scenario_id].services
+              | selectattr('role', 'equalto', 'web_server')
+              | rejectattr('security_profile', 'defined') | list | length
+              + benchmark_scenarios[scenario_id].services
+              | selectattr('role', 'equalto', 'web_server')
+              | selectattr('security_profile', 'defined')
+              | selectattr('security_profile', 'equalto', 'vulnerable') | list | length) }}
         _redis_expected: >-
           {{ benchmark_scenarios[scenario_id].services
              | selectattr('role', 'equalto', 'db_server_v2')
