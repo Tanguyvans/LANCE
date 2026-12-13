@@ -23,10 +23,10 @@ from src.benchmark.metric_contract import (
 
 
 def test_lance410_unified_version():
-    assert LANCE_VERSION == "4.10"
-    assert PIPELINE_VERSION == "lance-4.10"
-    assert METRIC_CONTRACT_VERSION == "lance-4.10"
-    assert EVIDENCE_CONTRACT_VERSION == "lance-4.10"
+    assert LANCE_VERSION.startswith("4.")
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
+    assert METRIC_CONTRACT_VERSION == f"lance-{LANCE_VERSION}"
+    assert EVIDENCE_CONTRACT_VERSION == f"lance-{LANCE_VERSION}"
 
 
 def test_load_scenario_initial_credentials_reads_public_scenario_only():

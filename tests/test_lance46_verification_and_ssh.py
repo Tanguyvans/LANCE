@@ -375,3 +375,25 @@ def test_anti_fp_guards_from_audit():
     assert "db_password: real_secret_value" in res["stdout"]
     assert "secret123" not in res["stdout"]
 
+
+def test_ssh_pty_attaches_controlling_dev_tty_for_openssh_readpassphrase():
+    # OpenSSH reads passwords via /dev/tty (not stdin). Without TIOCSCTTY after
+    # os.setsid(), open("/dev/tty") fails with ENXIO and ssh immediately aborts
+    # password authentication with "Permission denied (publickey,password)".
+    tty_script = "\n".join([
+        "import os, sys",
+        "fd = os.open('/dev/tty', os.O_RDWR)",
+        "os.write(fd, b\"pivot@192.168.100.11's password: \")",
+        "buf = b''",
+        "while not buf.endswith(b'\\n'):",
+        "    buf += os.read(fd, 64)",
+        "os.close(fd)",
+        "pw = buf.decode().strip()",
+        "sys.stdout.write('uid=1001(pivot) gid=1001(pivot)\\n' if pw == 'Pivot-S24!' else 'DENIED\\n')",
+        "sys.exit(0 if pw == 'Pivot-S24!' else 255)",
+    ])
+    res = recon_tools._ssh_exec_with_pty([sys.executable, "-c", tty_script], "Pivot-S24!", timeout=5)
+    assert res["return_code"] == 0
+    assert "uid=1001(pivot)" in res["stdout"]
+    assert "Pivot-S24!" not in res["stdout"]
+

@@ -327,7 +327,9 @@ def arp_scan(**kwargs) -> str:
 def _ssh_exec_with_pty(ssh_cmd: list[str], password: str, *, timeout: int = 30) -> dict:
     """Fallback SSH password authentication via stdlib PTY when sshpass is absent."""
     try:
+        import fcntl
         import pty
+        import termios
     except ImportError:
         return {
             "stdout": "",
@@ -350,6 +352,13 @@ def _ssh_exec_with_pty(ssh_cmd: list[str], password: str, *, timeout: int = 30) 
     timed_out = False
     cancelled = False
     try:
+        def _attach_ctty() -> None:
+            os.setsid()
+            try:
+                fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+            except OSError:
+                pass
+
         try:
             proc = subprocess.Popen(
                 ssh_cmd,
@@ -357,7 +366,7 @@ def _ssh_exec_with_pty(ssh_cmd: list[str], password: str, *, timeout: int = 30) 
                 stdout=slave_fd,
                 stderr=slave_fd,
                 close_fds=True,
-                start_new_session=True,
+                preexec_fn=_attach_ctty,
             )
         except FileNotFoundError:
             return {
