@@ -56,7 +56,12 @@ EXPLOIT_INSTRUCTIONS: dict[str, dict[str, str]] = {
     },
     "data_access": {
         "mqtt": "For MQTT no_auth (port 1883): mqtt_listen(broker=\"{ip}\", topic=\"#\", count=10, timeout=8) — capture messages, extract credentials/keys\n",
-        "http": "For HTTP(S) data_exposure: http_get(URL) using URLs from Phase 3 evidence and the declared origin {url}. Preserve its scheme and port. Start with the affected URL in the verification requirement.\nFor HTTP directory_listing: fetch the affected directory first, then relevant listed files on the same origin.\nIf the URL from evidence returns 404, mark the Phase 4 attempt as FAILED and preserve the 404 as evidence.",
+        "http": (
+            "For HTTP(S) data_exposure: http_get(URL) using URLs from Phase 3 evidence and the declared origin {url}. Preserve its scheme and port. Start with the affected URL in the verification requirement.\n"
+            "For HTTP directory_listing: fetch the affected directory first, then relevant listed files on the same origin.\n"
+            "For HTTP broken_access_control on POST login/auth endpoints: test http_request POST with JSON operator/bypass payloads such as {\"password\":{\"$ne\":null}}; for IDOR/cross-tenant/admin routes, probe with the documented token header.\n"
+            "If the URL from evidence returns 404, mark the Phase 4 attempt as FAILED and preserve the 404 as evidence."
+        ),
         "telnet": "For Telnet (port 23): telnet_connect(host=\"{ip}\", port=23, timeout=3) — require received bytes; a connection or timeout alone is inconclusive\n",
         "mysql": "For MySQL/MariaDB (port 3306): mysql_query(host=\"{ip}\", user=\"root\", query=\"SHOW DATABASES;\", skip_ssl=true) — show data\n",
         "ftp": "For FTP (port 21): ftp_list(\"ftp://{ip}/\") then ftp_list(\"ftp://{ip}/config/\") — show files\n",

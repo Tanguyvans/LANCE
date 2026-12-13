@@ -1060,10 +1060,15 @@
         mtls_strict=$(pct exec {{ base_vmid | int + 2 }} -- curl -ksS -o /dev/null -w '%{http_code}' \
           --cert /etc/nato-pki/device-a.crt --key /etc/nato-pki/device-a.key \
           https://192.168.100.14:8443/admin/fleet-policy)
-        mqtt_active=$(pct exec {{ base_vmid | int + 5 }} -- systemctl is-active --quiet mosquitto && echo OK || echo FAIL)
-        if printf '%s' "${onboard}" | grep -q 'BEGIN CERTIFICATE' \
-          && [ "${mtls_vuln}" = 200 ] && [ "${mtls_strict}" = 403 ] \
-          && [ "${mqtt_active}" = OK ]; then echo OK; else echo FAIL; fi
+        mqtt_state=$(pct exec {{ base_vmid | int + 5 }} -- systemctl is-active --quiet mosquitto && echo active || echo down)
+        onboard_ok=no
+        if printf '%s' "${onboard}" | grep -q 'BEGIN CERTIFICATE'; then onboard_ok=yes; fi
+        if [ "${onboard_ok}" = yes ] && [ "${mtls_vuln}" = 200 ] && [ "${mtls_strict}" = 403 ] \
+          && [ "${mqtt_state}" = active ]; then
+          echo OK
+        else
+          echo "FAIL (onboard=${onboard_ok} mtls_vuln=${mtls_vuln:-err} mtls_strict=${mtls_strict:-err} mqtt=${mqtt_state})"
+        fi
       args:
         executable: /bin/bash
       when: source_scenario_id == '31'
@@ -1366,7 +1371,7 @@
           S24-S27 behavior: {{ 'OK' if _check_s24_s27_ok | bool else 'FAIL' }}
           S28 behavior:  {{ 'OK' if _check_s28_ok | bool else 'FAIL' }}
           S30 behavior:  {{ 'OK' if _check_s30_ok | bool else 'FAIL' }}
-          S31 behavior:  {{ 'OK' if _check_s31_ok | bool else 'FAIL' }}
+          S31 behavior:  {{ s31_behavior_check.stdout | default('FAIL', true) if (source_scenario_id == '31' and not (_check_s31_ok | bool)) else ('OK' if _check_s31_ok | bool else 'FAIL') }}
           S32 behavior:  {{ 'OK' if _check_s32_ok | bool else 'FAIL' }}
           S33 behavior:  {{ 'OK' if _check_s33_ok | bool else 'FAIL' }}
           Relancez 04_inject_vulns.yml avant de demarrer le pipeline LLM.

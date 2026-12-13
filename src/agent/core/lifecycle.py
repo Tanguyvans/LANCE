@@ -477,6 +477,58 @@ class ScenarioLifecycle:
             log.warning("Unable to load tool policy for scenario %s: %s", scenario_id, exc)
             return {}
 
+    def _load_scenario_initial_credentials(self, scenario_id: int | str | None) -> list[dict]:
+        """Load public scenario starting credentials when running outside sealed eval.
+
+        These credentials are authorized fixture starting footholds defined in the
+        public scenario brief (never Ground Truth). They allow Phase 5 intrusion to
+        enter documented jump hosts for multi-hop pivoting, and must never be
+        loaded in sealed workers or used to fabricate vulnerability findings.
+        """
+        if scenario_id is None or getattr(self, "sealed", False) or getattr(self, "rules_scenario_audit", False):
+            return []
+        try:
+            scenario_path = runtime.resolve_scenario_path(scenario_id)
+            if not scenario_path.exists():
+                return []
+            scenario = yaml.safe_load(scenario_path.read_text(encoding="utf-8")) or {}
+            if not isinstance(scenario, dict):
+                return []
+            raw_entries = scenario.get("initial_credentials")
+            if not isinstance(raw_entries, list):
+                return []
+            normalized: list[dict] = []
+            for entry in raw_entries:
+                if not isinstance(entry, dict):
+                    continue
+                ip = str(entry.get("ip") or entry.get("device_ip") or "").strip()
+                user = str(entry.get("user") or entry.get("username") or "").strip()
+                if not ip or not user:
+                    continue
+                password = "" if entry.get("password") is None else str(entry.get("password"))
+                service = str(entry.get("service") or "ssh").strip().casefold() or "ssh"
+                raw_port = entry.get("port")
+                port: int | None = None
+                if raw_port not in (None, "") and not isinstance(raw_port, bool):
+                    try:
+                        parsed_port = int(raw_port)
+                        if 1 <= parsed_port <= 65535:
+                            port = parsed_port
+                    except (TypeError, ValueError):
+                        port = None
+                normalized.append({
+                    "device_id": str(entry.get("device_id") or "").strip() or None,
+                    "ip": ip,
+                    "service": service,
+                    "port": port if port is not None else (22 if service == "ssh" else None),
+                    "user": user,
+                    "password": password,
+                })
+            return normalized
+        except (OSError, UnicodeError, yaml.YAMLError) as exc:
+            log.warning("Unable to load initial credentials for scenario %s: %s", scenario_id, exc)
+            return []
+
     def _load_scenario_runtime_limits(self, scenario_id: int | str | None) -> None:
         """Load execution limits authored by the Scenario Lab.
 

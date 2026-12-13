@@ -184,6 +184,7 @@ class Pipeline(
         # It never grants capabilities beyond the normal runtime config.
         self.scenario_tool_policy: dict = {}
         self.scenario_lab_config: dict = {}
+        self.scenario_initial_credentials: list[dict] = []
         self.blind = blind
         self.target_network = target_network
         self.excluded_ips = list(excluded_ips or [])
@@ -518,6 +519,7 @@ class Pipeline(
         self._stop_event = stop_event
         self.scenario_tool_policy = self._load_scenario_tool_policy(self.scenario_id)
         self._load_scenario_runtime_limits(self.scenario_id)
+        self.scenario_initial_credentials = self._load_scenario_initial_credentials(self.scenario_id)
 
         # Load lab context — discovery mode, scenario topology, or physical lab
         if self.target_network is not None:
@@ -559,6 +561,7 @@ class Pipeline(
             "execution_profile": self.execution_profile.name,
             "tool_policy": self.scenario_tool_policy,
             "scenario_lab_config": self.scenario_lab_config,
+            "initial_credentials": self.scenario_initial_credentials,
         }
         if self.rules_scenario_audit:
             from src.agent.rules_audit import public_topology

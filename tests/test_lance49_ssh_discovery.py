@@ -13,10 +13,10 @@ from src.benchmark.metric_contract import (
 
 
 def test_lance49_unified_version():
-    assert LANCE_VERSION == "4.9"
-    assert PIPELINE_VERSION == "lance-4.9"
-    assert METRIC_CONTRACT_VERSION == "lance-4.9"
-    assert EVIDENCE_CONTRACT_VERSION == "lance-4.9"
+    assert LANCE_VERSION.startswith("4.")
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
+    assert METRIC_CONTRACT_VERSION == f"lance-{LANCE_VERSION}"
+    assert EVIDENCE_CONTRACT_VERSION == f"lance-{LANCE_VERSION}"
 
 
 def test_ssh_password_auth_emits_suspected_default_creds_regardless_of_role():

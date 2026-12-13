@@ -433,7 +433,7 @@ class IntrusionPhase:
                     # validator to reject; keep the dedup key hashable.
                     service_key = svc if svc is None or isinstance(svc, str) else repr(svc)
                     ckey = (source_ip, user, pwd, service_key)
-                    if user and pwd:
+                    if user and (pwd or cred.get("authorized_entry")):
                         allowed_credentials.add((user, pwd))
                     if user and ckey not in seen_cred:
                         seen_cred.add(ckey)
@@ -908,6 +908,71 @@ class IntrusionPhase:
                         "service": art.get("service") or None,
                         "artifact_ref": str(art.get("artifact_ref") or ""),
                     })
+
+        # Seed authorized scenario starting credentials (public brief only, never sealed).
+        if not getattr(self, "sealed", False):
+            raw_initial_creds = getattr(self, "scenario_initial_credentials", None)
+            if not isinstance(raw_initial_creds, list):
+                raw_initial_creds = (
+                    self.context.get("initial_credentials")
+                    if isinstance(getattr(self, "context", None), dict)
+                    else []
+                )
+            existing_cred_keys = {
+                (str(c.get("user") or ""), str(c.get("password") or ""), str(c.get("source_ip") or ""))
+                for c in credentials
+                if isinstance(c, dict)
+            }
+            device_id_by_ip = {
+                str(t.get("device_ip")): str(t.get("device_id"))
+                for t in all_targets
+                if isinstance(t, dict) and t.get("device_ip") and t.get("device_id")
+            }
+            initial_cred_entries: list[dict] = []
+            for item in raw_initial_creds if isinstance(raw_initial_creds, list) else []:
+                if not isinstance(item, dict):
+                    continue
+                ip = str(item.get("ip") or item.get("device_ip") or "").strip()
+                user = str(item.get("user") or item.get("username") or "").strip()
+                if not ip or not user:
+                    continue
+                password = "" if item.get("password") is None else str(item.get("password"))
+                svc = _normalize_credential_service(item.get("service") or "ssh")
+                port = item.get("port")
+                dev_id = str(item.get("device_id") or "").strip() or device_id_by_ip.get(ip) or ip
+                if (user, password, ip) not in existing_cred_keys:
+                    existing_cred_keys.add((user, password, ip))
+                    initial_cred_entries.append({
+                        "user": user,
+                        "password": password,
+                        "source_ip": ip,
+                        "source_device": dev_id,
+                        "service": svc,
+                        "port": port,
+                        "source_kind": "scenario_initial_credential",
+                        "authorized_entry": True,
+                    })
+                if ip not in seen_ep:
+                    seen_ep.add(ip)
+                    eff_port = port if port is not None else (22 if (svc or "ssh") == "ssh" else None)
+                    port_label = f":{eff_port}" if eff_port is not None else ""
+                    ep_entry = {
+                        "device_id": dev_id,
+                        "device_ip": ip,
+                        "vuln_type": "initial_credentials",
+                        "service": svc or "ssh",
+                        "port": eff_port,
+                        "evidence": (
+                            f"Authorized scenario brief starting credential for "
+                            f"{user}@{ip}{port_label} ({svc or 'ssh'})."
+                        ),
+                        "evidence_source": "scenario_initial_credentials",
+                        "phase4_verified": True,
+                        "authorized_entry": True,
+                    }
+                    unique_entries.append(ep_entry)
+            if initial_cred_entries:
+                credentials = initial_cred_entries + credentials
 
         ctx = {
             "generated_for": "phase5_intrusion",
