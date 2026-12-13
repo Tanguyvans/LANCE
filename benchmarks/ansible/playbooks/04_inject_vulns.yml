@@ -1863,14 +1863,22 @@
 
     - name: "[multi-hop] Retirer les interfaces de bootstrap qui contourneraient les pivots"
       ansible.builtin.shell: |
-        pct set {{ base_vmid | int + item.vmid_offset }} --delete net0
-        pct reboot {{ base_vmid | int + item.vmid_offset }}
+        vmid={{ base_vmid | int + item.vmid_offset }}
+        if pct config "$vmid" | grep -q '^net0:'; then
+          pct set "$vmid" --delete net0
+          pct stop "$vmid" || true
+        fi
+        pct status "$vmid" | grep -q running || pct start "$vmid"
       loop: "{{ benchmark_scenarios[scenario_id].services }}"
       loop_control:
         label: "{{ item.name }}"
       when:
         - source_scenario_id in ['20', '24', '25', '26', '27']
         - item.bootstrap_ip is defined
+      register: isolated_reboot_result
+      until: isolated_reboot_result is succeeded
+      retries: 5
+      delay: 3
       changed_when: true
 
 
