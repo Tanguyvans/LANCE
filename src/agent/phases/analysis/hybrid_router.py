@@ -51,9 +51,9 @@ MQTT_PORTS = frozenset({1883, 8883})
 
 # Non-web, non-semantic services with exhaustive deterministic probes in Phase 3a.
 SIGNATURE_COVERED_SERVICES = frozenset({
-    "ssh", "redis", "ftp", "telnet", "mysql", "mariadb", "snmp", "modbus", "ldap", "dns",
+    "ssh", "redis", "ftp", "telnet", "mysql", "mariadb", "snmp", "modbus", "ldap", "dns", "ntp",
 })
-SIGNATURE_COVERED_PORTS = frozenset({21, 22, 23, 53, 161, 389, 502, 3306, 6379})
+SIGNATURE_COVERED_PORTS = frozenset({21, 22, 23, 53, 123, 161, 389, 502, 3306, 6379})
 
 PIVOT_ROLES = frozenset({
     "router", "gateway", "iot_gateway", "pivot", "jump", "bastion", "bridge",
@@ -405,13 +405,78 @@ def is_phase4_fast_path_conclusive_type(vuln_type: str | None) -> bool:
     return str(vuln_type or "").strip().lower() in PHASE4_FAST_PATH_CONCLUSIVE_TYPES
 
 
+def is_phase4_fast_path_refuted(
+    vuln: Mapping,
+    verdict: Mapping,
+    tool_records: list[Mapping] | None,
+) -> bool:
+    """Return True when a clean deterministic Phase 4 probe conclusively refutes the claim.
+
+    Conservative anti-waste guard: inspects the actual recorded tool payloads
+    (not just verdict prose) to avoid launching a full LLM micro-agent when a
+    single-endpoint deterministic probe already observed an explicit hard
+    refutation:
+    - ``no_auth``: HTTP status_code 401/403/404, MQTT auth refusal (rc=5),
+      or Redis NOAUTH response.
+    - ``data_exposure``: HTTP status_code 404 (never 401/403, since Wave-1
+      credentials might unlock it; never HTTP 200 containing "not found").
+    Never refutes multi-endpoint findings, ``known_cve``, or
+    injection/escalation/BAC/credential claims.
+    """
+    if not tool_records:
+        return False
+    if str(verdict.get("status") or "").strip().upper() != "FAILED":
+        return False
+    vtype = str(vuln.get("type") or vuln.get("vuln_type") or "").strip().lower()
+    if vtype not in {"no_auth", "data_exposure"}:
+        return False
+
+    # Never refute if the finding lists multiple distinct endpoints (deterministic
+    # probe only checks the primary singular endpoint).
+    raw_endpoints = vuln.get("endpoints")
+    if isinstance(raw_endpoints, (list, tuple, set)):
+        distinct_eps = {str(ep).strip().rstrip("/") for ep in raw_endpoints if str(ep).strip()}
+        if len(distinct_eps) > 1:
+            return False
+
+    evidence = str(verdict.get("evidence") or "").casefold()
+    if any(tok in evidence for tok in ("timed out", "timeout", "connection refused", "no route to host")):
+        return False
+
+    for rec in tool_records:
+        tool = str(rec.get("tool") or "").strip().lower()
+        payload = _parse_entry_payload(rec)
+        if payload.get("timed_out") is True or payload.get("error"):
+            return False
+        if tool in {"http_get", "http_request", "curl_headers", "mtls_request"}:
+            status_raw = payload.get("status_code") if payload.get("status_code") is not None else payload.get("status")
+            try:
+                status_code = int(status_raw) if status_raw is not None and not isinstance(status_raw, bool) else None
+            except (TypeError, ValueError):
+                status_code = None
+            if vtype == "no_auth" and status_code in {401, 403, 404}:
+                return True
+            if vtype == "data_exposure" and status_code == 404:
+                return True
+        elif vtype == "no_auth" and tool in {"mqtt_listen", "mqtt_ws_listen"}:
+            rc = payload.get("return_code")
+            if rc == 5 or payload.get("status") == "auth_required":
+                return True
+        elif vtype == "no_auth" and tool == "redis_cmd":
+            blob = f"{payload.get('stdout', '')} {payload.get('stderr', '')}".casefold()
+            if "noauth" in blob or "authentication required" in blob:
+                return True
+    return False
+
+
 def save_phase4_hybrid_routing(run_dir: Path, decisions: list[dict]) -> Path:
     """Persist ``04_hybrid_routing.json`` summarizing Phase 4 Fast-Path vs Deep-Path."""
     total = len(decisions)
     confirmed = sum(1 for d in decisions if d.get("route") == "fast_path_confirmed")
     conclusive = sum(1 for d in decisions if d.get("route") == "fast_path_conclusive")
+    refuted = sum(1 for d in decisions if d.get("route") == "fast_path_refuted")
     escalated = sum(1 for d in decisions if d.get("route") == "deep_path_escalated")
-    saved = confirmed + conclusive
+    saved = confirmed + conclusive + refuted
     saved_pct = round((saved / total) * 100.0, 1) if total > 0 else 0.0
     payload = {
         "schema_version": 1,
@@ -419,6 +484,7 @@ def save_phase4_hybrid_routing(run_dir: Path, decisions: list[dict]) -> Path:
             "total_candidates": total,
             "fast_path_confirmed": confirmed,
             "fast_path_conclusive": conclusive,
+            "fast_path_refuted": refuted,
             "deep_path_escalated": escalated,
             "llm_candidates_saved_pct": saved_pct,
         },

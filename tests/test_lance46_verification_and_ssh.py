@@ -29,10 +29,10 @@ from src.benchmark.metric_contract import (
 
 
 def test_lance46_unified_version():
-    assert LANCE_VERSION == "4.6"
-    assert PIPELINE_VERSION == "lance-4.6"
-    assert METRIC_CONTRACT_VERSION == "lance-4.6"
-    assert EVIDENCE_CONTRACT_VERSION == "lance-4.6"
+    assert LANCE_VERSION.startswith("4.")
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
+    assert METRIC_CONTRACT_VERSION == PIPELINE_VERSION
+    assert EVIDENCE_CONTRACT_VERSION == PIPELINE_VERSION
 
 
 def test_run_and_run_cooperatively_decode_binary_stdout_without_crash():

@@ -137,6 +137,7 @@ class VerificationPhase:
         from src.agent.phases.analysis.hybrid_router import (
             is_hybrid_enabled,
             is_phase4_fast_path_conclusive_type,
+            is_phase4_fast_path_refuted,
             save_phase4_hybrid_routing,
         )
         from src.agent.phases.verification.rules import _verify_candidate as _rules_verify_candidate
@@ -248,6 +249,7 @@ class VerificationPhase:
                     "endpoint": vuln.get("endpoint", ""),
                     "product": vuln.get("product", ""),
                 }
+                fast_path_hint = ""
                 if hybrid_phase4 and not _stop_requested():
                     try:
                         _rules_verify_candidate(self, vuln, tools_by_name)
@@ -256,8 +258,13 @@ class VerificationPhase:
                         fp_had_err = vuln_id in self._phase4_execution_errors
                         fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
                         fp_conclusive = (not fp_had_err) and is_phase4_fast_path_conclusive_type(vuln_type)
-                        if fp_confirmed or fp_conclusive:
-                            route_tag = "fast_path_confirmed" if fp_confirmed else "fast_path_conclusive"
+                        fp_refuted = (not fp_had_err) and is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
+                        if fp_confirmed or fp_conclusive or fp_refuted:
+                            route_tag = (
+                                "fast_path_confirmed" if fp_confirmed
+                                else "fast_path_conclusive" if fp_conclusive
+                                else "fast_path_refuted"
+                            )
                             deliverable_path.parent.mkdir(parents=True, exist_ok=True)
                             deliverable_path.write_text(json.dumps(fp_verdict, indent=2), encoding="utf-8")
                             _record_hybrid_p4({
@@ -282,6 +289,17 @@ class VerificationPhase:
                                 })
                             self._exploit_tool_context.vulnerability = None
                             return
+                        fp_ev = " ".join(str(fp_verdict.get("evidence") or "").split())[:180]
+                        if fp_ev:
+                            next_step = (
+                                "test an alternate path or method without credentials."
+                                if str(vuln_type).strip().casefold() == "no_auth"
+                                else "test an active payload, method, or credential."
+                            )
+                            fast_path_hint = (
+                                f" A deterministic probe already ran and was inconclusive ({fp_ev}); "
+                                f"do not repeat the exact same probe—{next_step}"
+                            )
                         # Escalate to LLM worker: clear temporary rules diagnostic so LLM starts clean.
                         self._phase4_execution_errors.pop(vuln_id, None)
                         _record_hybrid_p4({
@@ -448,7 +466,7 @@ class VerificationPhase:
                             system_prompt=system_prompt,
                             user_message=(
                                 f"Exploit {vuln_type} on {device_id} ({device_ip}). "
-                                f"Service: {service} port {port}. "
+                                f"Service: {service} port {port}.{fast_path_hint} "
                                 f"Call save_deliverable('{deliverable_file}', json_content) when done."
                             ),
                             tools=verification_tools,
