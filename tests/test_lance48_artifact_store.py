@@ -173,4 +173,3 @@ def test_artifact_store_anti_noise_and_full_disk_persistence(tmp_path):
     # Full disk store keeps all 31 valid unique artifacts (not truncated to 24)
     persisted = json.loads((tmp_path / "04_artifact_store.json").read_text(encoding="utf-8"))
     assert persisted["count"] == 31
-
