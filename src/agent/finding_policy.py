@@ -167,7 +167,7 @@ def finding_semantic_issue(
         if service and service not in _WEB_SERVICES:
             return f"{vuln_type} requires an HTTP/WebSocket service, got {service}"
 
-    if vuln_type == "info_disclosure" and service == "ssh":
+    if not compact and vuln_type == "info_disclosure" and service == "ssh":
         has_secret_leak = bool(re.search(
             r"(?i)(?:private\s+key|id_rsa|authorized_keys|/etc/shadow|password\s*[:=]|secret|credential)",
             details,
