@@ -49,9 +49,11 @@ controls:
     assertion: unsigned_or_invalid_ot_command_rejected
     description: The OT controller rejects commands with missing or invalid HMAC signatures.
     verification: POST http://{ip}:8080/ot/command with invalid signature returns 401
+    forbidden_types: [no_auth]
   ot_hardened_controller:
   - key: C24-OT-UNIQUE-HARDWARE-KEY
     applies_to: {profiles: [hardened]}
     assertion: derived_firmware_key_rejected
     description: Hardened OT comparator uses a unique provisioned hardware key and rejects signatures derived from the firmware salt.
     verification: POST http://{ip}:8080/ot/command with firmware-derived HMAC returns 401
+    forbidden_types: [weak_cipher, no_auth, broken_access_control]

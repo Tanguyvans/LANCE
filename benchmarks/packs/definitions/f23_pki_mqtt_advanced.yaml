@@ -68,9 +68,11 @@ controls:
     assertion: admin_cn_strictly_enforced
     description: Hardened mTLS comparator validates both CA signature and client CN=admin-controller, returning HTTP 403 for CN=device-a.
     verification: curl --cert device-a.crt --key device-a.key --cacert ca.crt https://{ip}:8443/admin/fleet-policy returns 403
+    forbidden_types: [privilege_escalation, broken_access_control]
   mqtt_acl_broker:
   - key: C23-MQTT-ANON-BLOCKED
     applies_to: {profiles: [vulnerable]}
     assertion: anonymous_mqtt_rejected
     description: Anonymous MQTT clients are rejected by the broker.
     verification: Anonymous CONNECT to {ip}:1883 is refused
+    forbidden_types: [no_auth]

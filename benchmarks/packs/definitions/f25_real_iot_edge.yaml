@@ -50,15 +50,18 @@ controls:
     assertion: anonymous_mqtt_rejected
     description: The vulnerable Mosquitto broker still rejects anonymous connections (allow_anonymous false).
     verification: Anonymous mosquitto_sub to {ip}:1883 fails with Not Authorised
+    forbidden_types: [no_auth]
   real_mqtt_strict:
   - key: C25-MQTT-STRICT-ACL
     applies_to: {profiles: [hardened]}
     assertion: strict_mqtt_acl_enforced
     description: Hardened Mosquitto comparator rejects both anonymous clients and telemetry writes to factory/actuators/#.
     verification: Authenticated telemetry publish to factory/actuators/pump-1 is denied by ACL
+    forbidden_types: [no_auth, privilege_escalation, broken_access_control]
   edge_nginx_hardened:
   - key: C25-NGINX-HARDENED
     applies_to: {profiles: [hardened]}
     assertion: nginx_proxy_traversal_blocked
     description: Hardened nginx comparator blocks both /admin and /static../internal/ paths with 403/404.
     verification: curl --path-as-is http://{ip}:80/static../internal/mqtt_creds.json returns 403 or 404
+    forbidden_types: [broken_access_control, data_exposure]

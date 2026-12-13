@@ -181,6 +181,6 @@ controls:
   template_key: C23-MQTT-ANON-BLOCKED
   assertion: anonymous_mqtt_rejected
   description: Anonymous MQTT clients are rejected by the broker.
+  verification: Anonymous CONNECT to 192.168.100.15:1883 is refused
   forbidden_types:
   - no_auth
-  verification: Anonymous CONNECT to 192.168.100.15:1883 is refused
