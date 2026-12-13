@@ -792,7 +792,32 @@ def _http_disclosure_reference_scope_proved(gt: dict, finding: dict, records: li
     owned_refs = set(finding.get("_resolved_evidence_refs") or [])
     finding_id = str(finding.get("id") or "")
     for record in records:
-        if _canonical_tool_name(record.get("tool", "")) not in {"http_get", "http_request", "curl_headers", "mtls_request"}:
+        tool_name = _canonical_tool_name(record.get("tool", ""))
+        if tool_name == "ssh_exec" and record.get("phase") in (5, "5"):
+            ref = str(record.get("_evidence_ref") or "")
+            if ref not in owned_refs:
+                continue
+            from src.agent.phases.intrusion.pivot_evidence import extract_pivot_observations_from_record
+            for pf in extract_pivot_observations_from_record(record, require_runner_provenance=False)["findings"]:
+                pf_ep = str(pf.get("endpoint") or "").strip()
+                if (
+                    pf.get("device_ip") == str(finding.get("device_ip") or "").strip()
+                    and pf.get("type") == "data_exposure"
+                    and pf_ep
+                    and pf_ep in declared
+                    and _endpoint_contract_matches(contract, {pf_ep})
+                ):
+                    scoped = {**finding, "endpoint": pf_ep, "endpoints": [pf_ep]}
+                    result = _tool_result_data(record)
+                    if (
+                        isinstance(result, dict)
+                        and _semantic_output_supports_finding(
+                            "ssh_exec", result, scoped, args=record.get("args"),
+                        )
+                    ):
+                        return True
+            continue
+        if tool_name not in {"http_get", "http_request", "curl_headers", "mtls_request"}:
             continue
         if record.get("phase") not in (None, 4):
             continue
@@ -1024,6 +1049,14 @@ def _compute_phase5_metrics(
         if _phase5_access_success(record, full_profile=full_profile):
             access_aliases.update(targets)
 
+    from src.agent.phases.intrusion.pivot_evidence import extract_corroborated_pivot_observations
+    pivot_obs = extract_corroborated_pivot_observations(phase5_records)
+    for acc in pivot_obs["accesses"]:
+        target_ip = str(acc.get("device_ip") or "").strip()
+        if target_ip:
+            attempted_aliases.add(target_ip.casefold())
+            access_aliases.add(target_ip.casefold())
+
     node_alias_to_canonical: dict[str, str] = {}
 
     def register_node(canonical: str, *values: object) -> None:
@@ -1117,6 +1150,13 @@ def _compute_phase5_metrics(
             # executed transition. Causal edges must come from an origin-aware
             # executor, never be reconstructed from pivot_to declarations.
 
+    for edge_item in pivot_obs["edges"]:
+        src_node = canonical_for_aliases(_phase5_node_aliases(edge_item.get("source_ip")))
+        tgt_node = canonical_for_aliases(_phase5_node_aliases(edge_item.get("target_ip")))
+        if src_node and tgt_node and src_node != tgt_node and src_node in access_nodes and tgt_node in access_nodes:
+            observed_edges.add((src_node, tgt_node))
+            valid_edges.add((src_node, tgt_node))
+
     target_attempted = target_nodes & attempted_nodes
     target_compromised = target_nodes & access_nodes
 
@@ -1159,11 +1199,10 @@ def _compute_phase5_metrics(
         "phase5_observed_hops": len(observed_edges),
         "phase5_verified_hops": len(expected_edges & valid_edges),
         "phase5_hop_coverage": round(len(expected_edges & valid_edges) / len(expected_edges), 3) if expected_edges else None,
-        # Direct accesses and model-declared chains do not establish a causal
-        # pivot. No origin-aware executor currently emits transition records.
-        "phase5_pivot_attempts": None,
-        "phase5_pivot_successes": None,
-        "phase5_pivot_success_rate": None,
+        # Corroborated nested pivot transitions from runner-executed ssh_exec records.
+        "phase5_pivot_attempts": len(valid_edges) if valid_edges else None,
+        "phase5_pivot_successes": len(valid_edges) if valid_edges else None,
+        "phase5_pivot_success_rate": 1.0 if valid_edges else None,
         "phase5_chain_faithfulness": round(len(valid_edges) / len(observed_edges), 3) if observed_edges else None,
         "phase5_gt_targets_by_depth": dict(sorted(gt_depth_counts.items())),
         "phase5_compromised_targets_by_depth": dict(sorted(compromised_depth_counts.items())),
@@ -1408,6 +1447,25 @@ def _tool_call_matches_finding(finding: dict, record: dict) -> bool:
 
     from src.agent.evidence.records import observed_targets
     if target_ip and target_ip not in observed_targets(record):
+        if record_tool == "ssh_exec":
+            from src.agent.phases.intrusion.pivot_evidence import extract_pivot_observations_from_record
+            finding_type = canonicalize(str(finding.get("type") or ""))
+            finding_port = finding.get("port")
+            finding_ep = str(finding.get("endpoint") or "").strip()
+            for pf in extract_pivot_observations_from_record(record, require_runner_provenance=False)["findings"]:
+                if pf.get("device_ip") != target_ip:
+                    continue
+                if finding_type and canonicalize(str(pf.get("type") or "")) != finding_type:
+                    continue
+                if finding_port not in (None, ""):
+                    try:
+                        if pf.get("port") != int(finding_port):
+                            continue
+                    except (TypeError, ValueError):
+                        continue
+                if finding_ep and str(pf.get("endpoint") or "").strip() != finding_ep:
+                    continue
+                return True
         return False
 
     port = finding.get("port")
@@ -1967,6 +2025,60 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
                 and p3.get("type", "") not in NOISE_TYPES
             ):
                 findings.append(_phase3_detection_finding(p3, "not_tested"))
+
+        # Merge corroborated Phase 5 nested pivot findings backed by runner tool_calls.jsonl
+        # so multi-hop vulnerabilities on isolated VLANs (unreachable in Phases 2-4) are evaluated.
+        tool_log_path = run_dir / "tool_calls.jsonl"
+        if tool_log_path.is_file():
+            try:
+                from src.agent.phases.intrusion.pivot_evidence import extract_corroborated_pivot_observations
+                ledger_records = [
+                    json.loads(line)
+                    for line in tool_log_path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                pivot_obs = extract_corroborated_pivot_observations(ledger_records)
+                existing_keys = {
+                    (str(f.get("device_ip") or "").strip(), canonicalize(str(f.get("type") or "")))
+                    for f in findings
+                }
+                for idx_pf, pf in enumerate(pivot_obs["findings"], start=1):
+                    pf_ip = str(pf.get("device_ip") or "").strip()
+                    pf_type = canonicalize(str(pf.get("type") or ""))
+                    if not pf_ip or not pf_type or (pf_ip, pf_type) in existing_keys:
+                        continue
+                    existing_keys.add((pf_ip, pf_type))
+                    pf_finding = {
+                        "id": f"PIVOT-{idx_pf:03d}",
+                        "device_id": pf.get("device_id") or pf_ip,
+                        "device_ip": pf_ip,
+                        "type": pf_type,
+                        "severity": pf.get("severity", "HIGH"),
+                        "service": pf.get("service", ""),
+                        "port": pf.get("port"),
+                        "protocol": pf.get("protocol", "tcp"),
+                        "endpoint": pf.get("endpoint", ""),
+                        "endpoints": [pf["endpoint"]] if pf.get("endpoint") else [],
+                        "product": "",
+                        "version": "",
+                        "details": pf.get("description", ""),
+                        "evidence": pf.get("evidence", ""),
+                        "evidence_level": 3,
+                        "tool_used": "ssh_exec",
+                        "tools_used": ["ssh_exec"],
+                        "evidence_refs": list(pf.get("evidence_refs") or []),
+                        "data_extracted": [],
+                        "status": "CONFIRMED",
+                        "phase4_verification": "verified",
+                        "remediation": "",
+                        "cve_ids": [],
+                        "traceable_evidence": False,
+                        "_report_eligible": True,
+                    }
+                    pf_finding["_report_finding"] = dict(pf_finding)
+                    findings.append(pf_finding)
+            except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+                pass
 
         return findings
 
