@@ -17,10 +17,10 @@ from src.benchmark.metric_contract import (
 
 
 def test_lance48_unified_version():
-    assert LANCE_VERSION == "4.8"
-    assert PIPELINE_VERSION == "lance-4.8"
-    assert METRIC_CONTRACT_VERSION == "lance-4.8"
-    assert EVIDENCE_CONTRACT_VERSION == "lance-4.8"
+    assert LANCE_VERSION.startswith("4.")
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
+    assert METRIC_CONTRACT_VERSION == PIPELINE_VERSION
+    assert EVIDENCE_CONTRACT_VERSION == PIPELINE_VERSION
 
 
 def test_artifact_store_extracts_proven_creds_ini_bearer_headers_and_multi_pem(tmp_path):

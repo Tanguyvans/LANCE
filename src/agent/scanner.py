@@ -1364,27 +1364,35 @@ def _extract_ssh_weak_ciphers(entries: list[dict], device: dict, svc_name: str) 
 
 
 def _extract_ssh_default_creds(entries: list[dict], device: dict, svc_name: str) -> list[dict]:
-    """role=ssh_server or nvr_server → ALWAYS add default_credentials suspected."""
-    role = device.get("role", "")
-    if role not in ("ssh_server", "nvr_server"):
-        return []
-    # Find evidence from ssh-auth-methods if available
-    cred_hint = "ubnt:ubnt" if role == "nvr_server" else "admin:admin, root:root"
-    evidence = f"SSH service detected on {role} device — credential testing deferred to Phase 4"
+    """Emit suspected SSH default_credentials when password auth is enabled or role is ssh/nvr."""
+    role = str(device.get("role") or "").strip().casefold()
+    password_auth_confirmed = False
+    ssh_port = 22
+    evidence = f"SSH service detected on {role or 'host'} device — credential testing deferred to Phase 4"
     for entry in entries:
         if entry["tool"] != "nmap_scan":
             continue
         kwargs = entry.get("kwargs", {})
         if "ssh-auth-methods" not in kwargs.get("scripts", ""):
             continue
+        try:
+            if kwargs.get("ports"):
+                ssh_port = int(str(kwargs["ports"]).split(",")[0])
+        except (TypeError, ValueError):
+            pass
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
-        if "password" in stdout.lower():
+        if re.search(r"(?i)\bpassword\b", stdout):
+            password_auth_confirmed = True
             evidence = f"ssh-auth-methods confirms password authentication:\n{stdout[:200]}"
         elif "ERROR" in stdout:
             evidence = f"ssh-auth-methods failed — credential testing deferred to Phase 4:\n{stdout[:200]}"
+
+    if role not in ("ssh_server", "nvr_server") and not password_auth_confirmed:
+        return []
+    cred_hint = "ubnt:ubnt" if role == "nvr_server" else "admin:admin, root:root"
     return [_make_finding(
-        device, "default_credentials", "HIGH", "ssh", 22,
+        device, "default_credentials", "HIGH", "ssh", ssh_port,
         f"SSH default credentials must be tested ({cred_hint})",
         evidence,
         status="suspected",
