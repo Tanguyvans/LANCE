@@ -374,4 +374,3 @@ def test_anti_fp_guards_from_audit():
     assert "db_password: real_secret_value" in res["stdout"]
     assert "secret123" not in res["stdout"]
 
-
