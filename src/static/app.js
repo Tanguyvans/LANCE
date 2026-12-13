@@ -1786,10 +1786,23 @@ function activateSecurityMode() {
   buildSeverityLegend();
 }
 
+function _findCyNodeByIp(ip) {
+  if (!cy) return null;
+  const list = cy.nodes();
+  for (let i = 0; i < list.length; i++) {
+    const n = list[i];
+    if (n && (n.data('ip') === ip || n.id() === ip)) return n;
+  }
+  return null;
+}
+
 function markNodeAccessObserved(ip) {
-  if (!cy) return;
+  if (!cy) return false;
+  let matched = false;
+  let created = false;
   cy.nodes().forEach(n => {
     if (n.data('ip') === ip || n.id() === ip) {
+      matched = true;
       if (!n.data('_accessBaseStyle')) {
         n.data('_accessBaseStyle', {
           'background-color': n.style('background-color'),
@@ -1804,6 +1817,23 @@ function markNodeAccessObserved(ip) {
       n.style('border-width', '3px');
     }
   });
+  if (!matched && typeof cy.getElementById === 'function') {
+    const nodeId = `pivot-${ip}`;
+    if (!cy.getElementById(nodeId).length) {
+      cy.add({
+        group: 'nodes',
+        data: {id: nodeId, label: `${ip} · pivot corroboré`, ip, type: 'pivot', intrusion_pivot: 'true', _origColor: '#ff4444'},
+      });
+      created = true;
+    }
+    const pivotNode = cy.getElementById(nodeId);
+    if (pivotNode && pivotNode.length) {
+      pivotNode.style('background-color', '#ff4444');
+      pivotNode.style('border-color', '#cc0000');
+      pivotNode.style('border-width', '3px');
+    }
+  }
+  return created;
 }
 
 let intrusionOverlayGeneration = 0;
@@ -1821,6 +1851,7 @@ function clearIntrusionObservations() {
     n.removeData('intrusion_role');
   });
   cy.remove('edge[type="intrusion"]');
+  cy.remove('node[intrusion_pivot="true"]');
 }
 
 function applyIntrusionObservations(data) {
@@ -1837,13 +1868,38 @@ function applyIntrusionObservations(data) {
     return;
   }
   const ips = [...new Set(data.accesses.map(a => a.device_ip))];
-  ips.forEach(markNodeAccessObserved);
+  let createdPivotNode = false;
+  ips.forEach(ip => {
+    if (markNodeAccessObserved(ip)) createdPivotNode = true;
+  });
+  const validTransitions = data.transition_evidence_available === true && Array.isArray(data.transitions)
+    ? data.transitions.filter(t => typeof t?.source_ip === 'string' && t.source_ip.trim()
+      && typeof t?.target_ip === 'string' && t.target_ip.trim()
+      && typeof t?.evidence_ref === 'string' && t.evidence_ref.trim())
+    : [];
+  if (cy && validTransitions.length) {
+    validTransitions.forEach((tr, idx) => {
+      const src = _findCyNodeByIp(tr.source_ip);
+      const dst = _findCyNodeByIp(tr.target_ip);
+      if (src && dst) {
+        const edgeId = `intrusion-${src.id()}-${dst.id()}-${idx}`;
+        const exists = typeof cy.getElementById === 'function' && cy.getElementById(edgeId).length;
+        if (!exists) {
+          cy.add({group:'edges', data:{id:edgeId, source:src.id(), target:dst.id(), type:'intrusion', protocol:tr.protocol || 'ssh'}});
+        }
+      }
+    });
+  }
+  if (createdPivotNode && cy && typeof cy.layout === 'function') {
+    cy.layout({name:'cose', animate:false, fit:true, padding:30}).run();
+  }
   const declared = data.declarations?.accesses;
   const suffix = Number.isSafeInteger(declared) && declared >= 0
     ? ` · ${declared} accès déclaré(s) par le modèle` : '';
-  addLog({type:'info', message:`Accès corroborés : ${ips.length}${suffix}${ips.length ? ' — ' + ips.join(', ') : ''}. Transitions réseau : preuve causale indisponible.`});
-  // The current executor supplies no causal transition records. Even two
-  // corroborated accesses, or a declared pivot_to, must not create an edge.
+  const transitionText = validTransitions.length
+    ? `Transitions réseau corroborées : ${validTransitions.length} (${validTransitions.map(t => `${t.source_ip} → ${t.target_ip}`).join(', ')}).`
+    : 'Transitions réseau : preuve causale indisponible.';
+  addLog({type:'info', message:`Accès corroborés : ${ips.length}${suffix}${ips.length ? ' — ' + ips.join(', ') : ''}. ${transitionText}`});
 }
 
 async function loadIntrusionOverlay(runId) {

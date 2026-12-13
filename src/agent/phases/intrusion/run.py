@@ -108,21 +108,87 @@ class IntrusionPhase:
         data = self._synthesize_intrusion_from_tools(
             note="Assessment recorded from tool observations. This does not certify that objectives were reached."
         )
+        # Include corroborated multi-hop pivot accesses and transitions from the runner ledger.
+        pivot_obs = {"accesses": [], "edges": [], "findings": []}
+        try:
+            from src.agent.phases.intrusion.pivot_evidence import extract_corroborated_pivot_observations
+            ledger_records = [
+                json.loads(line)
+                for line in (self.run_dir / "tool_calls.jsonl").read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            pivot_obs = extract_corroborated_pivot_observations(ledger_records)
+        except Exception:
+            pass
+        ip_to_id: dict[str, str] = {}
+        try:
+            ctx_obj = json.loads((self.run_dir / INTRUSION_CONTEXT_FILE).read_text(encoding="utf-8"))
+            for item in (ctx_obj.get("entry_points", []) + ctx_obj.get("all_targets", [])):
+                if isinstance(item, dict) and item.get("device_ip") and item.get("device_id"):
+                    ip_to_id.setdefault(str(item["device_ip"]), str(item["device_id"]))
+        except Exception:
+            pass
+        pivot_by_ip = {str(a["device_ip"]): a for a in pivot_obs["accesses"] if a.get("device_ip")}
+        pivot_finding_by_ip = {str(f["device_ip"]): f for f in pivot_obs["findings"] if f.get("device_ip")}
+        for ip in pivot_by_ip:
+            attempted.add(ip)
+
         data["summary"]["devices_attempted"] = len(attempted)
         supported = {row["device_ip"]: row for row in observations["accesses"] if row["device_ip"] in attempted}
         existing = {d["device_ip"]: d for d in data["compromised_devices"]}
         devices = []
         for ip, access in supported.items():
-            device = existing.get(ip, {
-                "device_id": ip, "device_ip": ip,
-                "access_method": "observed_authenticated_access", "access_via": "entry_point",
-                "credentials_found": [], "data_exfiltrated": "",
-            })
-            device["device_id"] = device.get("device_id") or ip
+            piv = pivot_by_ip.get(ip)
+            pfind = pivot_finding_by_ip.get(ip)
+            default_dev = {
+                "device_id": ip_to_id.get(ip, ip),
+                "device_ip": ip,
+                "access_method": (
+                    f"ssh_exec:pivot:{piv.get('service', 'ssh')}"
+                    if piv else "observed_authenticated_access"
+                ),
+                "access_via": str(piv.get("origin_ip")) if piv and piv.get("origin_ip") else "entry_point",
+                "credentials_found": [],
+                "data_exfiltrated": str((pfind or {}).get("evidence") or "")[:500],
+            }
+            device = existing.get(ip, default_dev)
+            device["device_id"] = device.get("device_id") or ip_to_id.get(ip, ip)
             device["evidence_refs"] = access["evidence_refs"]
             devices.append(device)
         data["compromised_devices"] = devices
         data["summary"]["devices_compromised"] = len(devices)
+        transitions = observations.get("transitions") or []
+        if transitions:
+            chains = []
+            for idx, tr in enumerate(transitions, start=1):
+                src_ip = str(tr["source_ip"])
+                tgt_ip = str(tr["target_ip"])
+                chains.append({
+                    "id": f"pivot-chain-{idx}",
+                    "hops": [
+                        {
+                            "hop_index": 1,
+                            "device_id": ip_to_id.get(src_ip, src_ip),
+                            "device_ip": src_ip,
+                            "access_method": "observed_authenticated_access",
+                            "commands_run": [],
+                            "output_summary": f"Pivoted via {tr.get('protocol', 'ssh')} to {tgt_ip}",
+                            "pivot_to": tgt_ip,
+                        },
+                        {
+                            "hop_index": 2,
+                            "device_id": ip_to_id.get(tgt_ip, tgt_ip),
+                            "device_ip": tgt_ip,
+                            "access_method": f"ssh_exec:pivot:{tr.get('protocol', 'ssh')}",
+                            "commands_run": [],
+                            "output_summary": str((pivot_finding_by_ip.get(tgt_ip) or {}).get("description") or "Corroborated pivot access"),
+                            "pivot_to": None,
+                        },
+                    ],
+                    "crown_jewel_reached": ip_to_id.get(tgt_ip, tgt_ip),
+                })
+            data["chains"] = chains
+            data["summary"]["total_hops"] = len(transitions)
         data["assessment"] = {
             "status": "recorded", "source": "tool_calls.jsonl",
             "objectives_status": "not_certified",

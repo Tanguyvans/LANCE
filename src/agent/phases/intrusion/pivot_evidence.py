@@ -21,7 +21,7 @@ _NESTED_SSH_RE = re.compile(
     r"\bssh\b[^'\";\n]*?\b([A-Za-z_][A-Za-z0-9_.-]*)@(\d{1,3}(?:\.\d{1,3}){3})\b"
 )
 _NESTED_CURL_URL_RE = re.compile(
-    r"\bcurl\b[^\n;|&]*?\b(https?://(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?(/[^\s'\"\\]*)?)"
+    r"\bcurl\b[^\n;|&]*?\b(https?://(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?(/[^\s'\"\\;|&()]*)?)"
 )
 _SSH_FAILURE_RE = re.compile(
     r"(?i)permission denied|connection refused|connection timed out|"

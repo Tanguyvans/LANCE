@@ -27,15 +27,17 @@ def _projection(
     available: bool,
     reason: str | None,
     accesses: list[dict[str, Any]] | None = None,
+    transitions: list[dict[str, Any]] | None = None,
     declarations: dict[str, int] | None = None,
 ) -> dict[str, Any]:
+    transition_list = transitions or []
     return {
         "schema_version": OBSERVATIONS_SCHEMA_VERSION,
         "available": available,
         "reason": reason,
         "accesses": accesses or [],
-        "transitions": [],
-        "transition_evidence_available": False,
+        "transitions": transition_list,
+        "transition_evidence_available": bool(transition_list),
         "declarations": declarations,
     }
 
@@ -225,6 +227,36 @@ def project_intrusion_observations(
         if evidence_ref not in refs:
             refs.append(evidence_ref)
 
+    from src.agent.phases.intrusion.pivot_evidence import extract_corroborated_pivot_observations
+    pivot_obs = extract_corroborated_pivot_observations(records)
+    for acc in pivot_obs["accesses"]:
+        target_ip = str(acc.get("device_ip") or "").strip()
+        ref = str(acc.get("evidence_ref") or "").strip()
+        if target_ip and _EVIDENCE_REF_RE.fullmatch(ref):
+            refs = by_ip.setdefault(target_ip, [])
+            if ref not in refs:
+                refs.append(ref)
+
+    transitions: list[dict[str, Any]] = []
+    seen_edges: set[tuple[str, str]] = set()
+    for edge in pivot_obs["edges"]:
+        src_ip = str(edge.get("source_ip") or "").strip()
+        tgt_ip = str(edge.get("target_ip") or "").strip()
+        ref = str(edge.get("evidence_ref") or "").strip()
+        if (
+            src_ip and tgt_ip and src_ip != tgt_ip
+            and src_ip in by_ip and tgt_ip in by_ip
+            and _EVIDENCE_REF_RE.fullmatch(ref)
+            and (src_ip, tgt_ip) not in seen_edges
+        ):
+            seen_edges.add((src_ip, tgt_ip))
+            transitions.append({
+                "source_ip": src_ip,
+                "target_ip": tgt_ip,
+                "protocol": str(edge.get("protocol") or "ssh"),
+                "evidence_ref": ref,
+            })
+
     accesses = [
         {"device_ip": device_ip, "evidence_refs": refs}
         for device_ip, refs in by_ip.items()
@@ -233,5 +265,6 @@ def project_intrusion_observations(
         available=True,
         reason=None,
         accesses=accesses,
+        transitions=transitions,
         declarations=declarations,
     )
