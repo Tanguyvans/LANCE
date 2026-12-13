@@ -19,10 +19,10 @@ from src.benchmark.metric_contract import (
 
 
 def test_lance47_unified_version():
-    assert LANCE_VERSION == "4.7"
-    assert PIPELINE_VERSION == "lance-4.7"
-    assert METRIC_CONTRACT_VERSION == "lance-4.7"
-    assert EVIDENCE_CONTRACT_VERSION == "lance-4.7"
+    assert LANCE_VERSION.startswith("4.")
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
+    assert METRIC_CONTRACT_VERSION == PIPELINE_VERSION
+    assert EVIDENCE_CONTRACT_VERSION == PIPELINE_VERSION
 
 
 def test_phase4_fast_path_refuted_uses_structured_payloads_without_recall_loss():

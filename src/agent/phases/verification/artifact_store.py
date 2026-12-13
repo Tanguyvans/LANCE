@@ -20,7 +20,7 @@ import re
 from typing import Any, Iterable, Mapping
 
 ARTIFACT_STORE_FILENAME = "04_artifact_store.json"
-ARTIFACT_REF_RE = re.compile(r"artifact://[a-z0-9_]+/[a-f0-9]{8,16}")
+ARTIFACT_REF_RE = re.compile(r"artifact://[a-z0-9_]+/[a-f0-9]{8,16}(?:#(?:username|password))?")
 
 # Types that typically produce credentials, tokens, signed bundles, or SSRF outputs.
 WAVE0_ARTIFACT_PRODUCER_TYPES = frozenset({
@@ -48,11 +48,42 @@ _ARTIFACT_TOOLS = frozenset({
     "mtls_request",
     "curl_headers",
     "ssh_exec",
+    "ssh_login",
+    "try_credential",
     "ftp_get",
+    "ftp_list",
     "mqtt_listen",
+    "mqtt_ws_listen",
     "redis_cmd",
+    "mysql_query",
+    "telnet_connect",
     "tcp_send",
+    "udp_send",
+    "smbclient_list",
 })
+_VALID_ARTIFACT_PHASES = frozenset({2, 3, 4, 5, "2", "3", "3.5", "4", "5"})
+_SECRET_KEY_RE = re.compile(
+    r"(?i)^(?:.*_)?(?:access_token|auth_token|bearer_token|service_token|"
+    r"management_token|session_token|refresh_token|join_token|bootstrap_token|"
+    r"token|jwt|api_key|api_secret|debug_key|recovery_key|maintenance_key|"
+    r"signing_key|hmac_secret|secret_key|registration_code|firmware_salt|hmac_salt)$"
+)
+_INLINE_BEARER_RE = re.compile(r"\bBearer\s+([A-Za-z0-9._~+/=-]{8,2048})")
+_STANDALONE_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
+_SECRET_VALUE_NOISE = frozenset({
+    "null", "none", "true", "false", "undefined", "invalid", "expired",
+    "missing", "required", "redacted", "<redacted>", "changeme", "string",
+    "example", "placeholder", "authentication", "authorization", "credentials",
+    "credential", "your_token", "access_token", "header", "scheme", "password",
+    "username", "token", "secret",
+})
+_ARTIFACT_KIND_PRIORITY = {
+    "credential_pair": 0,
+    "pem_material": 1,
+    "ota_manifest": 2,
+    "bearer_token": 3,
+    "session_cookie": 4,
+}
 
 
 def _make_artifact_ref(kind: str, payload: str) -> str:
@@ -103,53 +134,192 @@ def split_verification_waves(tasks: list[dict]) -> tuple[list[dict], list[dict]]
     return wave0, wave1
 
 
+def _walk_json_secrets(
+    obj: Any,
+    *,
+    depth: int = 0,
+    secrets_out: list[tuple[str, str]] | None = None,
+    pems_out: list[tuple[str, str]] | None = None,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Recursively collect secret/token strings and PEM blocks from parsed JSON."""
+    secrets = secrets_out if secrets_out is not None else []
+    pems = pems_out if pems_out is not None else []
+    if depth > 4:
+        return secrets, pems
+    if isinstance(obj, Mapping):
+        for k, v in obj.items():
+            key_str = str(k or "").strip()
+            if isinstance(v, str):
+                val = v.strip()
+                if "-----BEGIN " in val and ("CERTIFICATE-----" in val or "PRIVATE KEY-----" in val):
+                    pems.append((key_str, val))
+                elif (
+                    _SECRET_KEY_RE.match(key_str)
+                    and 8 <= len(val) <= 2048
+                    and not any(ch.isspace() for ch in val)
+                    and val.casefold() not in _SECRET_VALUE_NOISE
+                ):
+                    secrets.append((key_str, val))
+            elif isinstance(v, (Mapping, list)):
+                _walk_json_secrets(v, depth=depth + 1, secrets_out=secrets, pems_out=pems)
+    elif isinstance(obj, list):
+        for item in obj[:64]:
+            if isinstance(item, (Mapping, list)):
+                _walk_json_secrets(item, depth=depth + 1, secrets_out=secrets, pems_out=pems)
+    return secrets, pems
+
+
 def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
     """Extract structured, untruncated artifacts from one archived tool_calls.jsonl record."""
-    if record.get("phase") not in {3, 4, 5}:
+    if record.get("phase") not in _VALID_ARTIFACT_PHASES:
         return []
     tool = str(record.get("tool") or "")
     if tool not in _ARTIFACT_TOOLS:
         return []
-    raw_output = record.get("result") or record.get("output") or ""
+    if record.get("firewall_decision") == "denied":
+        return []
+
+    raw_output = record.get("result") if record.get("result") is not None else record.get("output")
+    parsed_outer: Mapping | None = None
     if isinstance(raw_output, Mapping):
+        parsed_outer = raw_output
         text = str(raw_output.get("body") or raw_output.get("stdout") or json.dumps(raw_output, ensure_ascii=False))
     else:
-        text = str(raw_output)
+        text = str(raw_output or "")
         try:
-            parsed_outer = json.loads(text)
-            if isinstance(parsed_outer, Mapping):
-                if isinstance(parsed_outer.get("body"), str) and parsed_outer["body"].strip():
-                    text = parsed_outer["body"]
-                elif "stdout" in parsed_outer:
-                    text = str(parsed_outer.get("stdout") or "")
+            candidate = json.loads(text)
+            if isinstance(candidate, Mapping):
+                parsed_outer = candidate
+                if isinstance(candidate.get("body"), str):
+                    text = candidate["body"]
+                elif "stdout" in candidate:
+                    text = str(candidate.get("stdout") or "")
         except ValueError:
             pass
-    # Unwrap nested JSON body if the inner body itself is a JSON object with a PEM/cert field
-    if text.strip().startswith("{"):
-        try:
-            inner = json.loads(text)
-            if isinstance(inner, Mapping):
-                for key in ("private_key", "key", "certificate", "cert", "pem", "body"):
-                    val = inner.get(key)
-                    if isinstance(val, str) and "-----BEGIN " in val:
-                        text = val
-                        break
-        except ValueError:
-            pass
-    if not text.strip():
-        return []
+
+    if isinstance(parsed_outer, Mapping):
+        if parsed_outer.get("error_kind") or parsed_outer.get("timed_out") is True:
+            return []
+        if parsed_outer.get("success") is False or parsed_outer.get("ok") is False:
+            return []
+        rc = parsed_outer.get("return_code")
+        if isinstance(rc, int) and not isinstance(rc, bool) and rc not in (0, 27):
+            return []
+        sc = parsed_outer.get("status_code")
+        if isinstance(sc, int) and not isinstance(sc, bool) and sc >= 400:
+            return []
 
     ev_ref = str(record.get("evidence_ref") or record.get("call_id") or "")
     args = record.get("args") if isinstance(record.get("args"), Mapping) else {}
     url = str(args.get("url") or args.get("ip") or args.get("host") or args.get("target") or "")
     found: list[dict] = []
 
-    # 1. Bearer / JWT / API access tokens (full value, no truncation)
+    # 0. Proven authenticated credentials from successful credential/SSH tool args
+    if tool in {"try_credential", "ssh_exec", "ssh_login"} and isinstance(parsed_outer, Mapping):
+        auth_ok = (
+            parsed_outer.get("success") is True
+            or parsed_outer.get("authenticated") is True
+            or parsed_outer.get("return_code") == 0
+        )
+        u = str(args.get("user") or args.get("username") or "").strip()
+        p = str(args.get("password") or "").strip()
+        if auth_ok and u and p and "artifact://" not in u and "artifact://" not in p:
+            pair = f"{u}:{p}"
+            svc = str(args.get("service") or ("ssh" if tool.startswith("ssh") else "")).strip() or None
+            found.append({
+                "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                "kind": "credential_pair",
+                "source_url": url,
+                "service": svc,
+                "evidence_ref": ev_ref,
+                "value": pair,
+                "username": u,
+                "password": p,
+                "excerpt": f"{u}:<redacted>",
+            })
+
+    # 0b. HTTP response header auth artifacts (Set-Cookie, Authorization, X-Auth-Token, X-Api-Key)
+    if isinstance(parsed_outer, Mapping) and isinstance(parsed_outer.get("headers"), Mapping):
+        for hk, hv in parsed_outer["headers"].items():
+            hk_low = str(hk or "").strip().casefold()
+            hv_str = str(hv or "").strip()
+            if not hv_str:
+                continue
+            if hk_low in {"authorization", "x-auth-token", "x-api-key"} and 8 <= len(hv_str) <= 2048:
+                tok = re.sub(r"(?i)^bearer\s+", "", hv_str).strip()
+                if tok and tok.casefold() not in _SECRET_VALUE_NOISE:
+                    found.append({
+                        "artifact_ref": _make_artifact_ref("bearer_token", tok),
+                        "kind": "bearer_token",
+                        "source_url": url,
+                        "evidence_ref": ev_ref,
+                        "value": tok,
+                        "excerpt": tok[:120],
+                    })
+            elif hk_low == "set-cookie":
+                cookie_pair = hv_str.split(";", 1)[0].strip()
+                ck, sep, cv = cookie_pair.partition("=")
+                if sep and ck.strip() and len(cv.strip()) >= 4:
+                    found.append({
+                        "artifact_ref": _make_artifact_ref("session_cookie", cookie_pair),
+                        "kind": "session_cookie",
+                        "source_url": url,
+                        "evidence_ref": ev_ref,
+                        "value": cookie_pair,
+                        "excerpt": cookie_pair[:120],
+                    })
+
+    if not text.strip():
+        return found
+
+    # 1. Recursive JSON secret/token & PEM extraction
+    json_pems: list[tuple[str, str]] = []
+    if text.strip().startswith(("{", "[")):
+        try:
+            inner = json.loads(text)
+            json_secrets, json_pems = _walk_json_secrets(inner)
+            for key_name, val in json_secrets:
+                found.append({
+                    "artifact_ref": _make_artifact_ref("bearer_token", val),
+                    "kind": "bearer_token",
+                    "key": key_name,
+                    "source_url": url,
+                    "evidence_ref": ev_ref,
+                    "value": val,
+                    "excerpt": f"{key_name}={val[:100]}",
+                })
+        except ValueError:
+            pass
+
+    # 1b. Regex fallback for non-JSON / inline Bearer tokens and standalone JWTs
     for match in re.finditer(
         r'''(?i)"(?:access_token|token|jwt|bearer_token|api_key)"\s*:\s*"([^"\s]{12,2048})"''',
         text,
     ):
         val = match.group(1)
+        if val.casefold() not in _SECRET_VALUE_NOISE:
+            found.append({
+                "artifact_ref": _make_artifact_ref("bearer_token", val),
+                "kind": "bearer_token",
+                "source_url": url,
+                "evidence_ref": ev_ref,
+                "value": val,
+                "excerpt": val[:120],
+            })
+    for match in _INLINE_BEARER_RE.finditer(text):
+        val = match.group(1).rstrip(".,;'\")}]")
+        has_token_entropy = bool(re.search(r"[0-9._~+/=-]", val))
+        if len(val) >= 8 and has_token_entropy and val.casefold() not in _SECRET_VALUE_NOISE:
+            found.append({
+                "artifact_ref": _make_artifact_ref("bearer_token", val),
+                "kind": "bearer_token",
+                "source_url": url,
+                "evidence_ref": ev_ref,
+                "value": val,
+                "excerpt": val[:120],
+            })
+    for match in _STANDALONE_JWT_RE.finditer(text):
+        val = match.group(0)
         found.append({
             "artifact_ref": _make_artifact_ref("bearer_token", val),
             "kind": "bearer_token",
@@ -172,44 +342,85 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
         })
 
     # 3. Full PEM certificate / private key blocks (NO [:600] truncation!)
-    pem_blocks = _PEM_BLOCK_RE.findall(text)
-    if pem_blocks:
-        full_pem = "\n".join(block.strip() for block in pem_blocks)
-        found.append({
-            "artifact_ref": _make_artifact_ref("pem_material", full_pem),
-            "kind": "pem_material",
-            "source_url": url,
-            "evidence_ref": ev_ref,
-            "value": full_pem,
-            "excerpt": f"{pem_blocks[0].splitlines()[0]} ... ({len(full_pem)} bytes)",
-        })
-    elif "-----BEGIN " in text and ("CERTIFICATE-----" in text or "PRIVATE KEY-----" in text):
-        full_pem = text.strip()
-        found.append({
-            "artifact_ref": _make_artifact_ref("pem_material", full_pem),
-            "kind": "pem_material",
-            "source_url": url,
-            "evidence_ref": ev_ref,
-            "value": full_pem,
-            "excerpt": full_pem[:240],
-        })
+    if json_pems:
+        for pem_key, pem_val in json_pems:
+            blocks = _PEM_BLOCK_RE.findall(pem_val)
+            full_pem = "\n".join(b.strip() for b in blocks) if blocks else pem_val.strip()
+            found.append({
+                "artifact_ref": _make_artifact_ref("pem_material", full_pem),
+                "kind": "pem_material",
+                "key": pem_key,
+                "source_url": url,
+                "evidence_ref": ev_ref,
+                "value": full_pem,
+                "excerpt": f"{pem_key}: {full_pem.splitlines()[0]} ... ({len(full_pem)} bytes)",
+            })
+    else:
+        pem_blocks = _PEM_BLOCK_RE.findall(text)
+        if pem_blocks:
+            full_pem = "\n".join(block.strip() for block in pem_blocks)
+            found.append({
+                "artifact_ref": _make_artifact_ref("pem_material", full_pem),
+                "kind": "pem_material",
+                "source_url": url,
+                "evidence_ref": ev_ref,
+                "value": full_pem,
+                "excerpt": f"{pem_blocks[0].splitlines()[0]} ... ({len(full_pem)} bytes)",
+            })
+        elif "-----BEGIN " in text and ("CERTIFICATE-----" in text or "PRIVATE KEY-----" in text):
+            full_pem = text.strip()
+            found.append({
+                "artifact_ref": _make_artifact_ref("pem_material", full_pem),
+                "kind": "pem_material",
+                "source_url": url,
+                "evidence_ref": ev_ref,
+                "value": full_pem,
+                "excerpt": full_pem[:240],
+            })
 
-    # 4. Credential pairs discovered in JSON/config outputs
+    # 4. Credential pairs discovered in structured JSON, INI/key=value, and YAML outputs
+    # (Never run bare word:word scanning on raw HTTP/HTML/telemetry responses.)
+    from src.agent.phases.intrusion.credentials import _CRED_PATTERN, is_plausible_credential
+
+    for match in _CRED_PATTERN.finditer(text):
+        user_val, pass_val = match.group(1).strip(), match.group(2).strip()
+        if (
+            is_plausible_credential(user_val, pass_val)
+            and user_val.casefold() not in _SECRET_VALUE_NOISE
+            and pass_val.casefold() not in _SECRET_VALUE_NOISE
+        ):
+            pair = f"{user_val}:{pass_val}"
+            found.append({
+                "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                "kind": "credential_pair",
+                "source_url": url,
+                "evidence_ref": ev_ref,
+                "value": pair,
+                "username": user_val,
+                "password": pass_val,
+                "excerpt": f"{user_val}:<redacted>",
+            })
     for match in re.finditer(
         r'''(?i)"(?:username|user)"\s*:\s*"([^"\s]{2,64})"\s*,\s*"(?:password|pass|passwd|secret)"\s*:\s*"([^"\s]{2,128})"''',
         text,
     ):
-        pair = f"{match.group(1)}:{match.group(2)}"
-        found.append({
-            "artifact_ref": _make_artifact_ref("credential_pair", pair),
-            "kind": "credential_pair",
-            "source_url": url,
-            "evidence_ref": ev_ref,
-            "value": pair,
-            "username": match.group(1),
-            "password": match.group(2),
-            "excerpt": f"{match.group(1)}:<redacted>",
-        })
+        user_val, pass_val = match.group(1).strip(), match.group(2).strip()
+        if (
+            is_plausible_credential(user_val, pass_val)
+            and user_val.casefold() not in _SECRET_VALUE_NOISE
+            and pass_val.casefold() not in _SECRET_VALUE_NOISE
+        ):
+            pair = f"{user_val}:{pass_val}"
+            found.append({
+                "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                "kind": "credential_pair",
+                "source_url": url,
+                "evidence_ref": ev_ref,
+                "value": pair,
+                "username": user_val,
+                "password": pass_val,
+                "excerpt": f"{user_val}:<redacted>",
+            })
 
     return found
 
@@ -248,20 +459,32 @@ def load_artifact_store(run_dir: Path | None) -> dict[str, dict]:
     return dict(artifacts) if isinstance(artifacts, Mapping) else {}
 
 
+def _lookup_ref(ref: str, store: Mapping[str, Mapping]) -> str | None:
+    """Resolve an ``artifact://<kind>/<id>[#username|#password]`` reference."""
+    base_ref, _, field = ref.partition("#")
+    entry = store.get(base_ref)
+    if not isinstance(entry, Mapping):
+        return None
+    if field in {"username", "password"} and isinstance(entry.get(field), str):
+        return entry[field]
+    if not field and isinstance(entry.get("value"), str):
+        return entry["value"]
+    return None
+
+
 def _resolve_value(value: Any, store: Mapping[str, Mapping]) -> Any:
     if isinstance(value, str):
         if "artifact://" not in value:
             return value
-        # Exact handle match -> return full payload directly
-        if value in store and isinstance(store[value].get("value"), str):
-            return store[value]["value"]
+        # Exact handle match (including #username / #password projection)
+        direct = _lookup_ref(value, store)
+        if direct is not None:
+            return direct
         # Embedded handle(s) inside a header/body/command string
         def _repl(match: re.Match) -> str:
             ref = match.group(0)
-            entry = store.get(ref)
-            if entry and isinstance(entry.get("value"), str):
-                return entry["value"]
-            return ref
+            resolved = _lookup_ref(ref, store)
+            return resolved if resolved is not None else ref
 
         return ARTIFACT_REF_RE.sub(_repl, value)
     if isinstance(value, dict):
@@ -319,10 +542,29 @@ def collect_wave0_artifacts(run_dir: Path, *, max_items: int = 24, persist: bool
                 continue
             seen.add(ref)
             artifacts.append(item)
-    if len(artifacts) > max_items:
-        artifacts = artifacts[-max_items:]
+    # Persist the FULL deduplicated store (merged with any previously persisted
+    # handles) so earlier symbolic refs never break on disk when >max_items
+    # artifacts accumulate. Apply max_items only to the prioritized prompt list.
     if persist and artifacts:
-        persist_artifact_store(Path(run_dir), artifacts)
+        existing = load_artifact_store(Path(run_dir))
+        merged = list(existing.values())
+        merged_refs = set(existing.keys())
+        for item in artifacts:
+            if item["artifact_ref"] not in merged_refs:
+                merged.append(item)
+                merged_refs.add(item["artifact_ref"])
+        persist_artifact_store(Path(run_dir), merged)
+    if len(artifacts) > max_items:
+        # Preserve high-value credentials/PEM/OTA over rotating cookies/tokens,
+        # keeping most-recent items within each priority tier.
+        indexed = list(enumerate(artifacts))
+        indexed.sort(
+            key=lambda pair: (
+                _ARTIFACT_KIND_PRIORITY.get(str(pair[1].get("kind") or ""), 5),
+                -pair[0],
+            )
+        )
+        artifacts = [item for _, item in sorted(indexed[:max_items], key=lambda pair: pair[0])]
     return artifacts
 
 
@@ -345,7 +587,10 @@ def format_shared_artifacts_note(artifacts: list[dict], *, max_chars: int = 2200
         ref = item.get("evidence_ref") or ""
         handle = item.get("artifact_ref") or ""
         val = str(item.get("value") or "")
-        body = val if (kind == "bearer_token" and len(val) <= 180) else str(item.get("excerpt") or val[:240])
+        if kind == "credential_pair" and item.get("username") and handle:
+            body = f"user={item['username']} pass_ref={handle}#password"
+        else:
+            body = val if (kind == "bearer_token" and len(val) <= 180) else str(item.get("excerpt") or val[:240])
         handle_tag = f" handle={handle}" if handle else ""
         line = f"- ({kind} from {src} ref={ref}{handle_tag}): {body}"
         if total_len + 1 + len(line) > max_chars and len(lines) > 1:

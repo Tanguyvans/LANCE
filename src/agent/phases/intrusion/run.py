@@ -884,6 +884,31 @@ class IntrusionPhase:
                         "services": [exp.get("port")] if exp.get("port") else [],
                     })
 
+        from src.agent.phases.verification.artifact_store import collect_wave0_artifacts
+
+        stored_artifacts = collect_wave0_artifacts(self.run_dir, persist=True)
+        shared_artifact_refs: list[dict] = []
+        for art in stored_artifacts:
+            shared_artifact_refs.append({
+                "artifact_ref": art.get("artifact_ref"),
+                "kind": art.get("kind"),
+                "source_url": art.get("source_url", ""),
+                "excerpt": art.get("excerpt", ""),
+            })
+            if art.get("kind") == "credential_pair" and art.get("username") and art.get("password"):
+                key = (str(art["username"]), str(art["password"]))
+                if key not in {(c.get("user"), c.get("password")) for c in credentials}:
+                    from urllib.parse import urlsplit as _urlsplit
+                    raw_src = str(art.get("source_url") or "").strip()
+                    src_ip = (_urlsplit(raw_src).hostname or raw_src) if "://" in raw_src else raw_src
+                    credentials.append({
+                        "user": str(art["username"]),
+                        "password": str(art["password"]),
+                        "source_ip": src_ip,
+                        "service": art.get("service") or None,
+                        "artifact_ref": str(art.get("artifact_ref") or ""),
+                    })
+
         ctx = {
             "generated_for": "phase5_intrusion",
             "attack_chains": chains,
@@ -891,6 +916,7 @@ class IntrusionPhase:
             "all_targets": all_targets,
             "confirmed_exploits": len(confirmed),
             "recovered_credentials": credentials[:30],
+            "shared_artifact_refs": shared_artifact_refs[:24],
             "NOTE": (
                 "STRATEGY: (1) Use entry_points as starting devices. "
                 "(2) After gaining access, harvest all credentials from the host. "

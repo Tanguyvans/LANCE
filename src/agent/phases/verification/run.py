@@ -627,7 +627,6 @@ class VerificationPhase:
                 pool.shutdown(wait=True, cancel_futures=True)
 
         wave0_tasks, wave1_tasks = split_verification_waves(exploit_tasks)
-        _execute_wave(wave0_tasks)
 
         # Bounded fixed-point multi-wave loop (max_waves=3 by default)
         try:
@@ -650,6 +649,11 @@ class VerificationPhase:
             if isinstance(getattr(self, "context", None), dict):
                 self.context["shared_artifacts"] = list(shared_wave_artifacts)
             return new_count
+
+        # Harvest runner-verified Phase 2/3 artifacts BEFORE Wave 0 so Wave 0
+        # workers immediately see upstream tokens, credentials, and firmware secrets.
+        _refresh_shared_artifacts()
+        _execute_wave(wave0_tasks)
 
         def _task_is_confirmed(task: dict) -> bool:
             vuln = task.get("vuln") if isinstance(task, dict) else None
