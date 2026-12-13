@@ -3,7 +3,7 @@
 - **Question** : Les corrections architecturales générales de **LANCE `4.5`** (résilience Phase 2 multi-VLAN, compaction proactive 32k, découverte générique d'endpoints HTTP/JSON) résolvent-elles les deux goulots identifiés lors de la campagne aveugle [LANCE `4.4`](../2026-12-12-lance44-preregistration/README.md), et se généralisent-elles sur des scénarios **100 % jamais vus (`S30`, `S32`)** face à `Rules` ?
 - **Statut** : `actif`
 - **Créé le** : `2026-12-13`
-- **Dernière révision** : `2026-12-13 10:42 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-13 11:05 (Europe/Brussels, UTC+01:00)`
 - **Commit** : `a8b6c2ee8bad300525ca75bb9c969b3420aef0fa` (`lance-4.5`, CI double verte)
 - **Modèle de référence** : `inkling-2-mini:latest` (`ollama-umons`, local-only)
 - **Cible d'exécution** : `nato-master:8502` (`dev-1`)
