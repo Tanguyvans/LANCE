@@ -10,16 +10,20 @@ All subprocess tools return {stdout, stderr, return_code} as JSON.
 from __future__ import annotations
 
 import base64
+import errno
 import ipaddress
 import json
 import os
 import re
+import select
 import shlex
+import shutil
 import socket
 import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 from datetime import datetime, timezone
 
@@ -59,6 +63,7 @@ def _run(cmd: list[str], timeout: int = 30, *, input_data: str | None = None) ->
             cmd,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             input=input_data,
         )
@@ -319,6 +324,170 @@ def arp_scan(**kwargs) -> str:
     })
 
 
+def _ssh_exec_with_pty(ssh_cmd: list[str], password: str, *, timeout: int = 30) -> dict:
+    """Fallback SSH password authentication via stdlib PTY when sshpass is absent."""
+    try:
+        import pty
+    except ImportError:
+        return {
+            "stdout": "",
+            "stderr": "Command not found: sshpass (and pty module unavailable)",
+            "return_code": -1,
+        }
+    stop_event = get_tool_stop_event()
+    if stop_event is not None and stop_event.is_set():
+        return {
+            "stdout": "",
+            "stderr": "Command cancelled by run stop request",
+            "return_code": -2,
+            "cancelled": True,
+        }
+    master_fd, slave_fd = pty.openpty()
+    proc: subprocess.Popen | None = None
+    chunks: list[bytes] = []
+    password_sent = False
+    password_sent_offset = 0
+    timed_out = False
+    cancelled = False
+    try:
+        try:
+            proc = subprocess.Popen(
+                ssh_cmd,
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                close_fds=True,
+                start_new_session=True,
+            )
+        except FileNotFoundError:
+            return {
+                "stdout": "",
+                "stderr": f"Command not found: {ssh_cmd[0]}",
+                "return_code": -1,
+            }
+        finally:
+            os.close(slave_fd)
+            slave_fd = -1
+
+        deadline = time.monotonic() + max(1.0, float(timeout))
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            if stop_event is not None and stop_event.is_set():
+                cancelled = True
+                break
+            ready, _, _ = select.select([master_fd], [], [], min(0.25, remaining))
+            if ready:
+                try:
+                    data = os.read(master_fd, 4096)
+                except OSError as exc:
+                    if exc.errno == errno.EIO:
+                        break
+                    raise
+                if not data:
+                    break
+                chunks.append(data)
+                if not password_sent:
+                    joined = b"".join(chunks)
+                    tail = joined[-512:].decode("utf-8", errors="replace")
+                    if re.search(r"(?i)password:\s*$", tail):
+                        password_sent_offset = len(joined)
+                        try:
+                            os.write(master_fd, (password + "\n").encode("utf-8"))
+                        except OSError:
+                            break
+                        password_sent = True
+            elif proc.poll() is not None:
+                # Drain any buffered bytes before exiting
+                while True:
+                    r2, _, _ = select.select([master_fd], [], [], 0.05)
+                    if not r2:
+                        break
+                    try:
+                        extra = os.read(master_fd, 4096)
+                    except OSError:
+                        break
+                    if not extra:
+                        break
+                    chunks.append(extra)
+                break
+
+        if timed_out or cancelled:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+        else:
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+                timed_out = True
+    finally:
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+        if slave_fd >= 0:
+            try:
+                os.close(slave_fd)
+            except OSError:
+                pass
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
+
+    full_bytes = b"".join(chunks)
+    if password_sent and password_sent_offset > 0:
+        # Discard pre-auth prompt/warning bytes and any immediate echoed password line.
+        post_bytes = full_bytes[password_sent_offset:]
+        post_text = _ANSI_ESC.sub("", post_bytes.decode("utf-8", errors="replace"))
+        post_text = post_text.replace("\r\n", "\n").replace("\r", "\n")
+        post_lines = post_text.splitlines()
+        if post_lines and (post_lines[0].strip() == "" or post_lines[0].strip() == password):
+            post_lines = post_lines[1:]
+        cleaned_lines = [
+            line for line in post_lines
+            if not line.startswith("Warning: Permanently added ")
+        ]
+    else:
+        raw_text = _ANSI_ESC.sub("", full_bytes.decode("utf-8", errors="replace"))
+        raw_text = raw_text.replace("\r\n", "\n").replace("\r", "\n")
+        cleaned_lines = [
+            line for line in raw_text.splitlines()
+            if not line.startswith("Warning: Permanently added ")
+        ]
+    cleaned = "\n".join(cleaned_lines).strip()
+    if cancelled:
+        return {
+            "stdout": "",
+            "stderr": "Command cancelled by run stop request",
+            "return_code": -2,
+            "cancelled": True,
+        }
+    if timed_out:
+        return {
+            "stdout": "",
+            "stderr": f"Command timed out after {timeout}s: ssh",
+            "return_code": -1,
+        }
+    rc = proc.returncode if proc is not None and proc.returncode is not None else -1
+    if rc == 0:
+        return {"stdout": cleaned, "stderr": "", "return_code": 0}
+    return {"stdout": "", "stderr": cleaned, "return_code": rc}
+
+
 def ssh_exec(ip: str, user: str, password: str, command: str, port: int = 22) -> str:
     """Execute a shell command on a remote host via SSH."""
     from src.agent.evidence.credentials import ssh_request
@@ -328,10 +497,10 @@ def ssh_exec(ip: str, user: str, password: str, command: str, port: int = 22) ->
     if (request is None or not isinstance(password, str)
             or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", user)
             or not isinstance(command, str) or not command.strip()
-            or any("\x00" in value for value in (user, password, command))):
+            or any(ch in password for ch in ("\x00", "\n", "\r"))
+            or any("\x00" in value for value in (user, command))):
         return json.dumps({"error_kind": "invalid_tool_arguments", "error": "Invalid SSH arguments"})
-    cmd = [
-        "sshpass", "-p", password,
+    ssh_base = [
         "ssh",
         "-F", "/dev/null",
         "-o", "PubkeyAuthentication=no",
@@ -345,7 +514,27 @@ def ssh_exec(ip: str, user: str, password: str, command: str, port: int = 22) ->
         f"{user}@{ip}",
         command,
     ]
-    result = _run(cmd, timeout=30)
+    if shutil.which("sshpass"):
+        cmd = ["sshpass", "-p", password, *ssh_base]
+        result = _run(cmd, timeout=30)
+    else:
+        pty_cmd = [
+            "ssh",
+            "-F", "/dev/null",
+            "-o", "PubkeyAuthentication=no",
+            "-o", "KbdInteractiveAuthentication=no",
+            "-o", "PreferredAuthentications=password",
+            "-o", "NumberOfPasswordPrompts=1",
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "ConnectTimeout=10",
+            "-o", "BatchMode=no",
+            *_SSH_LEGACY_OPTIONS,
+            f"-p{port}",
+            f"{user}@{ip}",
+            command,
+        ]
+        result = _ssh_exec_with_pty(pty_cmd, password, timeout=30)
     
     # Truncate output to prevent LLM context flooding (e.g. from large file reads)
     if isinstance(result.get("stdout"), str) and len(result["stdout"]) > 8000:
@@ -569,6 +758,7 @@ def python_exec(script: str, timeout: int = 60) -> str:
                 [sys.executable, "-I", tmp_path],
                 capture_output=True,
                 text=True,
+                errors="replace",
                 timeout=effective_timeout,
             )
             stdout, stderr, return_code = result.stdout, result.stderr, result.returncode

@@ -134,9 +134,14 @@ def _normalise_phase4_endpoint(value: object) -> str:
     value verbatim turns a valid finding into a guaranteed 404. Keep query
     strings intact, but remove only terminal prose punctuation.
     """
-    raw = str(value or "").strip()
+    raw = str(value or "").strip().strip("`'\"")
     if not raw:
         return ""
+    raw = re.sub(
+        r"(?i)^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+",
+        "",
+        raw,
+    ).strip()
     if raw.startswith(("http://", "https://")):
         parsed = urlsplit(raw)
         raw = parsed.path or "/"

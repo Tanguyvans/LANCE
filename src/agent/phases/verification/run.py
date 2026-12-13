@@ -5,6 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 import json
 import os
+import re
 import threading
 import logging
 from src.agent.phases.verification.contract import (
@@ -839,12 +840,64 @@ class VerificationPhase:
                     ).strip()
             tests.append(entry)
 
+        # Deduplicate overlapping confirmed no_auth + data_exposure claims on the
+        # exact same non-root HTTP endpoint (e.g. /admin/config) so one unauthenticated
+        # sensitive endpoint is not double-counted as two separate verified claims.
+        overlap_groups: dict[tuple[str, int | None, str], list[dict]] = {}
+        for test in tests:
+            if str(test.get("status", "")).upper() != "CONFIRMED":
+                continue
+            vtype = str(test.get("vuln_type") or test.get("type") or "").strip().casefold()
+            if vtype not in {"no_auth", "data_exposure"}:
+                continue
+            ep = re.sub(
+                r"(?i)^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+",
+                "",
+                str(test.get("endpoint") or "").strip(),
+            ).strip().rstrip("/")
+            if not ep or ep == "/":
+                continue
+            port_val = test.get("port")
+            try:
+                port_key = int(port_val) if port_val not in (None, "") else None
+            except (TypeError, ValueError):
+                port_key = None
+            key = (str(test.get("device_ip") or "").strip(), port_key, ep.casefold())
+            overlap_groups.setdefault(key, []).append(test)
+        for group in overlap_groups.values():
+            types_present = {
+                str(t.get("vuln_type") or t.get("type") or "").strip().casefold()
+                for t in group
+            }
+            if types_present == {"no_auth", "data_exposure"} and len(group) >= 2:
+                winner = max(
+                    group,
+                    key=lambda t: (
+                        1 if str(t.get("vuln_type") or t.get("type") or "").strip().casefold() == "data_exposure" else 0,
+                        int(t.get("evidence_level") or 0),
+                    ),
+                )
+                winner_id = str(winner.get("vuln_id") or "")
+                for item in group:
+                    if item is winner:
+                        continue
+                    item["status"] = "SKIPPED"
+                    item["deduplicated_into"] = winner_id
+                    item["verification_status"] = "not_tested"
+                    item["evidence"] = (
+                        f"[deduplicated into {winner_id} on same endpoint] "
+                        f"{item.get('evidence', '')}"
+                    ).strip()
+
         executed_tests = [
             test for test in tests if test.get("vuln_id", "") in scheduled_ids
         ]
         confirmed = sum(1 for test in executed_tests if test["status"] == "CONFIRMED")
         failed = sum(1 for test in executed_tests if test["status"] == "FAILED")
-        errors = len(executed_tests) - confirmed - failed
+        errors = sum(
+            1 for test in executed_tests
+            if test["status"] not in {"CONFIRMED", "FAILED", "SKIPPED"}
+        )
 
         out_path = self.run_dir / "04_exploitation.json"
         out_path.write_text(

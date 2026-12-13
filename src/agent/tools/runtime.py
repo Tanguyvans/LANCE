@@ -81,11 +81,14 @@ def run_cooperatively(
     if stop_event is not None and stop_event.is_set():
         return "", "Command cancelled by run stop request", -2, False, True
 
+    text_mode = isinstance(input_data, str) or input_data is None
     popen_kwargs: dict[str, Any] = {
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
-        "text": isinstance(input_data, str) or input_data is None,
+        "text": text_mode,
     }
+    if text_mode:
+        popen_kwargs["errors"] = "replace"
     if input_data is not None:
         popen_kwargs["stdin"] = subprocess.PIPE
     if os.name == "posix":

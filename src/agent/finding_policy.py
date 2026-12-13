@@ -166,4 +166,15 @@ def finding_semantic_issue(
     if vuln_type in {"missing_header", "directory_listing"}:
         if service and service not in _WEB_SERVICES:
             return f"{vuln_type} requires an HTTP/WebSocket service, got {service}"
+
+    if vuln_type == "info_disclosure" and service == "ssh":
+        has_secret_leak = bool(re.search(
+            r"(?i)(?:private\s+key|id_rsa|authorized_keys|/etc/shadow|password\s*[:=]|secret|credential)",
+            details,
+        ))
+        if not has_secret_leak and re.search(
+            r"(?i)(?:banner|version|openssh|dropbear|ssh-2\.0|ssh-1\.)",
+            details,
+        ):
+            return "plain SSH version banner is informational, not an info_disclosure vulnerability"
     return ""

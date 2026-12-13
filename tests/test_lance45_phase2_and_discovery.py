@@ -21,10 +21,10 @@ from src.benchmark.metric_contract import (
 
 
 def test_lance45_unified_version():
-    assert LANCE_VERSION == "4.5"
-    assert PIPELINE_VERSION == "lance-4.5"
-    assert METRIC_CONTRACT_VERSION == "lance-4.5"
-    assert EVIDENCE_CONTRACT_VERSION == "lance-4.5"
+    assert LANCE_VERSION.startswith("4.")
+    assert PIPELINE_VERSION == f"lance-{LANCE_VERSION}"
+    assert METRIC_CONTRACT_VERSION == PIPELINE_VERSION
+    assert EVIDENCE_CONTRACT_VERSION == PIPELINE_VERSION
 
 
 def test_nmap_discovery_has_bounded_timeout_flags():

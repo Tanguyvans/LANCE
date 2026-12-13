@@ -146,6 +146,14 @@ def _enrich_finding_structure(
             else "tcp" if service else ""
         )
     if service in {"http", "https"}:
+        raw_primary = str(finding.get("endpoint", "")).strip()
+        stripped_primary = re.sub(
+            r"(?i)^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+",
+            "",
+            raw_primary,
+        ).strip()
+        if stripped_primary != raw_primary:
+            finding["endpoint"] = stripped_primary
         endpoints = _extract_endpoint_paths(
             finding.get("endpoints"), finding.get("endpoint"),
             finding.get("details"), finding.get("evidence"),
