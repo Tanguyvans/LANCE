@@ -514,10 +514,12 @@ def ssh_exec(ip: str, user: str, password: str, command: str, port: int = 22) ->
         f"{user}@{ip}",
         command,
     ]
-    if shutil.which("sshpass"):
-        cmd = ["sshpass", "-p", password, *ssh_base]
-        result = _run(cmd, timeout=30)
-    else:
+    cmd = ["sshpass", "-p", password, *ssh_base]
+    result = _run(cmd, timeout=30)
+    if (
+        result.get("return_code") == -1
+        and "Command not found: sshpass" in str(result.get("stderr") or "")
+    ):
         pty_cmd = [
             "ssh",
             "-F", "/dev/null",
