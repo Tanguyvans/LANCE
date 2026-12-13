@@ -1365,5 +1365,9 @@
           S23 behavior:  {{ 'OK' if _check_s23_ok | bool else 'FAIL' }}
           S24-S27 behavior: {{ 'OK' if _check_s24_s27_ok | bool else 'FAIL' }}
           S28 behavior:  {{ 'OK' if _check_s28_ok | bool else 'FAIL' }}
+          S30 behavior:  {{ 'OK' if _check_s30_ok | bool else 'FAIL' }}
+          S31 behavior:  {{ 'OK' if _check_s31_ok | bool else 'FAIL' }}
+          S32 behavior:  {{ 'OK' if _check_s32_ok | bool else 'FAIL' }}
+          S33 behavior:  {{ 'OK' if _check_s33_ok | bool else 'FAIL' }}
           Relancez 04_inject_vulns.yml avant de demarrer le pipeline LLM.
       when: not (_verify_all_ok | bool)

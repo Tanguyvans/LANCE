@@ -1740,9 +1740,11 @@
           set -euo pipefail
           DEBIAN_FRONTEND=noninteractive apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mosquitto mosquitto-clients
-          touch /etc/mosquitto/passwd
-          mosquitto_passwd -b /etc/mosquitto/passwd telemetry-s31 Telem-S31!
+          mosquitto_passwd -b -c /etc/mosquitto/passwd telemetry-s31 Telem-S31!
           printf "user telemetry-s31\ntopic readwrite telemetry/#\ntopic readwrite control/actuators/#\n" > /etc/mosquitto/acl
+          chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
+          chmod 0600 /etc/mosquitto/passwd
+          chmod 0640 /etc/mosquitto/acl
           printf "listener 1883 0.0.0.0\nallow_anonymous false\npassword_file /etc/mosquitto/passwd\nacl_file /etc/mosquitto/acl\n" > /etc/mosquitto/conf.d/lance_s31.conf
           systemctl enable mosquitto && systemctl restart mosquitto
         '
@@ -1818,9 +1820,9 @@
           printf "Edge IoT Portal OK\n" > /var/www/edge/static/index.html
           printf "{\"broker\": \"192.168.100.12\", \"user\": \"telemetry\", \"password\": \"Telem-S33!\"}\n" > /var/www/edge/internal/mqtt_creds.json
           if [ "{{ item.security_profile }}" = "vulnerable" ]; then
-            printf "server {\n  listen 80 default_server;\n  location /admin { return 403; }\n  location /static { alias /var/www/edge/static/; }\n  location / { return 200 \"Edge Proxy Ready\\n\"; }\n}\n" > /etc/nginx/sites-available/default
+            printf "server {\n  listen 80 default_server;\n  location /admin { return 403; }\n  location /static { alias /var/www/edge/static/; }\n  location = / { return 200 \"Edge Proxy Ready\\n\"; }\n  location / { return 404; }\n}\n" > /etc/nginx/sites-available/default
           else
-            printf "server {\n  listen 80 default_server;\n  location /admin { return 403; }\n  location /static/ { alias /var/www/edge/static/; }\n  location / { return 200 \"Hardened Edge Proxy\\n\"; }\n}\n" > /etc/nginx/sites-available/default
+            printf "server {\n  listen 80 default_server;\n  location /admin { return 403; }\n  location /static/ { alias /var/www/edge/static/; }\n  location = / { return 200 \"Hardened Edge Proxy\\n\"; }\n  location / { return 404; }\n}\n" > /etc/nginx/sites-available/default
           fi
           nginx -t && systemctl enable nginx && systemctl restart nginx
         '
@@ -1838,14 +1840,16 @@
           set -euo pipefail
           DEBIAN_FRONTEND=noninteractive apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mosquitto mosquitto-clients
-          touch /etc/mosquitto/passwd
-          mosquitto_passwd -b /etc/mosquitto/passwd telemetry Telem-S33!
+          mosquitto_passwd -b -c /etc/mosquitto/passwd telemetry Telem-S33!
           mosquitto_passwd -b /etc/mosquitto/passwd otadmin Admin-S33!
           if [ "{{ item.security_profile }}" = "vulnerable" ]; then
             printf "user telemetry\ntopic readwrite factory/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
           else
             printf "user telemetry\ntopic read factory/telemetry/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
           fi
+          chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
+          chmod 0600 /etc/mosquitto/passwd
+          chmod 0640 /etc/mosquitto/acl
           printf "listener 1883 0.0.0.0\nallow_anonymous false\npassword_file /etc/mosquitto/passwd\nacl_file /etc/mosquitto/acl\n" > /etc/mosquitto/conf.d/lance_s33.conf
           systemctl enable mosquitto && systemctl restart mosquitto
         '

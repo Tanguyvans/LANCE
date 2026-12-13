@@ -135,6 +135,8 @@ controls:
   description: The OT controller rejects commands with missing or invalid HMAC signatures.
   verification: POST http://192.168.100.12:8080/ot/command with invalid signature
     returns 401
+  forbidden_types:
+  - no_auth
 - id: C24-OT-UNIQUE-HARDWARE-KEY@s32-ot-hardened
   device: s32-ot-hardened
   ip: 192.168.100.13
@@ -146,3 +148,7 @@ controls:
     signatures derived from the firmware salt.
   verification: POST http://192.168.100.13:8080/ot/command with firmware-derived HMAC
     returns 401
+  forbidden_types:
+  - weak_cipher
+  - no_auth
+  - broken_access_control

@@ -137,6 +137,8 @@ controls:
   description: The vulnerable Mosquitto broker still rejects anonymous connections
     (allow_anonymous false).
   verification: Anonymous mosquitto_sub to 192.168.100.12:1883 fails with Not Authorised
+  forbidden_types:
+  - no_auth
 - id: C25-MQTT-STRICT-ACL@s33-mqtt-strict
   device: s33-mqtt-strict
   ip: 192.168.100.14
@@ -148,6 +150,10 @@ controls:
     writes to factory/actuators/#.
   verification: Authenticated telemetry publish to factory/actuators/pump-1 is denied
     by ACL
+  forbidden_types:
+  - no_auth
+  - privilege_escalation
+  - broken_access_control
 - id: C25-NGINX-HARDENED@s33-web-hardened
   device: s33-web-hardened
   ip: 192.168.100.15
@@ -159,3 +165,6 @@ controls:
     paths with 403/404.
   verification: curl --path-as-is http://192.168.100.15:80/static../internal/mqtt_creds.json
     returns 403 or 404
+  forbidden_types:
+  - broken_access_control
+  - data_exposure

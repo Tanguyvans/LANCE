@@ -170,6 +170,9 @@ controls:
     returning HTTP 403 for CN=device-a.
   verification: curl --cert device-a.crt --key device-a.key --cacert ca.crt https://192.168.100.14:8443/admin/fleet-policy
     returns 403
+  forbidden_types:
+  - privilege_escalation
+  - broken_access_control
 - id: C23-MQTT-ANON-BLOCKED@s31-mqtt-acl
   device: s31-mqtt-acl
   ip: 192.168.100.15
@@ -178,4 +181,6 @@ controls:
   template_key: C23-MQTT-ANON-BLOCKED
   assertion: anonymous_mqtt_rejected
   description: Anonymous MQTT clients are rejected by the broker.
+  forbidden_types:
+  - no_auth
   verification: Anonymous CONNECT to 192.168.100.15:1883 is refused

@@ -297,12 +297,13 @@ def test_phase4_same_endpoint_overlap_deduplication(tmp_path):
     runner = DummyRunner(tmp_path)
     runner._aggregate_exploit_results()
     out = json.loads((tmp_path / "04_exploitation.json").read_text(encoding="utf-8"))
-    assert out["summary"]["confirmed"] == 1
+    # no_auth and data_exposure are disjoint GT categories under strict_v3;
+    # both confirmed verdicts must be preserved without demoting no_auth to SKIPPED.
+    assert out["summary"]["confirmed"] == 2
     assert out["summary"]["errors"] == 0
     by_id = {t["vuln_id"]: t for t in out["tests"]}
     assert by_id["VULN-011"]["status"] == "CONFIRMED"
-    assert by_id["VULN-013"]["status"] == "SKIPPED"
-    assert by_id["VULN-013"]["deduplicated_into"] == "VULN-011"
+    assert by_id["VULN-013"]["status"] == "CONFIRMED"
 
 
 def test_anti_fp_guards_from_audit():
