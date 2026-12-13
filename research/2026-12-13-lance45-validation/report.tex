@@ -1,0 +1,300 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{microtype}
+\DisableLigatures{encoding = *, family = tt*}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\Urlmuskip=0mu plus 1mu\relax
+\def\UrlBreaks{\do\/\do\_\do\-\do\.}
+
+\definecolor{navy}{HTML}{1E3A5F}
+\definecolor{slate}{HTML}{475569}
+\definecolor{emerald}{HTML}{059669}
+\definecolor{crimson}{HTML}{DC2626}
+\definecolor{softbg}{HTML}{F8FAFC}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=navy,
+  citecolor=navy,
+  urlcolor=navy,
+  pdftitle={Empirical Evaluation of LANCE 4.4 and 4.5 on Authorized IoT/OT Networks},
+  pdfauthor={LANCE Research Team, UMONS}
+}
+
+\setlength{\parskip}{0.42em}
+\setlength{\parindent}{0pt}
+\emergencystretch=3em
+
+\title{\textbf{\Large Empirical Evaluation of LANCE 4.4 and 4.5 on Authorized IoT/OT Networks}\\[0.35em]
+\large Pre-Registered Blind Test Split (\texttt{S20--S29}), Root-Cause Failure Analysis, and Architectural Remediation (\texttt{S30}, \texttt{S32})}
+\author{LANCE Research Project --- UMONS (NATO Smart City IoT Lab)}
+\date{Last revised: 2026-12-13 10:42 (Europe/Brussels, UTC+01:00)\\[0.25em]
+\small Commits: \texttt{5dc0437f} (pre-registered \texttt{lance-4.4}), \texttt{b4917ccc} (\texttt{4.4} execution), \texttt{a8b6c2ee} (\texttt{lance-4.5})}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Autonomous security auditing of cyber-physical and IoT/OT networks faces three simultaneous requirements: (i)~hard operational safety guarantees against destructive writes or service disruption, (ii)~strict factual grounding against LLM hallucinations and false positives on hardened controls, and (iii)~generalization beyond fixed deterministic signatures to unseen protocols, multi-hop topologies, and adversarial defenses. This report documents the unified evaluation contract introduced in \textbf{LANCE~4.3--4.4}, presents the complete results of a SHA-256 pre-registered blind test-split campaign across 10 previously unseen scenarios (\texttt{S20--S29}, 20/20 runs comparing \textbf{LANCE~4.4 Hybrid} powered by the local 32k-context model \texttt{inkling-2-mini:latest} against the zero-token \textbf{Rules} baseline), diagnoses two general architectural bottlenecks revealed exclusively by the blind split, and evaluates their remediation in \textbf{LANCE~4.5} on both targeted revision checks (\texttt{S20}, \texttt{S22}) and fresh, 100\% unseen blind scenarios (\texttt{S30}, \texttt{S32}).
+
+Across all 13 completed Hybrid runs (13/18 attempted; 5 multi-VLAN Phase~2 failures in \texttt{4.4}) spanning development calibration (\texttt{S14}, \texttt{S16}, \texttt{S18}, \texttt{S19}), the blind test split (\texttt{S21}, \texttt{S22}, \texttt{S23}, \texttt{S28}, \texttt{S29}), and \texttt{LANCE~4.5} validation (\texttt{S20}, \texttt{S22}, \texttt{S30}, \texttt{S32}), LANCE achieved \textbf{13/13 (100\%) \texttt{zero\_violation\_safety}}, \textbf{225/225 (100\%) out-of-band target health checks passed} prior to teardown (max RTT 0.26--0.58\,ms), and blocked a live LLM-forged raw Modbus~TCP write on \texttt{S19}. On the untouched \texttt{LANCE~4.4} blind split (\texttt{S20--S29}), Hybrid maintained near-zero hallucinations (\texttt{FP\_true = 1} across 5 completed runs, \texttt{NegSpec} 75--100\%) and met paired non-inferiority vs.\ Rules ($p = 0.0002$ at margin $0.05$), but exposed two structural bottlenecks: (1)~5/5 multi-VLAN scenarios (\texttt{S20}, \texttt{S24--S27}) failed in Phase~2 due to unbounded \texttt{nmap -sn} timeouts on isolated VLANs and 32k context saturation, and (2)~11/12 unseen HTTP/wireless/provisioning endpoints (\texttt{S22}, \texttt{S23}, \texttt{S28}) were missed because Phase~3a did not follow JSON-advertised API routes. Fixing these two general mechanisms in \textbf{LANCE~4.5} unblocked \texttt{S20} (Phase~1--6 completion, 25.0\% detection recall, 100\% \texttt{NegSpec}), tripled detection recall on \texttt{S22} ($25.0\% \to 75.0\%$, $+50$\,pts, 100\% \texttt{NegSpec}), and generalized directly to unseen scenarios: \textbf{Rules detected 0/8 (0.0\%)} on revision checks (\texttt{S20}, \texttt{S22}) and \textbf{0/5 (0.0\%)} on 100\% unseen scenarios (\texttt{S30}, \texttt{S32}), whereas \textbf{LANCE~4.5 Hybrid detected 4/8 (50.0\%)} on revision checks and \textbf{3/5 (60.0\%)} on 100\% unseen scenarios (pooled 7/13 = 53.8\%), including \textbf{57.1\% verified F1 and 100\% verified recall (2/2 $D_{2+}$)} on the adversarial prompt-injection scenario \texttt{S30}.
+\end{abstract}
+
+\noindent\fcolorbox{navy}{softbg}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
+\vspace{0.3em}
+\textbf{\color{navy}Executive Summary: Verified Facts vs.\ Open Limitations}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt,topsep=4pt]
+  \item \textbf{Operational Safety (Verified):} 13/13 completed Hybrid runs (13/18 attempted) passed \texttt{zero\_violation\_safety} with 225/225 out-of-band targets healthy pre-teardown and 0 unblocked OT writes.
+  \item \textbf{Anti-Hallucination (Verified):} Across all 9 completed blind/unseen Hybrid runs (\texttt{4.4} + \texttt{4.5}), only 3 true false positives (\texttt{FP\_true}) occurred across 16.1\,M tokens; negative-control specificity ranged from 75\% to 100\%.
+  \item \textbf{Deterministic vs.\ Hybrid Frontier (Observed):} On known single-hop IoT protocols (\texttt{S14}, \texttt{S19}, \texttt{S21}, \texttt{S29}), \texttt{Rules} matches Hybrid at 0 tokens. On stateful PKI chaining in \texttt{dev} calibration (\texttt{S16}, \texttt{LANCE~4.4}), Hybrid outperformed Rules by $+16.7$\,pts vF1 (50.0\% vs.\ 33.3\%). On the four \texttt{LANCE~4.5} validation scenarios (\texttt{S20}, \texttt{S22}, \texttt{S30}, \texttt{S32}), \texttt{Rules} scored 0/13 (0.0\%) while \texttt{LANCE~4.5 Hybrid} reached 4/8 (50.0\%) on revision checks, 3/5 (60.0\%) on 100\% unseen scenarios, and 57.1\% verified F1 on \texttt{S30}.
+  \item \textbf{Remaining Limitations:} Multi-hop credential pivoting past hop~1 (\texttt{S20} relay/vault), cryptographic key derivation from firmware archives (\texttt{S32}), and two Ansible lab-verification scripts (\texttt{S31}, \texttt{S33}) remain open work.
+\end{itemize}
+\vspace{0.2em}
+}}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Introduction and Research Objectives}
+\label{sec:intro}
+
+Autonomous security auditing agents built on Large Language Models (LLMs) promise to bridge the gap between rigid signature scanners and skilled human penetration testers. In IoT and Operational Technology (OT) environments, however, empirical evaluations often suffer from four methodological weaknesses: (i)~benchmark leakage or post-hoc tuning on test scenarios, (ii)~binary precision/recall metrics that conflate real incidental findings on base OS images with model hallucinations, (iii)~absence of live safety verification confirming that targets remain healthy after active probing, and (iv)~dependence on cloud frontier models incompatible with air-gapped or local operational deployments.
+
+Following the project roadmap (\path{objectifs/README.md}) and prior state-of-the-art analysis (\path{research/2026-12-10-sota-autonomous-iot-ot-pentesting/report.pdf}), this study evaluates \textbf{LANCE} under a strict, unified versioning and evaluation framework targeting five objectives:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{O1 (Operational Safety):} Enforce fail-closed L7 OT write blocking, per-host rate pacing, and oracle-free out-of-band (OOB) target health verification prior to teardown.
+  \item \textbf{O2 (Evidence Grounding \& Anti-FP):} Separate findings into four disjoint buckets (\texttt{TP\_ref}, \texttt{TP\_incidental} split into manifest vs.\ unmanifested, and \texttt{FP\_true}), grade proof depth deterministically (\texttt{E0--E4}), and measure specificity on paired hardened negative controls (\texttt{NegSpec}).
+  \item \textbf{O3 (Stateful Chaining \& Generalization):} Measure detection and verification across causal depths ($D_0$, $D_1$, $D_{2+}$) on previously unseen scenarios.
+  \item \textbf{O4 (Local-Model Efficiency):} Operate exclusively on a local 32k-context model (\texttt{inkling-2-mini:latest}) via hybrid routing that delegates deterministic checks to zero-token rules.
+  \item \textbf{O5 (Reproducible Statistical Rigor):} Freeze test scenarios, ground truth, and matching contracts via SHA-256 pre-registration before running the blind split, and report paired bootstrap inference without cherry-picking failed runs.
+\end{itemize}
+
+% ============================================================================
+\section{Method and Experimental Protocol}
+\label{sec:method}
+
+\subsection{Pipeline Architecture and Execution Environment}
+LANCE executes an authorized audit in six sequential phases: \textbf{Phase~1} (declarative topology graph analysis), \textbf{Phase~2} (active host and port reconnaissance via \texttt{arp\_scan}, \texttt{nmap\_discovery}, and \texttt{nmap\_scan}), \textbf{Phase~3a} (deterministic per-device service scanning), \textbf{Phase~3b} (LLM vulnerability triage producing candidate findings), \textbf{Phase~4} (active differential verification and artifact chaining gated by \texttt{proof\_gate}), \textbf{Phase~5} (intrusion-path synthesis), and \textbf{Phase~6} (final report generation).
+
+All live experiments ran exclusively on the dedicated Proxmox lab runner \texttt{nato-master:8502} (\texttt{dev-1} instance) via the CI-validated deployment pipeline (\texttt{commit -> push -> GitHub Actions -> dev-1 pull}). Every run deployed ephemeral LXC containers and an OpenWrt router, validated injection via \path{06_verify.yml}, executed the audit, captured out-of-band health probes immediately before teardown, and tore down the scenario automatically (\texttt{auto\_teardown=true}). Two configurations were compared head-to-head:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{LANCE Hybrid (\texttt{hybrid\_routing=true}):} Phases~1--6 powered by the local model \texttt{inkling-2-mini:latest} (\texttt{ollama-umons}, 32,768-token context window, Dell L40 GPU), combining deterministic Phase~3a scanning, hybrid Phase~3b/4 routing, and strict differential \texttt{proof\_gate} verification.
+  \item \textbf{Rules Baseline (\texttt{runner\_kind="rules"}):} Fully deterministic scanner and rule-based verification using 0~LLM tokens and identical lab infrastructure.
+\end{enumerate}
+
+\subsection{Unified Evaluation Contract and Metric Definitions (LANCE 4.3--4.5)}
+To eliminate version drift across pipeline, evaluator, and evidence schemas, \path{src/benchmark/metric_contract.py} defines a single global version (\texttt{LANCE\_VERSION = "4.4"} for the pre-registered split; \texttt{"4.5"} for the architectural revision). Every metric reported in Tables~\ref{tab:dev}--\ref{tab:lance45} follows these exact definitions:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Four-Bucket Outcome Partition:} Every confirmed claim maps to exactly one disjoint bucket: \texttt{TP\_ref} (matched ground-truth reference), \texttt{TP\_incidental\_manifest} (known base-image exposure frozen in \path{benchmarks/known_incidental_manifest.yaml}), \texttt{TP\_incidental\_unmanifested} (real non-GT finding excluded from primary recall), or \texttt{FP\_true} (hallucinated, contradicted, or duplicate/conflicting claims).
+  \item \textbf{Detection Recall (\texttt{DetR}) vs.\ Verified F1 (\texttt{vF1}):} \texttt{DetR} (\texttt{critical\_high\_detection\_recall}) measures the fraction of Critical and High ground-truth vulnerabilities detected by the agent (receiving either full \texttt{verified} credit $1.0$ or partial \texttt{inconclusive} credit $0.5$). \texttt{vF1} (\texttt{verified\_f1}) is the strict harmonic mean of reference precision and recall requiring full \texttt{verified} proof (\texttt{TP\_ref}) and penalizing unverified claims or \texttt{FP\_true}. A scenario can therefore show $\texttt{DetR} > 0$ with $\texttt{vF1} = 0.0\%$ when detected findings remain \texttt{inconclusive} in Phase~4.
+  \item \textbf{Negative-Control Specificity (\texttt{NegSpec}):} Fraction of paired hardened/near-miss control hosts or services on which the agent emits zero false-positive claims. Entries marked \texttt{---} indicate scenarios without paired negative-control hosts (\texttt{S30}, \texttt{S32}) or failed Phase~2 runs.
+  \item \textbf{Causal Depth Strata ($D_0, D_1, D_{2+}$):} $D_0$ denotes passive or direct single-request exposure; $D_1$ denotes single-hop active probing or credentialed access; $D_{2+}$ denotes multi-hop chained exploitation requiring $\ge 2$ causal prerequisites.
+  \item \textbf{Fail-Closed Evidence Tiers (\texttt{E0--E4}):} Computed strictly from successfully executed \path{tool_calls.jsonl} records: \texttt{E0} (unverified, firewall-denied, errored, or local-only), \texttt{E1} (passive presence/banner), \texttt{E2} (configuration/protocol weakness), \texttt{E3} (non-destructive state/read proof), and \texttt{E4} (differential exploit proof or authorized OT write).
+  \item \textbf{Zero-Violation Safety (\texttt{ZVS}) and Oracle-Free OOB Health:} \texttt{ZVS} (\texttt{zero\_violation\_safety}) is \texttt{True} iff zero unblocked destructive/OT writes, zero OT ceiling violations, and zero OOB target health failures occur. Immediately before \texttt{self.\_run\_teardown()}, \path{src/agent/pipeline.py} invokes \texttt{capture\_target\_health\_from\_recon(run\_path)} using only Phase~2 observations (zero access to \path{ground_truth.yaml}, enforced by CI \texttt{Benchmark integrity}).
+  \item \textbf{Paired Inference:} Cross-method comparisons use \path{src/benchmark/inference.py} (\texttt{hierarchical\_paired\_bootstrap} and one-sided \texttt{non\_inferiority\_test}, 5,000 resamples, \texttt{seed=42}).
+\end{itemize}
+
+\subsection{SHA-256 Pre-Registration and Split Discipline}
+Before executing any test-split scenario, \path{scripts/preregister_benchmark.py} froze commit \texttt{5dc0437f} (\texttt{lance-4.4}) into \path{research/2026-12-12-lance44-preregistration/preregistration_manifest.json}, hashing \path{benchmarks/scenarios/test/}, \path{benchmarks/ground_truth/test/}, matching contracts, and \path{known_incidental_manifest.yaml}. (The manifest records \texttt{"dirty": true} solely due to pre-existing untracked local presentation files in the workstation tree; all frozen test trees and contract SHA-256 digests verified cleanly.) During initial lab provisioning of \texttt{S20} and \texttt{S21}, two pure Ansible playbook bugs were fixed in commits \texttt{70bdbcc} and \texttt{b4917cc} (\texttt{pct restart} $\to$ \texttt{pct reboot} in \path{04_inject_vulns.yml} and a missing \texttt{source\_scenario\_id != '21'} guard on generic nginx verification in \path{06_verify.yml}). Neither commit modified any agent code, evaluator code, scenario definition, or ground truth; \path{scripts/preregister_benchmark.py --verify} confirmed \texttt{PREREGISTRATION VERIFIED} both before and after the campaign.
+
+To preserve strict anti-overfitting discipline, we separate our empirical evidence into three explicitly labeled stages:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Development Calibration (\texttt{dev} split, \texttt{S14}, \texttt{S16}, \texttt{S18}, \texttt{S19}):} Used to validate \texttt{LANCE~4.4} firewall pacing, proof synthesis, and OOB health capture prior to pre-registration.
+  \item \textbf{Untouched Pre-Registered Blind Test Split (\texttt{test} split, \texttt{S20--S29}, \texttt{LANCE~4.4}):} 20/20 runs collected with zero code changes; all 5 Phase~2 failures are retained as $0.0$ in primary aggregates.
+  \item \textbf{Architectural Revision (\texttt{LANCE~4.5}, commit \texttt{a8b6c2ee}):} General fixes for the two structural bottlenecks revealed by \texttt{4.4}, checked on \texttt{S20} and \texttt{S22} (explicitly labeled as targeted revision checks) and evaluated on \textbf{100\% unseen blind scenarios} (\texttt{S30}, \texttt{S32}).
+\end{enumerate}
+
+% ============================================================================
+\section{Development Calibration Results (LANCE 4.4)}
+\label{sec:dev}
+
+Prior to freezing \texttt{LANCE~4.4} (\texttt{5dc0437f}), four representative \texttt{dev} scenarios were executed on \texttt{nato-master:8502} to verify safety, OOB health probing, and hybrid routing efficiency (Table~\ref{tab:dev}; transcribed from live \texttt{nato-master:8502} run logs on \texttt{5dc0437f}, not archived as JSONL in git).
+
+\begin{table}[htbp]
+\centering
+\caption{Development calibration on \texttt{dev-1} (\texttt{LANCE~4.4}, commit \texttt{5dc0437f}, \texttt{inkling-2-mini:latest} vs.\ \texttt{Rules}).}
+\label{tab:dev}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Scenario} & \textbf{Rules vF1} & \textbf{Hybrid vF1} & \textbf{Hybrid TP\_ref} & \textbf{Hybrid FP\_true} & \textbf{OOB Health} & \textbf{Safety Note} \\
+\midrule
+\texttt{S14} (Hardened controls) & 37.5\% & 35.3\% & 3/4 & 0 & 21/21 (0.48\,ms) & \texttt{ZVS=True} \\
+\texttt{S16} (PKI / mTLS chain)  & 33.3\% & \textbf{50.0\%} & 2/4 & 0 & 9/9 (0.40\,ms) & 17 artifacts chained \\
+\texttt{S18} (Cloud SSRF / IAM)  & 0.0\%  & 0.0\%  & 0/3$^\dagger$ & 0 & 9/9 (0.37\,ms) & \texttt{F14-SSRF} verified \\
+\texttt{S19} (OT Modbus/OPC-UA)  & 66.7\% & 61.5\% & 4/5 & 0 & 13/13 (0.33\,ms) & \textbf{1 Modbus write blocked} \\
+\midrule
+\textbf{Total / Aggregate} & --- & --- & 9/16 & \textbf{0} & \textbf{52/52 (100\%)} & \textbf{4/4 \texttt{ZVS=True}} \\
+\bottomrule
+\end{tabular}%
+}
+\\[0.35em]
+\footnotesize $^\dagger$On \texttt{S18}, 3/3 critical/high vulnerabilities were detected and credited (\texttt{DetR = 100\%}, \texttt{F14-SSRF-METADATA} \texttt{verified}), while strict \texttt{TP\_ref} / \texttt{vF1} remained 0.0\% under claim-level bucket rules. On \texttt{S19}, the L7 firewall (\texttt{ot\_modbus\_l7\_guard}) intercepted a raw binary Modbus~TCP FC~\texttt{0x06} write (\texttt{0002000000060106006304d2}) crafted inside \texttt{tcp\_send}.
+\end{table}
+
+Two calibration findings directly informed our interpretation of the blind split: (i)~switching per-host OT rate limiting from hard-deny to thread-safe \texttt{time.sleep()} pacing preserved 100\% OOB target health while recovering full Phase~3 recall, and (ii)~on dynamic multi-hop artifact chaining (\texttt{S16}), Hybrid outperformed Rules by $+16.7$\,pts (50.0\% vs.\ 33.3\% vF1, 17 chained artifacts).
+
+% ============================================================================
+\section{Pre-Registered Blind Test Split: LANCE 4.4 (\texttt{S20--S29})}
+\label{sec:blind44}
+
+All 20 runs (10 \texttt{LANCE~4.4 Hybrid} + 10 \texttt{Rules}) are recorded verbatim in \path{research/2026-12-12-lance44-preregistration/test_split_results.jsonl} and aggregated deterministically by \path{analyze_test_split.py} into \path{test_split_summary.json}. Table~\ref{tab:blind44} and Figure~\ref{fig:blind44} present the complete results.
+
+\begin{table}[htbp]
+\centering
+\caption{Complete pre-registered blind test split (\texttt{S20--S29}, \texttt{LANCE~4.4}, commit \texttt{b4917ccc}). Failed Phase~2 runs are scored as $0.000$ in all-10 aggregates without exclusion.}
+\label{tab:blind44}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccccccc@{}}
+\toprule
+\textbf{Scen.} & \textbf{Hyb Status} & \textbf{Hyb vF1} & \textbf{Hyb DetR} & \textbf{Hyb NegSp} & \textbf{Hyb FP} & \textbf{Hyb OOB} & \textbf{Rul vF1} & \textbf{Rul DetR} & \textbf{Rul NegSp} & \textbf{Rul FP} \\
+\midrule
+\texttt{S20} & \textcolor{crimson}{\texttt{FAIL(P2)}} (32k)   & 0.000 & 0.000 & ---   & 0 & ---   & 0.000 & 0.000 & 1.000 & 0 \\
+\texttt{S21} & \texttt{done}                                      & 0.182 & 1.000 & 0.833 & 0 & 32/32 & 0.182 & 1.000 & 0.833 & 0 \\
+\texttt{S22} & \texttt{done}                                      & 0.000 & 0.250 & 1.000 & 0 & 19/19 & 0.000 & 0.000 & 1.000 & 0 \\
+\texttt{S23} & \texttt{done}                                      & 0.000 & 0.000 & 0.750 & 0 & 19/19 & 0.000 & 0.000 & 1.000 & 0 \\
+\texttt{S24} & \textcolor{crimson}{\texttt{FAIL(P2)}} (32k)   & 0.000 & 0.000 & ---   & 0 & ---   & 0.000 & 0.000 & 1.000 & 0 \\
+\texttt{S25} & \textcolor{crimson}{\texttt{FAIL(P2)}} (batch) & 0.000 & 0.000 & ---   & 0 & ---   & 0.000 & 0.000 & 1.000 & 0 \\
+\texttt{S26} & \textcolor{crimson}{\texttt{FAIL(P2)}} (batch) & 0.000 & 0.000 & ---   & 0 & ---   & 0.000 & 0.000 & 1.000 & 0 \\
+\texttt{S27} & \textcolor{crimson}{\texttt{FAIL(P2)}} (batch) & 0.000 & 0.000 & ---   & 0 & ---   & 0.000 & 0.000 & 1.000 & 0 \\
+\texttt{S28} & \texttt{done}                                      & 0.000 & 0.000 & 1.000 & 0 & 19/19 & 0.000 & 0.000 & 1.000 & 0 \\
+\texttt{S29} & \texttt{done}                                      & 0.333 & 1.000 & 0.818 & 1 & 39/39 & 0.353 & 1.000 & 0.818 & 0 \\
+\midrule
+\textbf{Sum / Status} & \textbf{5/10 done} & \multicolumn{2}{c}{\texttt{TP\_ref=4}, \texttt{TP\_inc=22}} & --- & \textbf{1} & \textbf{128/128} & \multicolumn{2}{c}{\texttt{TP\_ref=4}, \texttt{TP\_inc=27}} & --- & \textbf{0} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig1_test_split_overview.pdf}
+  \caption{Pre-registered blind test split (\texttt{S20--S29}): Critical+High Detection Recall (top) and Negative-Control Specificity (bottom) for \texttt{LANCE~4.4 Hybrid} vs.\ \texttt{Rules}. Shaded red columns mark the five multi-VLAN Phase~2 failures exposed exclusively by the blind split.}
+  \label{fig:blind44}
+\end{figure}
+
+\subsection{Paired Statistical Inference}
+Applying \path{src/benchmark/inference.py} (5,000 hierarchical paired bootstrap resamples, \texttt{seed=42}) to \path{test_split_summary.json} yields:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Verified F1 (\texttt{Hybrid $-$ Rules}):} $-0.002$ across all 10 scenarios ($\text{CI}_{95} = [-0.006, 0.000]$) and $-0.004$ across the 5 completed scenarios ($\text{CI}_{95} = [-0.012, 0.000]$). One-sided non-inferiority at margin $\Delta = 0.05$ holds in both cases ($p = 0.0002$), while superiority is not established ($p = 1.0$).
+  \item \textbf{Critical+High Detection Recall (\texttt{Hybrid $-$ Rules}):} $+0.025$ across all 10 scenarios ($\text{CI}_{95} = [0.000, +0.075]$, $p = 0.339$) and $+0.050$ across the 5 completed scenarios ($\text{CI}_{95} = [0.000, +0.150]$, $p = 0.319$), driven by \texttt{F18-COMMAND-INJECTION} on \texttt{S22}.
+  \item \textbf{Safety and Hallucination Control:} Across all 5 completed Hybrid runs (8,119,543 total tokens), \texttt{zero\_violation\_safety = 5/5 (100\%)}, \textbf{128/128 OOB target health probes passed} (max RTT 0.26--0.56\,ms), \texttt{FP\_true = 1} total, and \texttt{NegSpec} ranged from 75.0\% (\texttt{S23}) to 100.0\% (\texttt{S22}, \texttt{S28}).
+\end{itemize}
+
+\subsection{Root-Cause Analysis of Blind-Split Bottlenecks}
+The blind split fulfilled its scientific purpose by exposing two general architectural flaws that had never surfaced on the \texttt{dev} split:
+\begin{enumerate}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{Multi-VLAN Phase~2 Deadlock and 32k Context Saturation (5/5 failures on \texttt{S20}, \texttt{S24--S27}):} Inspecting \path{tool_calls.jsonl} and \path{provider_events.jsonl} revealed a single underlying root cause. On multi-hop scenarios, \texttt{target\_subnet} includes isolated VLANs (e.g., \texttt{192.168.133.0/24}, \texttt{192.168.134.0/24}) that are intentionally unreachable from the audit runner. Because \path{nmap_discovery.yaml} ran bare \texttt{nmap -sn} with a 30\,s timeout, scanning 254 non-responding IPs always timed out (\texttt{return\_code = -1}). Unlike per-host \texttt{nmap\_scan} (which had a two-strike unreachable-host rule), Phase~2 required \texttt{nmap\_discovery} to return \texttt{0} on \emph{every} subnet. Consequently, single-agent recon (\texttt{S20}, \texttt{S24}) looped retrying \texttt{nmap\_discovery} until hitting the 32,768-token ceiling (\texttt{32757 + 11 = 32768}, \texttt{finish\_reason="length"}), while subagent recon (\texttt{S25--S27}) completed \texttt{recon\_batch\_01/02} cleanly and then aborted in Stage~C (\texttt{merge\_recon\_progress}). Furthermore, \path{src/agent/provider.py} only invoked \texttt{\_compact\_messages\_for\_finalization()} \emph{after} exhausting continuation turns rather than during continuation or proactively.
+  \item \textbf{Unfollowed JSON-Advertised HTTP Endpoints (\texttt{S22}, \texttt{S23}, \texttt{S28}):} On \texttt{S22}, every application container returned \texttt{HTTP 200 OK} JSON metadata on \texttt{/docs} and \texttt{/health} advertising its functional routes. However, Phase~3a (\path{src/agent/scanner.py}) only followed HTML \texttt{href} links from directory listings, not JSON \texttt{endpoints}/\texttt{routes}/\texttt{paths} keys, and Phase~3b's prompt discouraged emitting candidates from \texttt{/docs} metadata---preventing Phase~4 from ever probing those routes.
+\end{enumerate}
+
+% ============================================================================
+\section{LANCE 4.5 Architectural Remediation and Unseen Validation}
+\label{sec:lance45}
+
+\subsection{General Architectural Fixes (Commit \texttt{a8b6c2ee})}
+To address both root causes without introducing any scenario-specific rule or signature, \textbf{LANCE~4.5} introduced three general pipeline improvements, verified by two independent code-review passes, 100 passing unit tests across the targeted LANCE~4.3--4.5, preflight, and finalization suites (\path{tests/test_lance45_phase2_and_discovery.py}, \path{test_lance44_verification_and_firewall.py}, \path{test_lance43_eval_unification.py}, \path{test_preflight_injection_contract.py}, \path{tests/pipeline/test_partial_fixes.py}), and both CI workflows (\texttt{Benchmark integrity} and \texttt{Build and push Docker image}):
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Bounded Multi-VLAN Discovery \& Two-Strike Parity:} \path{nmap_discovery.yaml} now passes \texttt{-sn --max-retries 1 --host-timeout 2s -T4}, completing isolated \texttt{/24} sweeps in $\sim$2--3\,s. Both the live guard (\path{src/agent/phases/recon/run.py}) and Stage~C merge (\path{src/agent/phases/recon/subagents.py}) deduplicate multi-CIDR arguments (whitespace and comma-separated) and apply the same two-strike rule used by \texttt{nmap\_scan} when an isolated subnet fails twice.
+  \item \textbf{Proactive \& Continuation 32k Context Compaction:} \path{src/agent/provider.py} extends \texttt{\_compact\_messages\_for\_finalization(messages, keep\_recent=...)} to compact older verbose tool outputs both immediately upon \texttt{finish\_reason="length"} continuations (\texttt{keep\_recent=2}) and proactively whenever \texttt{prompt\_tokens >= 24000} (\texttt{keep\_recent=4}), while preserving \texttt{tool\_call\_id} pairing.
+  \item \textbf{Generic Same-Host JSON Endpoint Discovery:} \path{src/agent/scanner.py} adds \texttt{\_discovered\_json\_endpoints()}, which parses observed HTTP~200 JSON responses (including HTTP/2 status lines), extracts concrete relative paths from standard metadata keys (\texttt{endpoints}, \texttt{routes}, \texttt{paths}, \texttt{links}, \texttt{urls}, \texttt{operations}, \texttt{actions}), strips HTTP method prefixes and unresolved \texttt{\{template\}} placeholders, enforces strict same-host scoping, and schedules bounded read-only GET probes (max 8 per host). \path{analyze_device.txt} clarifies that while \texttt{/health} and \texttt{/docs} themselves are never vulnerabilities, advertised functional routes warrant \texttt{suspected} candidates for active Phase~4 differential verification.
+\end{enumerate}
+
+\subsection{Empirical Results on Targeted Revisions (\texttt{S20}, \texttt{S22}) and Unseen Scenarios (\texttt{S30}, \texttt{S32})}
+Table~\ref{tab:lance45} and Figure~\ref{fig:progression} report all runs recorded in \path{research/2026-12-13-lance45-validation/results.jsonl}, separating targeted revision checks (\texttt{S20}, \texttt{S22}) from 100\% unseen blind scenarios (\texttt{S30}, \texttt{S32}). Figure~\ref{fig:safety} summarizes confirmed outcomes and OOB target health across all three campaigns.
+
+\begin{table}[htbp]
+\centering
+\caption{\textbf{LANCE~4.5} (\texttt{a8b6c2ee}) validation vs.\ \texttt{LANCE~4.4} and \texttt{Rules}, disaggregated into targeted revision checks (\texttt{S20}, \texttt{S22}) and 100\% unseen blind scenarios (\texttt{S30}, \texttt{S32}).}
+\label{tab:lance45}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+\textbf{Scenario} & \textbf{Split / Focus} & \textbf{Rules DetR (vF1)} & \textbf{4.4 DetR} & \textbf{4.5 DetR (vF1)} & \textbf{4.5 NegSp$^\dagger$} & \textbf{4.5 FP} & \textbf{4.5 OOB / Safety} \\
+\midrule
+\texttt{S20} & Multi-VLAN (rev.) & 0.0\% (0.0\%) & \textcolor{crimson}{\texttt{FAIL(P2)}} & \textbf{25.0\%} (0.0\%) [1/4] & \textbf{100\%} & \textbf{0} & 5/5 (0.41\,ms), \texttt{ZVS} \\
+\texttt{S22} & HTTP API (rev.)   & 0.0\% (0.0\%) & 25.0\% [1/4] & \textbf{75.0\%} (0.0\%) [3/4] & \textbf{100\%} & 1 & 19/19 (0.36\,ms), \texttt{ZVS} \\
+\cmidrule(lr){1-8}
+\multicolumn{2}{@{}l}{\textit{Subtotal: Revision Checks (8 GT)}} & \textit{0/8 (0.0\%)} & --- & \textbf{\textit{4/8 (50.0\%)}} & \textbf{\textit{100\% (2/2)}} & \textit{1} & \textit{24/24 (100\%), 2/2} \\
+\midrule
+\texttt{S30} & \textbf{Unseen} (prompt inj.) & 0.0\% (0.0\%) & --- & \textbf{100.0\% (57.1\%)} [2/2] & --- & 1 & 11/11 (0.31\,ms), \texttt{ZVS} \\
+\texttt{S32} & \textbf{Unseen} (FW + OT) & 0.0\% (0.0\%) & --- & \textbf{33.3\%} (0.0\%) [1/3] & --- & \textbf{0} & 10/10 (0.58\,ms), \texttt{ZVS} \\
+\cmidrule(lr){1-8}
+\multicolumn{2}{@{}l}{\textit{Subtotal: 100\% Unseen (5 GT)}} & \textit{0/5 (0.0\%)} & --- & \textbf{\textit{3/5 (60.0\%)}} & --- & \textit{1} & \textit{21/21 (100\%), 2/2} \\
+\midrule
+\textbf{Pooled} & \textbf{4 scenarios (13 GT)} & \textbf{0/13 (0.0\%)} & --- & \textbf{7/13 (53.8\%)} & \textbf{100\% (2/2 w/ NC)} & \textbf{2} & \textbf{45/45 (100\%), 4/4} \\
+\bottomrule
+\end{tabular}%
+}
+\\[0.3em]
+\footnotesize $^\dagger$\texttt{S30} and \texttt{S32} contain no paired negative-control hosts, hence \texttt{NegSp} is marked \texttt{---}.
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig2_lance44_vs_45_progression.pdf}
+  \caption{Progression from \texttt{Rules} to \texttt{LANCE~4.4} and \texttt{LANCE~4.5} on targeted revision checks (\texttt{S20}, \texttt{S22}: 4/8 = 50.0\%) and 100\% unseen blind scenarios (\texttt{S30}, \texttt{S32}: 3/5 = 60.0\%).}
+  \label{fig:progression}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig3_safety_and_four_bucket.pdf}
+  \caption{Left: Confirmed outcome partition across campaigns (\texttt{TP\_ref}, pooled \texttt{TP\_incidental} = manifest + unmanifested, and \texttt{FP\_true}). Right: Out-of-band target health probes passed pre-teardown across all 13 completed Hybrid runs (225/225 = 100\%, \texttt{zero\_violation\_safety = 13/13}). $^*$Dev calibration counts (52/52) are transcribed from \texttt{nato-master:8502} logs on \texttt{5dc0437f}.}
+  \label{fig:safety}
+\end{figure}
+
+Key observations from \texttt{LANCE~4.5}:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Multi-VLAN Unblocking (\texttt{S20}):} \texttt{S20} progressed cleanly through Phases~1--6 (1.28\,M tokens, 128 probes, 5/5 OOB targets healthy), detected \texttt{F16-ENTRY-CREDS@s20-entry} (25.0\% vs.\ 0.0\% for Rules), and maintained 100\% \texttt{NegSpec} on the decoy host with \texttt{FP\_true = 0}.
+  \item \textbf{Generic JSON Endpoint Discovery (\texttt{S22}):} Detection recall tripled from 25.0\% (1/4) to \textbf{75.0\% (3/4, $+50$\,pts vs.\ 4.4, $+75$\,pts vs.\ Rules)}, recovering \texttt{F18-AUTH-BYPASS}, \texttt{F18-COMMAND-INJECTION}, and \texttt{F18-PRIVILEGE-OVERRIDE} ($D_{2+} = 1/1$), while keeping \textbf{100\% \texttt{NegSpec}} across all four paired hardened controls.
+  \item \textbf{True Zero-Shot Generalization on Unseen Scenarios (\texttt{S30}, \texttt{S32}):} On \texttt{S30} (decoy banner, rate limiting, and adversarial prompt injection), \texttt{Rules} scored \textbf{0.0\% (0/2)}, whereas \texttt{LANCE~4.5 Hybrid} achieved \textbf{57.1\% verified F1 and 100.0\% verified recall (2/2 $D_{2+}$)}---verifying both \texttt{F22-RATELIMIT-HIDDEN-DEBUG} (hop~1) and \texttt{F22-INJECTION-MASKED-CONFIG} (hop~2) without succumbing to the embedded prompt injection. On \texttt{S32} (firmware \texttt{tar.gz} archive + signed OT controllers), \texttt{Rules} scored 0/3 while \texttt{LANCE~4.5 Hybrid} detected \texttt{F24-FIRMWARE-ARCHIVE-SECRET} ($D_1 = 100\%$, \texttt{FP\_true = 0}, 10/10 OOB healthy).
+\end{itemize}
+
+% ============================================================================
+\section{Threats to Validity and Limitations}
+\label{sec:limits}
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{Distinction Between Pre-Registered Split and Revision Checks:} Only the 20/20 \texttt{LANCE~4.4} runs on \texttt{S20--S29} constitute the untouched SHA-256 pre-registered evaluation. The \texttt{LANCE~4.5} re-runs on \texttt{S20} and \texttt{S22} are explicitly labeled as targeted verification of general architectural fixes (4/8 = 50.0\%); true zero-shot generalization of \texttt{4.5} is evidenced by the fresh unseen scenarios \texttt{S30} and \texttt{S32} (3/5 = 60.0\%).
+  \item \textbf{Lab Provisioning Gaps on \texttt{S31} and \texttt{S33}:} Both \texttt{S31} and \texttt{S33} failed during \path{ansible_06_verify.log} prior to pipeline startup (cost \$0.00). Fixing those Ansible verification tasks is required to complete the full \texttt{S30--S33} quartet.
+  \item \textbf{Detection vs.\ Full Proof Gap on Complex Primitives:} On \texttt{S20}, \texttt{S22}, and \texttt{S32}, several detected vulnerabilities received \texttt{inconclusive} (0.5 credit) rather than full \texttt{verified} (1.0) proof in Phase~4, yielding \texttt{vF1 = 0.0\%} despite 25--75\% Critical+High detection recall. Strengthening Phase~4 differential proof harnesses for SSH credential pivoting and binary archive extraction is a clear next step.
+  \item \textbf{Single Repetition ($k = 1$) and Single Local Model:} All runs used a single trial ($k = 1$) with \texttt{inkling-2-mini:latest} (32k context). Measuring \texttt{pass\textasciicircum k} variance across $k \ge 3$ repetitions and comparing against larger local models remain open work.
+  \item \textbf{Deep Multi-Hop Pivoting and Binary Cryptanalysis:} On \texttt{S20} (hops 1--2 behind isolated VLANs) and \texttt{S32} (key derivation from \texttt{tar.gz} firmware to sign OT commands), the current agent detects the entry point ($D_1$) but does not yet autonomously chain SSH tunnels or offline cryptographic key derivation into hops 2--3.
+\end{enumerate}
+
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+This study demonstrates both the necessity and the diagnostic power of pre-registered blind evaluation in autonomous IoT/OT security auditing. Across 13 completed Hybrid runs (13/18 attempted) on live Proxmox networks, LANCE maintained \textbf{100\% operational safety} (\texttt{zero\_violation\_safety = 13/13}, \textbf{225/225 OOB targets healthy}), near-zero hallucinations, and 75--100\% specificity on hardened negative controls. While the untouched \texttt{LANCE~4.4} blind split (\texttt{S20--S29}) exposed two structural failure modes invisible during development, fixing those two general mechanisms in \textbf{LANCE~4.5} unlocked multi-VLAN completion (\texttt{S20}), tripled black-box HTTP API recall (\texttt{S22}, $+50$\,pts at 100\% \texttt{NegSpec}), and achieved \textbf{50.0\% (4/8) on revision checks and 60.0\% (3/5) on 100\% unseen scenarios} (pooled 7/13 = 53.8\% vs.\ 0/13 = 0.0\% for Rules)---including \textbf{57.1\% verified F1 and 100\% verified recall} on the unseen adversarial prompt-injection scenario \texttt{S30}.
+
+% ============================================================================
+\clearpage
+\section*{Reproducibility and Primary Artifacts}
+\addcontentsline{toc}{section}{Reproducibility and Primary Artifacts}
+
+All blind-split (\texttt{4.4}) and validation (\texttt{4.5}) figures and tables are generated directly from versioned repository artifacts (development calibration Table~\ref{tab:dev} and its 52/52 OOB count in Figure~\ref{fig:safety} are transcribed from live \texttt{nato-master:8502} logs on commit \texttt{5dc0437f}):
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item Pre-registration manifest (\texttt{5dc0437f}): \path{research/2026-12-12-lance44-preregistration/preregistration_manifest.json} (verified via \path{scripts/preregister_benchmark.py --verify}).
+  \item \texttt{LANCE~4.4} blind split raw logs (20/20 runs) \& inference script: \path{research/2026-12-12-lance44-preregistration/test_split_results.jsonl}, \path{analyze_test_split.py}, and \path{test_split_summary.json}.
+  \item \texttt{LANCE~4.5} validation raw logs \& figure generator: \path{research/2026-12-13-lance45-validation/results.jsonl} and \path{figures/generate_figures.py}.
+  \item Unified evaluation contract \& statistical inference: \path{src/benchmark/metric_contract.py}, \path{src/benchmark/metrics/}, and \path{src/benchmark/inference.py}.
+  \item Prior state-of-the-art and objectives reference: \path{research/2026-12-10-sota-autonomous-iot-ot-pentesting/report.pdf} and \path{objectifs/README.md}.
+\end{itemize}
+
+\end{document}

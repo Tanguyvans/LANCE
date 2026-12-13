@@ -3,13 +3,15 @@
 - **Question** : Les corrections architecturales générales de **LANCE `4.5`** (résilience Phase 2 multi-VLAN, compaction proactive 32k, découverte générique d'endpoints HTTP/JSON) résolvent-elles les deux goulots identifiés lors de la campagne aveugle [LANCE `4.4`](../2026-12-12-lance44-preregistration/README.md), et se généralisent-elles sur des scénarios **100 % jamais vus (`S30`, `S32`)** face à `Rules` ?
 - **Statut** : `actif`
 - **Créé le** : `2026-12-13`
-- **Dernière révision** : `2026-12-13 03:35 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-13 10:42 (Europe/Brussels, UTC+01:00)`
 - **Commit** : `a8b6c2ee8bad300525ca75bb9c969b3420aef0fa` (`lance-4.5`, CI double verte)
 - **Modèle de référence** : `inkling-2-mini:latest` (`ollama-umons`, local-only)
 - **Cible d'exécution** : `nato-master:8502` (`dev-1`)
 
 ## Documents et artefacts
 
+- **[Rapport scientifique compilé (`report.pdf`)](report.pdf)** et **[source LaTeX éditable (`report.tex`)](report.tex)** (rédigé en anglais, relu par 2 agents indépendants — clarté/mise en page & exactitude chiffrée/reproductibilité — 0 avertissement LaTeX, rendu vérifié).
+- [`figures/generate_figures.py`](figures/generate_figures.py) : script reproductible générant les 3 figures vectorielles (`fig1`, `fig2`, `fig3` en `.pdf` et `.png`).
 - [`results.jsonl`](results.jsonl) : résultats bruts horodatés des runs `LANCE 4.5` (`S20`, `S22`, `S30`, `S32` Hybrid + `S30`, `S32` Rules).
 - Travaux antérieurs (baseline aveugle figée non modifiée) : [`../2026-12-12-lance44-preregistration/README.md`](../2026-12-12-lance44-preregistration/README.md).
 
