@@ -1263,7 +1263,7 @@ def _run_metric_contract_status(
     evidence_version = metadata.get("evidence_contract_version")
     metric_version = str(metric_version) if metric_version not in (None, "") else None
     evidence_version = str(evidence_version) if evidence_version not in (None, "") else None
-    if metric_version != METRIC_CONTRACT_VERSION:
+    if not is_compatible_evidence_contract(metric_version):
         return (
             metric_version,
             evidence_version,
