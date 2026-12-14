@@ -2038,6 +2038,56 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
                     if line.strip()
                 ]
                 pivot_obs = extract_corroborated_pivot_observations(ledger_records)
+                entry_by_ip = {
+                    str(ec.get("device_ip") or "").strip(): ec
+                    for ec in pivot_obs.get("entry_corroborations", [])
+                    if ec.get("device_ip")
+                }
+                if entry_by_ip:
+                    for existing in findings:
+                        ex_ip = str(existing.get("device_ip") or "").strip()
+                        ex_type = canonicalize(str(existing.get("type") or ""))
+                        ex_verif = str(existing.get("phase4_verification") or "").strip().casefold()
+                        ex_svc = str(existing.get("service") or "").strip().casefold()
+                        ex_port = existing.get("port")
+                        if (
+                            ex_ip in entry_by_ip
+                            and ex_type == "default_credentials"
+                            and ex_verif in {"", "inconclusive", "not_tested", "detected_only"}
+                            and (ex_svc in {"", "ssh"} or ex_port in {None, 22, "22"})
+                        ):
+                            ec = entry_by_ip[ex_ip]
+                            refs = list(existing.get("evidence_refs") or [])
+                            for ref in ec.get("evidence_refs") or []:
+                                if ref and ref not in refs:
+                                    refs.append(ref)
+                            tools = list(existing.get("tools_used") or [])
+                            if "ssh_exec" not in tools:
+                                tools.append("ssh_exec")
+                            existing["evidence_refs"] = refs
+                            existing["tools_used"] = tools
+                            if not existing.get("tool_used"):
+                                existing["tool_used"] = "ssh_exec"
+                            existing["status"] = "CONFIRMED"
+                            existing["phase4_verification"] = "verified"
+                            existing["evidence_level"] = max(int(existing.get("evidence_level") or 0), 3)
+                            existing["_report_eligible"] = True
+                            if ec.get("evidence"):
+                                prev_ev = str(existing.get("evidence") or "").strip()
+                                existing["evidence"] = (
+                                    f"{prev_ev}\n{ec['evidence']}".strip() if prev_ev else str(ec["evidence"])
+                                )
+                            base_rf = existing.get("_report_finding") if isinstance(existing.get("_report_finding"), dict) else existing
+                            existing["_report_finding"] = {
+                                **base_rf,
+                                "status": existing["status"],
+                                "phase4_verification": existing["phase4_verification"],
+                                "evidence_level": existing["evidence_level"],
+                                "evidence_refs": list(refs),
+                                "tools_used": list(tools),
+                                "tool_used": existing["tool_used"],
+                                "evidence": existing["evidence"],
+                            }
                 existing_keys = {
                     (str(f.get("device_ip") or "").strip(), canonicalize(str(f.get("type") or "")))
                     for f in findings
