@@ -117,6 +117,10 @@ Add findings that automated extraction CANNOT detect:
 
 2. **Data exposure deep analysis**: If scan results show accessible HTTP paths with sensitive content,
    call http_get(url) to retrieve the full file and classify the content (credentials, API keys, configs).
+   - **Path traversal**: If an HTTP service exposes file/download/view parameters (`?file=`, `?path=`, `/files/`, `/download/`), flag a `data_exposure` candidate to test bounded read-only traversal (`../../etc/passwd` or `..%2f..%2fetc%2fpasswd`).
+   - **Reverse-proxy bypass**: If a reverse proxy (e.g. nginx, haproxy, envoy) returns 401/403 on an admin/internal route, flag a `broken_access_control` candidate to test standard proxy bypass headers (`X-Original-URL`, `X-Rewrite-URL`, `X-Forwarded-For: 127.0.0.1`) or path normalization (`//admin`, `/..;/admin`).
+   - **Privilege override / RBAC bypass**: If a web API exposes user/role/profile/admin endpoints, flag a `privilege_escalation` candidate to test client-controlled role headers (`X-Role: admin`, `X-User-Role: admin`) or `POST`/`PUT`/`PATCH` role mass-assignment (`{"role":"admin"}`).
+   - **MQTT ACL bypass**: If an MQTT broker requires credentials or enforces topic ACLs, flag a `privilege_escalation` or `broken_access_control` candidate to test wildcard (`#`) or privileged control/admin topic subscriptions with discovered or low-privilege credentials.
 
 3. **Role-specific default credentials**: Based on role (see table above), add a suspected default_credentials finding if the service is running and no automated finding covers it.
 
