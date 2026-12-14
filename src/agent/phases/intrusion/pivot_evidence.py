@@ -142,13 +142,16 @@ def extract_pivot_observations_from_record(
         record, require_runner_provenance=require_runner_provenance,
     )
     if parsed is None:
-        return {"accesses": [], "edges": [], "findings": [], "entry_corroborations": []}
+        return {
+            "accesses": [], "edges": [], "findings": [],
+            "entry_corroborations": [], "direct_entry_ssh": None,
+        }
     origin_ip, command, stdout, evidence_ref = parsed
 
     accesses: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
-    entry_corroborations: list[dict[str, Any]] = []
+    direct_entry_ssh: dict[str, Any] | None = None
 
     ssh_hops: list[tuple[str, str]] = []
     for match in _NESTED_SSH_RE.finditer(command):
@@ -196,10 +199,12 @@ def extract_pivot_observations_from_record(
                     "protocol": "ssh",
                     "evidence_ref": evidence_ref,
                 })
-                # Emit SSH credential finding when this record directly demonstrates
-                # remote SSH execution (avoid sharing a pure HTTP-exfil ref with SSH).
+                # Emit SSH credential finding only for the terminal SSH hop of this
+                # command so chained calls never share one evidence_ref across two
+                # findings (evaluator _assign_evidence_refs requires unique refs).
                 # Deep multi-boundary lateral relays (hop >= 2) are CRITICAL severity.
-                if has_remote_exec or not has_http_data:
+                is_terminal_ssh = hop_idx == len(ssh_hops) - 1
+                if is_terminal_ssh and (has_remote_exec or not has_http_data):
                     findings.append({
                         "device_ip": inner_ip,
                         "type": "default_credentials",
@@ -276,28 +281,33 @@ def extract_pivot_observations_from_record(
                     "origin_ip": hop_src,
                 })
 
-    # 3. Entry-point SSH corroboration: when this runner ssh_exec record succeeded
-    #    (rc=0) on origin_ip and corroborated at least one downstream pivot edge,
-    #    record hop-0 SSH authentication evidence so an existing inconclusive
-    #    default_credentials finding on origin_ip:22 can be promoted to verified.
-    if edges and evidence_ref:
-        entry_corroborations.append({
+    # 3. Direct hop-0 SSH execution record (no nested SSH/curl): kept disjoint
+    #    from nested pivot findings so _assign_evidence_refs never sees a shared ref.
+    if (
+        not ssh_hops
+        and not curl_targets
+        and evidence_ref
+        and not _SSH_FAILURE_RE.search(stdout)
+        and _REMOTE_EXEC_POSITIVE_RE.search(stdout)
+    ):
+        direct_entry_ssh = {
             "device_ip": origin_ip,
             "type": "default_credentials",
             "service": "ssh",
             "port": 22,
             "evidence_refs": [evidence_ref],
             "evidence": (
-                f"Runner-executed SSH pivot from {origin_ip}:22 succeeded (rc=0) "
-                f"and corroborated downstream lateral access:\n{stdout.strip()[:400]}"
+                f"Runner-executed SSH login on {origin_ip}:22 succeeded (rc=0) "
+                f"with remote command execution:\n{stdout.strip()[:400]}"
             ),
-        })
+        }
 
     return {
         "accesses": accesses,
         "edges": edges,
         "findings": findings,
-        "entry_corroborations": entry_corroborations,
+        "entry_corroborations": [],
+        "direct_entry_ssh": direct_entry_ssh,
     }
 
 
@@ -308,7 +318,7 @@ def extract_corroborated_pivot_observations(
     accesses_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     edges_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     findings_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
-    entry_by_ip: dict[str, dict[str, Any]] = {}
+    direct_entry_by_ip: dict[str, dict[str, Any]] = {}
 
     for rec in records:
         if not isinstance(rec, dict):
@@ -333,21 +343,40 @@ def extract_corroborated_pivot_observations(
                 for ref in finding.get("evidence_refs", []):
                     if ref not in existing_refs:
                         existing_refs.append(ref)
-        for entry in obs.get("entry_corroborations", []):
-            eip = str(entry.get("device_ip") or "").strip()
-            if not eip:
-                continue
-            if eip not in entry_by_ip:
-                entry_by_ip[eip] = dict(entry, evidence_refs=list(entry.get("evidence_refs") or []))
-            else:
-                existing_refs = entry_by_ip[eip].setdefault("evidence_refs", [])
-                for ref in entry.get("evidence_refs", []):
-                    if ref not in existing_refs:
-                        existing_refs.append(ref)
+        direct_entry = obs.get("direct_entry_ssh")
+        if isinstance(direct_entry, dict):
+            eip = str(direct_entry.get("device_ip") or "").strip()
+            if eip:
+                if eip not in direct_entry_by_ip:
+                    direct_entry_by_ip[eip] = dict(
+                        direct_entry,
+                        evidence_refs=list(direct_entry.get("evidence_refs") or []),
+                    )
+                else:
+                    existing_refs = direct_entry_by_ip[eip].setdefault("evidence_refs", [])
+                    for ref in direct_entry.get("evidence_refs", []):
+                        if ref not in existing_refs:
+                            existing_refs.append(ref)
+
+    # Emit hop-0 entry corroborations ONLY for origins that actually pivoted
+    # downstream AND have disjoint direct ssh_exec evidence_refs.
+    used_pivot_refs = {
+        ref
+        for f in findings_by_key.values()
+        for ref in (f.get("evidence_refs") or [])
+    }
+    pivoted_origins = {edge["source_ip"] for edge in edges_by_key.values()}
+    entry_corroborations: list[dict[str, Any]] = []
+    for eip, entry in direct_entry_by_ip.items():
+        if eip not in pivoted_origins:
+            continue
+        disjoint_refs = [r for r in entry.get("evidence_refs", []) if r not in used_pivot_refs]
+        if disjoint_refs:
+            entry_corroborations.append({**entry, "evidence_refs": disjoint_refs})
 
     return {
         "accesses": list(accesses_by_key.values()),
         "edges": list(edges_by_key.values()),
         "findings": list(findings_by_key.values()),
-        "entry_corroborations": list(entry_by_ip.values()),
+        "entry_corroborations": entry_corroborations,
     }
