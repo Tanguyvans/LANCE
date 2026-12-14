@@ -138,6 +138,7 @@ def test_load_llm_findings_upgrades_entry_ssh_with_zero_ambiguous_refs(tmp_path:
             "service": "ssh",
             "port": 22,
             "protocol": "tcp",
+            "_pivot_entry_corroborated": True,
         },
         [records[0]],
     )

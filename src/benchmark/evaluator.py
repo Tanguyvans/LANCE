@@ -2072,6 +2072,7 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
                             existing["phase4_verification"] = "verified"
                             existing["evidence_level"] = max(int(existing.get("evidence_level") or 0), 3)
                             existing["_report_eligible"] = True
+                            existing["_pivot_entry_corroborated"] = True
                             if ec.get("evidence"):
                                 prev_ev = str(existing.get("evidence") or "").strip()
                                 existing["evidence"] = (
@@ -2087,6 +2088,7 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
                                 "tools_used": list(tools),
                                 "tool_used": existing["tool_used"],
                                 "evidence": existing["evidence"],
+                                "_pivot_entry_corroborated": True,
                             }
                 existing_keys = {
                     (str(f.get("device_ip") or "").strip(), canonicalize(str(f.get("type") or "")))
