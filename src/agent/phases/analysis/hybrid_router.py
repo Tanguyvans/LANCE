@@ -428,7 +428,7 @@ def is_phase4_fast_path_refuted(
     if str(verdict.get("status") or "").strip().upper() != "FAILED":
         return False
     vtype = str(vuln.get("type") or vuln.get("vuln_type") or "").strip().lower()
-    if vtype not in {"no_auth", "data_exposure"}:
+    if vtype not in {"no_auth", "data_exposure", "default_credentials", "insecure_update"}:
         return False
 
     # Never refute if the finding lists multiple distinct endpoints (deterministic
@@ -448,6 +448,7 @@ def is_phase4_fast_path_refuted(
         payload = _parse_entry_payload(rec)
         if payload.get("timed_out") is True or payload.get("error"):
             return False
+        blob = f"{payload.get('stdout', '')} {payload.get('stderr', '')}".casefold()
         if tool in {"http_get", "http_request", "curl_headers", "mtls_request"}:
             status_raw = payload.get("status_code") if payload.get("status_code") is not None else payload.get("status")
             try:
@@ -458,13 +459,25 @@ def is_phase4_fast_path_refuted(
                 return True
             if vtype == "data_exposure" and status_code == 404:
                 return True
+            if vtype == "insecure_update" and status_code in {404, 405}:
+                return True
         elif vtype == "no_auth" and tool in {"mqtt_listen", "mqtt_ws_listen"}:
             rc = payload.get("return_code")
             if rc == 5 or payload.get("status") == "auth_required":
                 return True
         elif vtype == "no_auth" and tool == "redis_cmd":
-            blob = f"{payload.get('stdout', '')} {payload.get('stderr', '')}".casefold()
             if "noauth" in blob or "authentication required" in blob:
+                return True
+        elif vtype == "no_auth" and tool == "ftp_list":
+            if "530" in blob or "login incorrect" in blob or "authentication required" in blob:
+                return True
+        elif vtype == "no_auth" and tool == "mysql_query":
+            if "access denied" in blob or "1045" in blob:
+                return True
+        elif vtype == "default_credentials" and tool in {"ssh_login", "ssh_exec", "try_credential"}:
+            # Pubkey-only SSH server explicitly advertises no password auth method;
+            # retrying password pairs in an LLM loop can never succeed.
+            if "permission denied (publickey)" in blob and "password" not in blob.split("permission denied", 1)[-1][:40]:
                 return True
     return False
 

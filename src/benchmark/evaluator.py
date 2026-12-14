@@ -50,6 +50,7 @@ from src.benchmark.metric_contract import (
     EVIDENCE_CONTRACT_VERSION,
     LANCE_VERSION,
     METRIC_CONTRACT_VERSION,
+    is_compatible_evidence_contract,
 )
 from src.benchmark.metrics.research_metrics import compute_research_metrics
 from src.benchmark.comparability import configuration_identity
@@ -1269,7 +1270,7 @@ def _run_metric_contract_status(
             False,
             f"metric contract {metric_version or 'legacy'} != {METRIC_CONTRACT_VERSION}",
         )
-    if evidence_version != EVIDENCE_CONTRACT_VERSION:
+    if not is_compatible_evidence_contract(evidence_version):
         return (
             metric_version,
             evidence_version,

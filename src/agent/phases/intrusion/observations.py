@@ -14,7 +14,10 @@ from typing import Any
 
 from src.agent.evidence.capabilities import access_supported
 from src.agent.evidence.records import observed_targets
-from src.benchmark.metric_contract import EVIDENCE_CONTRACT_VERSION
+from src.benchmark.metric_contract import (
+    EVIDENCE_CONTRACT_VERSION,
+    is_compatible_evidence_contract,
+)
 
 
 OBSERVATIONS_SCHEMA_VERSION = "intrusion-observations-v1"
@@ -167,7 +170,7 @@ def project_intrusion_observations(
     metadata = _read_object(meta_path)
     if metadata is None:
         return _projection(available=False, reason="run_meta.json is malformed or not an object")
-    if metadata.get("evidence_contract_version") != EVIDENCE_CONTRACT_VERSION:
+    if not is_compatible_evidence_contract(metadata.get("evidence_contract_version")):
         return _projection(available=False, reason="evidence contract is missing or incompatible")
     if (
         metadata.get("evidence_integrity") is False
