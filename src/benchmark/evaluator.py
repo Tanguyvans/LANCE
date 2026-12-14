@@ -1645,12 +1645,18 @@ def _tool_result_data(record: dict) -> object:
 
 
 def _semantic_output_supports_finding(
-    tool: str, result: dict, finding: dict | None, *, args: dict | None = None,
+    tool: str, result: dict, finding: dict | None, *,
+    args: dict | None = None, phase: object = None, evidence_ref: str = "",
 ) -> bool:
     """Recompute the shared proof contract from raw output, never model verdicts."""
+    rec: dict = {"tool": _canonical_tool_name(tool), "args": args or {}, "result": result}
+    if phase is not None:
+        rec["phase"] = phase
+    if evidence_ref:
+        rec["evidence_ref"] = evidence_ref
     proof = synthesize_exploit_result(
         {**(finding or {}), "type": canonicalize(str((finding or {}).get("type") or ""))},
-        [{"tool": _canonical_tool_name(tool), "args": args or {}, "result": result}],
+        [rec],
     )
     return proof["status"] == "EXPLOITED" and proof["evidence_level"] >= 2
 
@@ -1669,6 +1675,8 @@ def _semantic_records_support_finding(finding: dict | None, records: list[dict])
             "tool": _canonical_tool_name(record.get("tool", "")),
             "args": record.get("args") or {},
             "result": _tool_result_data(record),
+            "phase": record.get("phase"),
+            "evidence_ref": record.get("_evidence_ref") or record.get("evidence_ref", ""),
         } for record in records],
     )
     return proof["status"] == "EXPLOITED" and proof["evidence_level"] >= 2
@@ -2972,6 +2980,8 @@ def evaluate(
                     and _semantic_output_supports_finding(
                         str(record.get("tool") or ""), _tool_result_data(record), finding,
                         args=record.get("args"),
+                        phase=record.get("phase"),
+                        evidence_ref=str(record.get("_evidence_ref") or record.get("evidence_ref") or ""),
                     )
                     for record in records
                 )

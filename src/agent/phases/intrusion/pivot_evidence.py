@@ -286,7 +286,7 @@ def extract_pivot_observations_from_record(
     if (
         not ssh_hops
         and not curl_targets
-        and evidence_ref
+        and (evidence_ref or not require_runner_provenance)
         and not _SSH_FAILURE_RE.search(stdout)
         and _REMOTE_EXEC_POSITIVE_RE.search(stdout)
     ):
