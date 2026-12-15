@@ -53,7 +53,7 @@ def _parse_scenario_ids(batch_arg: str) -> list[str]:
 
     if selector not in {
         "dev", "dev-public", "test", "test-public", "public",
-        "eval", "eval-sealed",
+        "eval", "eval-sealed", "iomt", "smart_city_iot_ot",
     }:
         resolved: list[str] = []
         for raw in selector.split(","):

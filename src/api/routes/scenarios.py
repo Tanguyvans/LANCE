@@ -86,6 +86,10 @@ def list_scenarios():
         for f in sorted(scen_dir.rglob("S*.yaml")):
             data = yaml.safe_load(f.read_text())
             sid = str(data.get("scenario_id", f.stem.removeprefix("S")))
+            try:
+                domain = catalog.get(sid).domain
+            except Exception:
+                domain = "smart_city_iot_ot"
             scenarios_by_id[sid] = {
                 "id": sid,
                 "name": data.get("name", ""),
@@ -94,6 +98,7 @@ def list_scenarios():
                 "topology": data.get("topology", ""),
                 "packs": data.get("packs", []),
                 "split": public_scenario_split(sid, catalog=catalog),
+                "domain": domain,
                 "sealed": False,
             }
 

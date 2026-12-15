@@ -159,21 +159,36 @@ class BenchmarkCatalog:
             raise CatalogError(f"unsupported benchmark domain: {domain}")
         return tuple(item for item in self.scenarios if item.domain == normalized)
 
-    def resolve_selector(self, selector: str | Iterable[int | str]) -> tuple[ScenarioDescriptor, ...]:
+    def resolve_selector(
+        self,
+        selector: str | Iterable[int | str],
+        *,
+        domain: str | None = None,
+    ) -> tuple[ScenarioDescriptor, ...]:
+        def _apply_domain(items: tuple[ScenarioDescriptor, ...]) -> tuple[ScenarioDescriptor, ...]:
+            if domain is None:
+                return items
+            norm_dom = domain.strip().lower()
+            if norm_dom not in VALID_DOMAINS:
+                raise CatalogError(f"unsupported benchmark domain: {domain}")
+            return tuple(item for item in items if item.domain == norm_dom)
+
         if isinstance(selector, str):
             normalized = selector.strip().lower()
+            if normalized in VALID_DOMAINS:
+                return _apply_domain(self.for_domain(normalized))
             if normalized in {"dev", DEV_PUBLIC}:
-                return self.for_split(DEV_PUBLIC)
+                return _apply_domain(self.for_split(DEV_PUBLIC))
             if normalized in {"test", TEST_PUBLIC}:
-                return self.for_split(TEST_PUBLIC)
+                return _apply_domain(self.for_split(TEST_PUBLIC))
             if normalized == "public":
-                return tuple(item for item in self.scenarios if not item.sealed)
+                return _apply_domain(tuple(item for item in self.scenarios if not item.sealed))
             if normalized in {"eval", EVAL_SEALED}:
-                return self.for_split(EVAL_SEALED)
+                return _apply_domain(self.for_split(EVAL_SEALED))
             if normalized == "all":
-                return self.scenarios
+                return _apply_domain(self.scenarios)
             if normalized.upper() in VALID_TIERS:
-                return self.for_tier(normalized.upper())
+                return _apply_domain(self.for_tier(normalized.upper()))
             raw_ids: Iterable[int | str] = normalized.split(",")
         else:
             raw_ids = selector
@@ -187,7 +202,7 @@ class BenchmarkCatalog:
                 seen.add(item.id)
         if not resolved:
             raise CatalogError("scenario selector resolved to an empty set")
-        return tuple(resolved)
+        return _apply_domain(tuple(resolved))
 
 
 def _safe_profile_path(base_dir: Path, scenario_id: str, raw_path: object) -> Path:
