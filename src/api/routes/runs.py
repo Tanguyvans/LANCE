@@ -1090,6 +1090,66 @@ def download_run(run_id: str):
     )
 
 
+@router.get("/{run_id}/sarif")
+def download_run_sarif(run_id: str):
+    """Download SARIF 2.1.0 remediation report for a run (generating on-demand if needed)."""
+    run_dir = _resolve_run_dir(run_id)
+    if _is_sealed_run(run_dir):
+        raise HTTPException(
+            status_code=403,
+            detail="Sealed runs expose aggregate evaluation summaries only",
+        )
+    sarif_path = run_dir / "06_remediation.sarif"
+    if not sarif_path.is_file():
+        if not (run_dir / "04_exploitation.json").is_file():
+            raise HTTPException(status_code=404, detail="No verified exploitation results available for SARIF export")
+        from src.agent.reporting.choke_points import compute_choke_points, export_sarif_report
+        compute_choke_points(run_dir)
+        sarif_path = export_sarif_report(run_dir)
+    payload = sarif_path.read_bytes()
+    return StreamingResponse(
+        io.BytesIO(payload),
+        media_type="application/sarif+json",
+        headers={"Content-Disposition": f"attachment; filename={run_id}.sarif"},
+    )
+
+
+@router.get("/{run_id}/safety-summary")
+def get_run_safety_summary(run_id: str):
+    """Return OOB watchdog telemetry, target health, choke-point remediation, and SARIF availability."""
+    run_dir = _resolve_run_dir(run_id)
+    if _is_sealed_run(run_dir):
+        raise HTTPException(
+            status_code=403,
+            detail="Sealed runs expose aggregate evaluation summaries only",
+        )
+
+    def _load_json(name: str):
+        p = run_dir / name
+        if not p.is_file():
+            return None
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    choke_points = _load_json("06_choke_points.json")
+    if choke_points is None and (run_dir / "04_exploitation.json").is_file():
+        try:
+            from src.agent.reporting.choke_points import compute_choke_points
+            choke_points = compute_choke_points(run_dir)
+        except Exception:
+            choke_points = None
+
+    return {
+        "run_id": run_id,
+        "oob_watchdog": _load_json("oob_watchdog.json"),
+        "target_health": _load_json("target_health.json"),
+        "choke_points": choke_points,
+        "sarif_available": (run_dir / "06_remediation.sarif").is_file() or (run_dir / "04_exploitation.json").is_file(),
+    }
+
+
 @router.get("/{run_id}/intrusion-observations")
 def get_intrusion_observations(run_id: str):
     """Return the read-only, evidence-backed Phase 5 UI projection."""

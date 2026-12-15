@@ -392,6 +392,15 @@ class Pipeline(
                     except (Exception, KeyboardInterrupt, SystemExit) as exc:
                         capture_lifecycle_error("budget", exc)
             cleanup = "not_required"
+            if getattr(self, "_oob_watchdog", None) is not None:
+                try:
+                    self._oob_watchdog.stop()
+                    if self.run_dir:
+                        self._oob_watchdog.save(Path(self.run_dir))
+                except Exception:
+                    pass
+                finally:
+                    self._oob_watchdog = None
             if self._scenario_owned and self.auto_teardown and not self.dry_run:
                 # Capture out-of-band target health from recon evidence (zero oracle access)
                 # right BEFORE auto-teardown destroys the scenario containers.
@@ -743,6 +752,7 @@ class Pipeline(
                 if not deploy_ok:
                     self._termination = "failed"
                     return {}
+                self._start_oob_watchdog(stop_event)
             if self.rules_scenario_audit:
                 # The action/time limits cover audit probes, after deployment.
                 self._run_started = time.monotonic()
@@ -940,6 +950,55 @@ class Pipeline(
             self._save_ground_truth()
 
         return results
+
+    def _start_oob_watchdog(self, stop_event) -> None:
+        """Start continuous OOB health monitoring on entry-subnet hosts during execution."""
+        self._oob_watchdog = None
+        if self.dry_run or stop_event is None:
+            return
+        try:
+            import ipaddress
+            from src.benchmark.metrics.oob_watchdog import ContinuousOOBWatchdog
+
+            rc = getattr(self, "run_context", None)
+            graph = getattr(rc, "graph", None) if rc is not None else None
+            topo = (getattr(graph, "scenario_topology", None) or {}) if graph is not None else {}
+            targets: list[tuple[str, int]] = []
+            seen: set[tuple[str, int]] = set()
+            entry_net = ipaddress.ip_network("192.168.100.0/24")
+            for node in topo.get("nodes", []) if isinstance(topo, dict) else []:
+                ip = str(node.get("ip") or "").strip()
+                if not ip:
+                    continue
+                try:
+                    if ipaddress.ip_address(ip) not in entry_net:
+                        continue
+                except ValueError:
+                    continue
+                node_ports = [
+                    int(s["port"])
+                    for s in (node.get("services") or [])
+                    if isinstance(s, dict) and s.get("port") and str(s.get("protocol", "tcp")).lower() == "tcp"
+                ]
+                for port in (node_ports[:2] or [22]):
+                    pair = (ip, port)
+                    if pair not in seen:
+                        seen.add(pair)
+                        targets.append(pair)
+                if len(targets) >= 12:
+                    break
+            if targets:
+                wd = ContinuousOOBWatchdog(
+                    targets=targets,
+                    stop_event=stop_event,
+                    interval_s=20.0,
+                    rtt_spike_ms=500.0,
+                    consecutive_failures_to_trip=3,
+                )
+                wd.start()
+                self._oob_watchdog = wd
+        except Exception as exc:
+            log.warning("Continuous OOB watchdog failed to start (non-fatal): %s", exc)
 
     def _update_run_meta(self, updates: dict) -> None:
         """Merge updates into run_meta.json for traceability (phase status, errors)."""

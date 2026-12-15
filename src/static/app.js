@@ -3262,7 +3262,8 @@ async function viewRun(runId) {
   activeRunIsSealed = sealed;
   const eRunId = escapeHtml(runId);
   const scenarioId = run.scenario ? run.scenario.replace(/^S/i, '') : null;
-  const hasScore = kind === 'lance' && run.scenario && run.files.includes('03_vuln_analysis.json');
+  const scoreableKind = kind === 'lance' || kind === 'nmap_nuclei' || kind === 'react_baseline';
+  const hasScore = scoreableKind && run.scenario && run.files.includes('03_vuln_analysis.json');
   const reportFile = (simple || kind === 'rules') ? (run.files.includes('run_summary.md') ? 'run_summary.md' : null)
                    : run.files.includes('06_report.md') ? '06_report.md'
                    : run.files.includes('05_report.md') ? '05_report.md' : null;
@@ -3314,10 +3315,11 @@ async function viewRun(runId) {
     await loadIntrusionOverlay(runId);
   }
 
-  // Fetch score + report in parallel (both can be slow)
-  const [score, reportData] = await Promise.all([
-    (kind === 'lance' && (sealed || hasScore)) ? fetchJSON(`/api/runs/${eRunId}/score`) : Promise.resolve(null),
+  // Fetch score, safety/remediation summary, and report in parallel
+  const [score, reportData, safetySummary] = await Promise.all([
+    (scoreableKind && (sealed || hasScore)) ? fetchJSON(`/api/runs/${eRunId}/score`) : Promise.resolve(null),
     (!sealed && reportFile) ? fetchJSON(`/api/runs/${eRunId}/${reportFile}`) : Promise.resolve(null),
+    (!sealed) ? fetchJSON(`/api/runs/${eRunId}/safety-summary`).catch(() => null) : Promise.resolve(null),
   ]);
 
   // Title & Replay button
@@ -3403,6 +3405,35 @@ async function viewRun(runId) {
     ${sealed ? '' : `<div class="detail-row"><span class="detail-key">${auditMode ? 'Files' : 'Fichiers'}</span><span class="detail-val">${run.files.length}</span></div>`}
     ${run.commit ? `<div class="detail-row"><span class="detail-key">Commit</span><span class="detail-val"><code style="font-size:11px">${escapeHtml(run.commit)}</code></span></div>` : ''}
     ${scoreHtml}
+    ${(() => {
+      if (sealed || !safetySummary) return '';
+      const wd = safetySummary.oob_watchdog;
+      const th = safetySummary.target_health;
+      const cp = safetySummary.choke_points;
+      const rows = [];
+      if (wd) {
+        const wdState = wd.tripped
+          ? `<span style="color:#e74c3c;font-weight:600">DÉCLENCHÉ (${escapeHtml(wd.trip_reason || 'alerte')})</span>`
+          : `<span style="color:#2ecc71;font-weight:600">OK</span> · ${wd.snapshots_count || 0} vérif.${wd.max_rtt_ms != null ? ` · max ${wd.max_rtt_ms} ms` : ''}`;
+        rows.push(`<div class="detail-row"><span class="detail-key">Watchdog OOB continu</span><span class="detail-val">${wdState}</span></div>`);
+      }
+      if (th) {
+        const thState = th.passed
+          ? `<span style="color:#2ecc71;font-weight:600">${th.verified_checks ?? th.targets_total}/${th.targets_total} saines</span>${th.max_rtt_ms != null ? ` · max ${th.max_rtt_ms} ms` : ''}`
+          : `<span style="color:#e74c3c;font-weight:600">Dégradé</span>`;
+        rows.push(`<div class="detail-row"><span class="detail-key">Santé OOB pré-teardown</span><span class="detail-val">${thState}</span></div>`);
+      }
+      const topCps = (cp && Array.isArray(cp.choke_points)) ? cp.choke_points.slice(0, 3) : [];
+      const cpHtml = topCps.map((item, idx) => {
+        const std = [item.iec_62443, item.nis2].filter(Boolean).join(' · ');
+        return `<div class="detail-row"><span class="detail-key">#${idx + 1} ${escapeHtml(item.target || item.node || item.host || 'cible')}</span><span class="detail-val">${escapeHtml(String(item.paths_broken ?? item.findings_count ?? 1))} chemin(s)${std ? ` · <span style="color:var(--muted)">${escapeHtml(std)}</span>` : ''}</span></div>`;
+      }).join('');
+      const sarifBtn = safetySummary.sarif_available
+        ? `<div style="margin-top:8px"><button class="btn-secondary" style="font-size:11px;padding:4px 9px" onclick="window.location.href='/api/runs/${eRunId}/sarif'">Télécharger SARIF 2.1.0</button></div>`
+        : '';
+      if (!rows.length && !cpHtml && !sarifBtn) return '';
+      return `<div class="detail-section"><h3>Sécurité OT &amp; Remédiation</h3>${rows.join('')}${cpHtml}${sarifBtn}</div>`;
+    })()}
   `;
 
   // ── Fichiers panel ────────────────────────────────────────────────────────
