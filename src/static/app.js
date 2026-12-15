@@ -3316,10 +3316,11 @@ async function viewRun(runId) {
   }
 
   // Fetch score, safety/remediation summary, and report in parallel
+  const hasSafetyArtifacts = !sealed && ['oob_watchdog.json', 'target_health.json', '06_choke_points.json', '06_remediation.sarif', '04_exploitation.json'].some(f => run.files.includes(f));
   const [score, reportData, safetySummary] = await Promise.all([
     (scoreableKind && (sealed || hasScore)) ? fetchJSON(`/api/runs/${eRunId}/score`) : Promise.resolve(null),
     (!sealed && reportFile) ? fetchJSON(`/api/runs/${eRunId}/${reportFile}`) : Promise.resolve(null),
-    (!sealed) ? fetchJSON(`/api/runs/${eRunId}/safety-summary`).catch(() => null) : Promise.resolve(null),
+    hasSafetyArtifacts ? fetchJSON(`/api/runs/${eRunId}/safety-summary`).catch(() => null) : Promise.resolve(null),
   ]);
 
   // Title & Replay button
