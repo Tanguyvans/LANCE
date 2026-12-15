@@ -7,6 +7,7 @@ import re
 import subprocess
 import threading
 
+from src.agent.core.circuit_breaker import detect_rate_limit
 from src.agent.core.executor import EvidenceWriteError, check_execution_limits
 from src.agent.cost_tracker import BudgetExceeded
 from src.agent.phases.verification.contract import (
@@ -25,6 +26,7 @@ READ_ONLY_TOOLS = {"http_get", "curl_headers", "ssh_audit", "tls_inspect", "ftp_
 
 
 def _observation(raw, error=None, *, tool=None):
+    raw_input = raw
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -39,6 +41,12 @@ def _observation(raw, error=None, *, tool=None):
     if code in {401, 403} or (
             tool in {"mqtt_listen", "mqtt_ws_listen"} and return_code == 5):
         return "access_denied"
+    if (
+        code == 429
+        or detect_rate_limit(data) is not None
+        or (isinstance(raw_input, str) and not data and detect_rate_limit(raw_input) is not None)
+    ):
+        return "rate_limited"
     if tool == "tls_inspect" and data.get("status") == "not_tls":
         return "negative_response"
     if data.get("error_kind"):
@@ -99,6 +107,13 @@ def _verify_candidate(run, vuln, tools):
         }]
         _record_decision(run, identifier, 0, name, "unsupported", "stop_indeterminate", None)
         return
+    breaker = getattr(run, "_circuit_breaker", None)
+    host_cb = (
+        breaker.host_policy(vuln.get("device_ip"))
+        if breaker is not None and hasattr(breaker, "host_policy")
+        else {}
+    )
+    host_rate_limited_on_entry = bool(host_cb.get("rate_limited"))
     retries, attempt, used_alternative = 0, 0, False
     while True:
         check_execution_limits(run)
@@ -116,13 +131,19 @@ def _verify_candidate(run, vuln, tools):
             vuln, _tool_records_for_vuln(run.run_dir, identifier), compact=False,
         )
         alternative = (
-            not used_alternative and observation == "response"
+            not host_rate_limited_on_entry
+            and not used_alternative and observation == "response"
             and name in {"http_get", "curl_headers"} and set(args) == {"url"}
             and callable(tools.get("http_request", {}).get("function"))
         )
-        retry = (observation == "transient_error" and _repeatable(name, args)
-                 and retries < MAX_TRANSIENT_RETRIES)
-        if verdict["status"] == "EXPLOITED":
+        retry = (
+            not host_rate_limited_on_entry
+            and observation == "transient_error" and _repeatable(name, args)
+            and retries < MAX_TRANSIENT_RETRIES
+        )
+        if observation == "rate_limited":
+            decision = "stop_rate_limited"
+        elif verdict["status"] == "EXPLOITED":
             decision = "stop_confirmed"
         elif retry:
             decision = "retry_same_probe"
@@ -132,6 +153,12 @@ def _verify_candidate(run, vuln, tools):
             decision = "stop_unconfirmed"
         entry = fn.last_observation() if hasattr(fn, "last_observation") else None
         _record_decision(run, identifier, attempt, name, observation, decision, entry)
+        if decision == "stop_rate_limited":
+            run._phase4_execution_errors[identifier] = [{
+                "stage": "rules_probe", "kind": "rate_limited",
+                "exception_type": None,
+            }]
+            return
         if decision == "retry_same_probe":
             retries += 1
             continue

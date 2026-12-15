@@ -270,6 +270,63 @@ class AgentRunner:
         max_turns, max_tokens = self.execution_profile.limits_for_phase(
             config.phase, config.max_turns, config.max_tokens
         )
+        if config.name == "intrusion" and self.execution_profile.name == "full":
+            from src.agent.execution_profiles import compute_hybrid_turn_bonus
+            from src.agent.phases.analysis.hybrid_router import (
+                HYBRID_PHASE4_ROUTING_ARTIFACT,
+                HYBRID_ROUTING_ARTIFACT,
+                is_hybrid_enabled,
+            )
+
+            if (
+                is_hybrid_enabled(
+                    getattr(self, "decision_policy", "llm"),
+                    hybrid_routing=getattr(self, "hybrid_routing", None),
+                )
+                and self.execution_profile.intrusion_hop_bonus_max_turns > 0
+            ):
+                multi_hop_likely = False
+                ctx_path = self.run_dir / "05_intrusion_context.json"
+                if ctx_path.is_file():
+                    try:
+                        ctx_data = json.loads(ctx_path.read_text(encoding="utf-8"))
+                        multi_hop_likely = bool(
+                            (ctx_data.get("hop_complexity") or {}).get("multi_hop_likely")
+                        )
+                    except (OSError, ValueError):
+                        multi_hop_likely = False
+                if multi_hop_likely:
+                    saved_turns = 0
+                    p3_path = self.run_dir / HYBRID_ROUTING_ARTIFACT
+                    if p3_path.is_file():
+                        try:
+                            p3_summary = json.loads(p3_path.read_text(encoding="utf-8")).get("summary") or {}
+                            saved_turns += int(p3_summary.get("fast_path_count") or 0) * self.execution_profile.phase3_max_turns
+                        except (OSError, ValueError, TypeError):
+                            pass
+                    p4_path = self.run_dir / HYBRID_PHASE4_ROUTING_ARTIFACT
+                    if p4_path.is_file():
+                        try:
+                            p4_summary = json.loads(p4_path.read_text(encoding="utf-8")).get("summary") or {}
+                            p4_fast = (
+                                int(p4_summary.get("fast_path_confirmed") or 0)
+                                + int(p4_summary.get("fast_path_conclusive") or 0)
+                                + int(p4_summary.get("fast_path_refuted") or 0)
+                            )
+                            saved_turns += p4_fast * self.execution_profile.phase4_max_turns
+                        except (OSError, ValueError, TypeError):
+                            pass
+                    hop_bonus = compute_hybrid_turn_bonus(
+                        saved_turns,
+                        per_target_cap=self.execution_profile.intrusion_hop_bonus_max_turns,
+                        target_count=1,
+                    )
+                    if hop_bonus > 0:
+                        max_turns += hop_bonus
+                        log.info(
+                            "Phase 5 hybrid hop bonus: +%d turns (saved_turns=%d, max_turns=%d)",
+                            hop_bonus, saved_turns, max_turns,
+                        )
         # Recon splits into a sweep agent plus per-batch coverage agents
         # (each with a fresh, batch-scoped context) when the coverage plan
         # spans more than one batch. Compact, blind, sealed, rules,

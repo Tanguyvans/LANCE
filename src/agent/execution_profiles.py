@@ -51,6 +51,9 @@ class ExecutionProfile:
     intrusion_max_tokens: int
     report_max_turns: int
     report_max_tokens: int
+    phase3_deep_bonus_max_turns: int = 0
+    phase4_deep_bonus_max_turns: int = 0
+    intrusion_hop_bonus_max_turns: int = 0
 
     def metadata(self) -> dict:
         return {
@@ -128,6 +131,9 @@ EXECUTION_PROFILES: dict[str, ExecutionProfile] = {
         intrusion_max_tokens=2048,
         report_max_turns=1,
         report_max_tokens=1024,
+        phase3_deep_bonus_max_turns=0,
+        phase4_deep_bonus_max_turns=0,
+        intrusion_hop_bonus_max_turns=0,
     ),
     "full": ExecutionProfile(
         name="full",
@@ -149,6 +155,9 @@ EXECUTION_PROFILES: dict[str, ExecutionProfile] = {
         intrusion_max_tokens=4096,
         report_max_turns=1,
         report_max_tokens=2048,
+        phase3_deep_bonus_max_turns=2,
+        phase4_deep_bonus_max_turns=4,
+        intrusion_hop_bonus_max_turns=30,
     ),
 }
 
@@ -229,6 +238,29 @@ def phase3_tool_names(
     if 6379 in ports or "redis" in rendered:
         names.add("redis_cmd")
     return frozenset(names)
+
+
+def compute_hybrid_turn_bonus(
+    saved_turns: int | float,
+    *,
+    ratio: float = 0.25,
+    per_target_cap: int,
+    target_count: int = 1,
+) -> int:
+    """Return a bounded per-target turn bonus from saved Fast-Path turns.
+
+    Reallocates at most ``min(0.25, ratio)`` of ``saved_turns`` across
+    ``target_count`` priority targets, capped at ``per_target_cap`` per target.
+    At least 75% of saved Fast-Path turns always remains a net saving.
+    """
+    if saved_turns <= 0 or per_target_cap <= 0 or target_count <= 0 or ratio <= 0:
+        return 0
+    clamped_ratio = min(0.25, float(ratio))
+    pool = int(float(saved_turns) * clamped_ratio)
+    if pool <= 0:
+        return 0
+    per_target = pool // int(target_count)
+    return max(0, min(int(per_target_cap), per_target))
 
 
 def resolve_execution_profile(value: str | None) -> ExecutionProfile:

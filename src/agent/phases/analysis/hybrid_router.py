@@ -489,6 +489,7 @@ def save_phase4_hybrid_routing(run_dir: Path, decisions: list[dict]) -> Path:
     conclusive = sum(1 for d in decisions if d.get("route") == "fast_path_conclusive")
     refuted = sum(1 for d in decisions if d.get("route") == "fast_path_refuted")
     escalated = sum(1 for d in decisions if d.get("route") == "deep_path_escalated")
+    paced = sum(1 for d in decisions if d.get("route") == "deep_path_paced")
     saved = confirmed + conclusive + refuted
     saved_pct = round((saved / total) * 100.0, 1) if total > 0 else 0.0
     payload = {
@@ -499,6 +500,7 @@ def save_phase4_hybrid_routing(run_dir: Path, decisions: list[dict]) -> Path:
             "fast_path_conclusive": conclusive,
             "fast_path_refuted": refuted,
             "deep_path_escalated": escalated,
+            "deep_path_paced": paced,
             "llm_candidates_saved_pct": saved_pct,
         },
         "candidates": decisions,

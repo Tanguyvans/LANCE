@@ -9,10 +9,15 @@ from datetime import datetime
 import json
 import time
 import threading
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from src.agent.core.circuit_breaker import LiveCircuitBreaker
-from src.agent.core.tool_firewall import evaluate_tool_firewall
+from src.agent.core.tool_firewall import (
+    _NON_NETWORK_TOOLS,
+    _extract_target_networks,
+    evaluate_tool_firewall,
+)
 from src.agent.tools.deliverable import bind_deliverable_tool
 from src.agent.tools.skill_tools import skill_tool_context
 from src.agent.registry import AGENTS
@@ -49,6 +54,33 @@ def check_execution_limits(run) -> None:
         except BudgetExceeded as exc:
             run._execution_limit_reason = str(exc)
             raise
+
+
+def _primary_target_host(exec_kwargs: dict, claim: dict | None = None) -> str | None:
+    """Extract the primary target IP/hostname for per-host rate-limit pacing."""
+    if isinstance(exec_kwargs, dict):
+        nets = _extract_target_networks(exec_kwargs)
+        for net in nets:
+            if net.prefixlen == 32:
+                return str(net.network_address)
+        url = str(exec_kwargs.get("url") or "").strip()
+        if url:
+            hostname = (urlparse(url).hostname or "").strip()
+            if hostname:
+                return hostname
+        for key in ("ip", "target_ip", "device_ip", "host", "broker", "target"):
+            raw = str(exec_kwargs.get(key) or "").strip()
+            if raw and "/" not in raw and raw.lower() != "unknown":
+                return raw
+    if isinstance(claim, dict):
+        claim_ip = str(claim.get("device_ip") or "").strip()
+        if claim_ip and claim_ip.lower() != "unknown":
+            return claim_ip
+    if isinstance(exec_kwargs, dict):
+        nets = _extract_target_networks(exec_kwargs)
+        if nets:
+            return str(nets[0].network_address)
+    return None
 
 
 def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, config=None) -> dict:
@@ -149,6 +181,15 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             result = json.dumps(refusal, ensure_ascii=False)
             archive(result)
             return result
+        target_host = _primary_target_host(exec_kwargs, claim)
+        if name not in _NON_NETWORK_TOOLS and target_host:
+            if breaker.host_policy(target_host).get("wait_s", 0.0) > 0.0:
+                breaker.wait_for_host_backoff(target_host, stop_event=stop)
+                if stop is not None and stop.is_set():
+                    result = json.dumps({"ok": False, "error_kind": "run_stopped", "error": "Run stopped"}, ensure_ascii=False)
+                    archive(result)
+                    return result
+                check_execution_limits(run)
         try:
             from src.agent.network_scope import excluded_ips_context
 
@@ -159,7 +200,10 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         except Exception as exc:
             archive({"error": str(exc), "exception_type": type(exc).__name__})
             raise
-        signals = breaker.observe_result(result)
+        signals = breaker.observe_result(
+            result,
+            host=target_host if name not in _NON_NETWORK_TOOLS else None,
+        )
         archive(result, signals=signals)
         return result
 

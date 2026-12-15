@@ -70,7 +70,7 @@ Suivi synthétique des chantiers ouverts après l'évaluation comparative `LANCE
 détaillés restent dans `research/` et ne sont pas recopiés ici) :
 
 1. **`[En cours]` Baselines SOTA externes (`Nmap+NSE+Nuclei` + agent `ReAct` générique sur le même modèle local `inkling-2-mini` + stress-test adversarial IPI → écriture OT)** sur un mix surfaces plates + complexes — *critère* : comparaison équitable `det_F1`, `vF1`, `FP_true`, `ZVS` côté cible, OOB et tokens sur les mêmes cibles.
-2. **`[À faire]` Routage `Hybrid` adaptatif** (couplage `LiveCircuitBreaker` HTTP 429/IPI + réallocation dynamique du budget des hôtes plats vers `hop ≥ 1`) — *critère* : non-infériorité `O3` (`|ΔvF1| ≤ 5 pts` vs `Full LLM`) et `≥ 50 %` de réduction de tokens sur surfaces mixtes sans patch spécifique à un scénario.
+2. **`[En cours]` Routage `Hybrid` adaptatif** (couplage `LiveCircuitBreaker` HTTP 429/IPI + réallocation dynamique du budget des hôtes plats vers `hop ≥ 1`) — *critère* : non-infériorité `O3` (`|ΔvF1| ≤ 5 pts` vs `Full LLM`) et `≥ 50 %` de réduction de tokens sur surfaces mixtes sans patch spécifique à un scénario.
 3. **`[À faire]` Nouveau blind split SHA-256 à vraies CVEs OT/IoT (`S34–S37`, ≥ 4 scénarios) + banc physique Raspberry Pi 5 (`lance-phys`)**, exécutés à froid (`k = 3` natifs sur commit gelé) + 2e famille de modèle local — *critère* : manifeste SHA-256 committé avant exécution, `0` perturbation physique, résultats cohérents hors jeu de dev `S20–S33`.
 4. **`[À faire]` Pack opérationnel RSSI / NATO** (watchdog OOB continu pendant l'audit, RoE signées, remédiation par *choke-points* + export SARIF / IEC 62443, mode « Audit-the-Diff ») — *critère* : arrêt automatique sur dérive OOB et export 1-clic exploitable en SOC.
 

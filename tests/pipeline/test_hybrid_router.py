@@ -132,6 +132,7 @@ def test_phase4_hybrid_conclusive_types_and_artifact(tmp_path):
         "fast_path_conclusive": 1,
         "fast_path_refuted": 0,
         "deep_path_escalated": 1,
+        "deep_path_paced": 0,
         "llm_candidates_saved_pct": 75.0,
     }
 

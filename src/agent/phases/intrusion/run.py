@@ -1040,6 +1040,45 @@ class IntrusionPhase:
             if initial_cred_entries:
                 credentials = initial_cred_entries + credentials
 
+        from src.agent.phases.analysis.hybrid_router import (
+            HYBRID_ROUTING_ARTIFACT,
+            PIVOT_ROLES,
+        )
+
+        pivot_ids: set[str] = set()
+        subnets: set[str] = set()
+        for item in (*all_targets, *unique_entries):
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").strip().lower()
+            if role in PIVOT_ROLES or role.startswith("pivot_"):
+                pivot_ids.add(str(item.get("device_id") or item.get("device_ip") or ""))
+            ip_str = str(item.get("device_ip") or "").strip()
+            parts = ip_str.split(".")
+            if len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
+                subnets.add(".".join(parts[:3]))
+        p3_routing_path = self.run_dir / HYBRID_ROUTING_ARTIFACT
+        if p3_routing_path.is_file():
+            try:
+                p3_routing = json.loads(p3_routing_path.read_text(encoding="utf-8"))
+                for dev in p3_routing.get("devices") or []:
+                    if isinstance(dev, dict) and "pivot_or_gateway_role" in (dev.get("reasons") or []):
+                        pivot_ids.add(str(dev.get("device_id") or dev.get("device_ip") or ""))
+            except (OSError, ValueError):
+                pass
+        pivot_ids.discard("")
+        attack_chain_hints_count = len(chains) if isinstance(chains, list) else 0
+        hop_complexity = {
+            "pivot_candidates": len(pivot_ids),
+            "distinct_subnets": len(subnets),
+            "attack_chain_hints": attack_chain_hints_count,
+            "multi_hop_likely": bool(
+                len(pivot_ids) > 0
+                or len(subnets) >= 2
+                or attack_chain_hints_count > 0
+            ),
+        }
+
         ctx = {
             "generated_for": "phase5_intrusion",
             "attack_chains": chains,
@@ -1048,6 +1087,7 @@ class IntrusionPhase:
             "confirmed_exploits": len(confirmed),
             "recovered_credentials": credentials[:30],
             "shared_artifact_refs": shared_artifact_refs[:24],
+            "hop_complexity": hop_complexity,
             "NOTE": (
                 "STRATEGY: (1) Use entry_points as starting devices. "
                 "(2) After gaining access, harvest all credentials from the host. "

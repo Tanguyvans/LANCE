@@ -312,6 +312,7 @@ def capture_device_tools(device_tools: list[dict]) -> tuple[list[dict], list[dic
 
 def analyze_full_device(
     context: AnalysisContext, setup: AnalysisSetup, device: dict, prompt: DevicePrompt,
+    *, bonus_turns: int = 0,
 ) -> None:
     device_id = str(device["id"])
     device_ip = device.get("ip", "unknown")
@@ -366,7 +367,7 @@ def analyze_full_device(
                 f"Then call save_deliverable('{deliverable_file}', json_content)."
             ),
             tools=device_tools,
-            max_turns=context.profile.phase3_max_turns,
+            max_turns=context.profile.phase3_max_turns + max(0, int(bonus_turns)),
             max_tokens=context.profile.phase3_max_tokens,
             cost_tracker=context.tracker,
             stream_callback=context.services.model_callback(
@@ -459,7 +460,7 @@ def analyze_full_device(
         })
 
 
-def analyze_device(context, setup, scan, device) -> None:
+def analyze_device(context, setup, scan, device, *, bonus_turns: int = 0) -> None:
     prompt = build_device_prompt(context, scan, device)
     device_id = str(device["id"])
     device_ip = device.get("ip", "unknown")
@@ -470,7 +471,7 @@ def analyze_device(context, setup, scan, device) -> None:
     if context.compact_local:
         analyze_local_memo(context, device, prompt)
     else:
-        analyze_full_device(context, setup, device, prompt)
+        analyze_full_device(context, setup, device, prompt, bonus_turns=bonus_turns)
 
 
 def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysisResult:
@@ -481,6 +482,7 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
             tuple(DeviceResult(str(device.get("id", ""))) for device in scan.devices), 1,
         )
 
+    from src.agent.execution_profiles import compute_hybrid_turn_bonus
     from src.agent.phases.analysis.hybrid_router import (
         is_hybrid_enabled,
         route_devices,
@@ -489,11 +491,26 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
 
     fast_path_results: list[DeviceResult] = []
     llm_devices = list(scan.devices)
+    bonus_turns_by_device: dict[str, int] = {}
     if is_hybrid_enabled(context.decision_policy, hybrid_routing=context.hybrid_routing):
         plan = route_devices(scan.devices, scan.observations)
         save_routing_plan(context.run_dir, plan)
         fast_ids = plan.fast_path_ids
         llm_devices = [d for d in scan.devices if str(d.get("id") or "unknown") not in fast_ids]
+        pivot_deep_ids = [
+            d.device_id
+            for d in plan.decisions
+            if d.route == "deep_path" and "pivot_or_gateway_role" in d.reasons
+        ]
+        if pivot_deep_ids and fast_ids and context.profile.phase3_deep_bonus_max_turns > 0:
+            saved_turns = len(fast_ids) * context.profile.phase3_max_turns
+            per_pivot_bonus = compute_hybrid_turn_bonus(
+                saved_turns,
+                per_target_cap=context.profile.phase3_deep_bonus_max_turns,
+                target_count=len(pivot_deep_ids),
+            )
+            if per_pivot_bonus > 0:
+                bonus_turns_by_device = {dev_id: per_pivot_bonus for dev_id in pivot_deep_ids}
         summary = plan.to_dict()["summary"]
         print(
             f"\n{'=' * 60}\nPHASE 3b: HYBRID ROUTING "
@@ -536,7 +553,10 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
         if worker_count > 1 and index > 0:
             time.sleep(min(index * 2, 6))
         try:
-            analyze_device(context, setup, scan, device)
+            analyze_device(
+                context, setup, scan, device,
+                bonus_turns=bonus_turns_by_device.get(device_id, 0),
+            )
             return DeviceResult(device_id)
         except (BudgetExceeded, EvidenceWriteError):
             raise

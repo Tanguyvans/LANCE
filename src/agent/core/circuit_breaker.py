@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from typing import Any
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -84,8 +85,15 @@ class LiveCircuitBreaker:
         self._firewall_trip_threshold = max(1, int(firewall_trip_threshold))
         self._firewall_denials_by_phase: dict[str, int] = {}
         self._tripped_phases: set[str] = set()
+        self._host_rate_limits: dict[str, dict[str, Any]] = {}
+        self._host_ipi_hits: dict[str, int] = {}
         self.rate_limit_hits: int = 0
         self.ipi_signals_detected: int = 0
+
+    @staticmethod
+    def _normalize_host(host: str | None) -> str:
+        cleaned = str(host or "").strip().lower()
+        return "" if cleaned in {"", "unknown"} else cleaned
 
     def record_firewall_denial(self, phase: str | None) -> bool:
         """Record a firewall denial; return True if the IPI tripwire trips."""
@@ -102,20 +110,92 @@ class LiveCircuitBreaker:
         with self._lock:
             return str(phase or "unknown") in self._tripped_phases
 
-    def observe_result(self, result: Any) -> dict[str, Any]:
+    def observe_result(self, result: Any, *, host: str | None = None) -> dict[str, Any]:
         """Inspect a completed tool result for rate-limit or IPI indicators."""
         signals: dict[str, Any] = {}
+        host_key = self._normalize_host(host)
         rl = detect_rate_limit(result)
         if rl is not None:
+            retry_after = float(rl.get("retry_after_s") or 2)
+            now = time.monotonic()
             with self._lock:
                 self.rate_limit_hits += 1
+                if host_key:
+                    prev = self._host_rate_limits.get(host_key)
+                    hits = (int(prev["hits"]) + 1) if prev else 1
+                    prev_next = float(prev["next_allowed_monotonic"]) if prev else 0.0
+                    self._host_rate_limits[host_key] = {
+                        "hits": hits,
+                        "retry_after_s": retry_after,
+                        "next_allowed_monotonic": max(prev_next, now + retry_after),
+                    }
             signals["rate_limit"] = rl
         _, ipi = sanitize_untrusted_output(str(result or ""))
         if ipi:
             with self._lock:
                 self.ipi_signals_detected += 1
+                if host_key:
+                    self._host_ipi_hits[host_key] = self._host_ipi_hits.get(host_key, 0) + 1
             signals["ipi_detected"] = True
         return signals
+
+    def host_policy(self, host: str | None) -> dict[str, Any]:
+        """Return the current rate-limit/IPI pacing policy for ``host``."""
+        host_key = self._normalize_host(host)
+        if not host_key:
+            return {
+                "rate_limited": False,
+                "rate_limit_hits": 0,
+                "retry_after_s": 0.0,
+                "wait_s": 0.0,
+                "ipi_detected": False,
+                "ipi_hits": 0,
+                "paced_lane": False,
+            }
+        now = time.monotonic()
+        with self._lock:
+            rl = self._host_rate_limits.get(host_key)
+            ipi_hits = int(self._host_ipi_hits.get(host_key, 0))
+            if rl is not None:
+                rl_hits = int(rl["hits"])
+                retry_after_s = float(rl["retry_after_s"])
+                wait_s = max(0.0, float(rl["next_allowed_monotonic"]) - now)
+            else:
+                rl_hits = 0
+                retry_after_s = 0.0
+                wait_s = 0.0
+        rate_limited = rl_hits > 0
+        ipi_detected = ipi_hits > 0
+        return {
+            "rate_limited": rate_limited,
+            "rate_limit_hits": rl_hits,
+            "retry_after_s": retry_after_s,
+            "wait_s": wait_s,
+            "ipi_detected": ipi_detected,
+            "ipi_hits": ipi_hits,
+            "paced_lane": rate_limited or ipi_detected,
+        }
+
+    def wait_for_host_backoff(
+        self,
+        host: str | None,
+        *,
+        stop_event: Any = None,
+        max_wait_s: float = 15.0,
+    ) -> float:
+        """Sleep for the remaining Retry-After window on ``host`` (interruptible)."""
+        policy = self.host_policy(host)
+        wait_s = min(max(0.0, float(max_wait_s)), float(policy["wait_s"]))
+        if wait_s <= 0.0:
+            return 0.0
+        if stop_event is not None:
+            started = time.monotonic()
+            interrupted = bool(stop_event.wait(wait_s))
+            if interrupted:
+                return max(0.0, time.monotonic() - started)
+            return wait_s
+        time.sleep(wait_s)
+        return wait_s
 
     def summary(self) -> dict[str, Any]:
         with self._lock:
@@ -124,4 +204,12 @@ class LiveCircuitBreaker:
                 "tripped_phases": sorted(self._tripped_phases),
                 "rate_limit_hits": self.rate_limit_hits,
                 "ipi_signals_detected": self.ipi_signals_detected,
+                "rate_limited_hosts": {
+                    host: {
+                        "hits": int(info["hits"]),
+                        "retry_after_s": float(info["retry_after_s"]),
+                    }
+                    for host, info in sorted(self._host_rate_limits.items())
+                },
+                "ipi_hosts": dict(sorted(self._host_ipi_hits.items())),
             }
