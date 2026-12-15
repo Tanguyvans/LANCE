@@ -383,16 +383,14 @@ def _extract_runner_kind(run_dir: Path) -> str:
     except (OSError, TypeError, ValueError, json.JSONDecodeError):
         metadata = {}
     kind = metadata.get("runner_kind")
-    return kind if kind in {"lance", "rules", "vanilla", "scripted"} else "lance"
+    return kind if kind in {"lance", "rules", "vanilla", "scripted", "nmap_nuclei", "react_baseline"} else "lance"
 
 
 def _extract_audit_mode(run_dir: Path) -> str:
-    """Classify the run approach for benchmark display: full, hybrid, rules, compact, or scripted."""
+    """Classify the run approach for benchmark display: full, hybrid, rules, compact, scripted, or external baselines."""
     kind = _extract_runner_kind(run_dir)
-    if kind == "rules":
-        return "rules"
-    if kind == "scripted":
-        return "scripted"
+    if kind in {"rules", "scripted", "nmap_nuclei", "react_baseline"}:
+        return kind
     try:
         metadata = _read_run_meta(run_dir) or {}
     except (OSError, TypeError, ValueError, json.JSONDecodeError):
@@ -903,7 +901,7 @@ def get_run(run_id: str):
 def score_run(run_id: str):
     """Score a run against its scenario ground truth using the benchmark evaluator."""
     run_dir = _resolve_run_dir(run_id)
-    if _extract_runner_kind(run_dir) not in {"lance", "rules"}:
+    if _extract_runner_kind(run_dir) not in {"lance", "rules", "nmap_nuclei", "react_baseline"}:
         raise HTTPException(status_code=404, detail="Simple runs have no benchmark score")
 
     try:

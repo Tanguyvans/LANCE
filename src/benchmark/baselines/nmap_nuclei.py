@@ -162,13 +162,15 @@ def export_nmap_nuclei_run(
             "tools_used": ["nmap", "nuclei"] if source == "nuclei" else ["nmap"],
         })
         if not any(r.get("evidence_ref") == ev_ref for r in tool_records):
+            res_payload = json.dumps({"matched": v["evidence"], "severity": v["severity"]}, ensure_ascii=False)
             tool_records.append({
                 "phase": 4,
                 "tool": source,
                 "vuln_id": v["id"],
                 "evidence_ref": ev_ref,
                 "args": {"target": f"{v['device_ip']}:{v['port']}", "template_id": v.get("template_id", source)},
-                "output": json.dumps({"matched": v["evidence"], "severity": v["severity"]}, ensure_ascii=False),
+                "result": res_payload,
+                "output": res_payload,
             })
 
     confirmed_count = 0

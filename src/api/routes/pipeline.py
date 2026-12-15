@@ -482,8 +482,8 @@ def _pipeline_thread(req: StartRequest):
             blind=req.blind,
             execution_profile=req.execution_profile,
             hybrid_routing=req.hybrid_routing if req.runner_kind == "lance" else False,
-            max_tool_calls=req.max_tool_calls if req.runner_kind == "rules" else None,
-            max_duration_s=req.max_duration_s if req.runner_kind == "rules" else None,
+            max_tool_calls=req.max_tool_calls if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline"} else None,
+            max_duration_s=req.max_duration_s if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline"} else None,
             # Interactive launches are not bounded by the per-device analysis
             # deadline; controlled experiments keep their recorded limits.
             **({"unlimited_device_timeout": True}
@@ -856,7 +856,7 @@ async def start_pipeline(req: StartRequest):
         if not any(item["id"] == req.model and item["provider"] == req.provider and item.get("available")
                    for item in list_models()["models"]):
             raise HTTPException(422, "Le modèle sélectionné n’est pas disponible dans le registre.")
-    if req.runner_kind in {"lance", "rules", "comparison"}:
+    if req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline"}:
         from src.agent.execution_profiles import resolve_execution_profile_for_model
         resolution = resolve_execution_profile_for_model(req.execution_profile, req.model)
         profile_name = resolution.profile.name
