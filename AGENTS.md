@@ -27,10 +27,7 @@ datées ; la plus récente fait foi.
 - `benchmarks/` : scénarios et infrastructure du laboratoire.
 - `model_training/` : entraînement des modèles.
 - `tests/` : tests de l'application ; l'entraînement possède ses propres tests.
-- `research/` : recherches par sujet, sources, hypothèses, protocoles proposés et analyses.
-- `report/` : les checkpoints, c'est-à-dire les rapports d'état du projet, un dossier
-  numéroté par état (`report/checkpoint-<n>/`) ; ce ne sont pas des recherches et ils
-  ne vivent pas dans `research/`.
+- `research/` : études, expériences et checkpoints d'état dans une chronologie unique (`research/AAAA-MM-JJ_HHMM_<sujet>/` et `research/AAAA-MM-JJ_HHMM_checkpoint<n>/`).
 - `docs/` : documentation de référence, organisée par architecture, guides, benchmark et entraînement.
 - `objectifs/` : ligne directrice du projet ; ne recopie ni étude ni résultat.
 - `presentations/` : supports de communication datés, sans autorité sur les pages de référence.
@@ -39,25 +36,29 @@ datées ; la plus récente fait foi.
 
 - Avant de créer un document, consulter les index de `research/` et `docs/` et
   compléter le sujet existant lorsqu'il couvre déjà la question.
-- Placer tout travail dans `research/AAAA-MM-JJ-<sujet>/`, avec la date du jour
-  de création et un nom descriptif en minuscules et tirets. Chaque dossier possède
-  un `README.md` indiquant la question, le statut, les dates, la synthèse, les
-  documents et les points encore ouverts.
+- Placer tout travail de recherche ou d'expérience dans
+  `research/AAAA-MM-JJ_HHMM_<sujet>/` (date, heure de création et nom descriptif
+  en minuscules et underscores/tirets). Réserver un dossier `research/` à une
+  vraie question scientifique ou expérience (pas aux micro-correctifs de code).
+  Chaque dossier possède un `README.md` indiquant la question, le statut, les
+  dates, la synthèse, les documents et les points encore ouverts.
   Suivre les [conventions de recherche](research/README.md).
 - **Un dossier par révision.** Toute mise à jour de fond ou tout travail
-  nouveau ouvre un dossier daté distinct : `research/AAAA-MM-JJ-<sujet>/`. Un
+  nouveau ouvre un dossier daté distinct : `research/AAAA-MM-JJ_HHMM_<sujet>/`. Un
   dossier publié n'est plus modifié ; il devient l'archive de son état et la
   révision suivante le référence comme travaux antérieurs. La chronologie se
-  lit dans l'index, pas dans l'historique Git.
-- **Un rapport d'état est un checkpoint.** Il photographie l'état à une date,
-  ne se révise pas, se remplace, et son successeur le cite en tête ; l'ancien
-  reste et conserve le détail que le nouveau a déplacé. Il dit ce qui a changé
-  depuis le précédent, renvoie à `objectifs/README.md` pour les priorités sans
-  les recopier, et ajoute **ce qui franchirait chaque blocage**, comme critère observable. Seule une erreur
+  lit directement dans `research/` et dans son index, pas dans l'historique Git.
+- **Un rapport d'état est un checkpoint dans `research/`.** Il photographie
+  l'état du projet à une date, ne se révise pas, se remplace, et son successeur
+  le cite en tête ; l'ancien reste et conserve le détail que le nouveau a
+  déplacé. Il dit ce qui a changé depuis le précédent, renvoie à
+  `objectifs/README.md` pour les priorités sans les recopier, et ajoute **ce qui
+  franchirait chaque blocage**, comme critère observable. Seule une erreur
   factuelle se corrige sur place, datée et déclarée dans l'index. Les
-  rapports d'état vivent dans `report/checkpoint-<n>/`, sous `etat.tex` et `etat.pdf`.
-  Le numéro est séquentiel et ne se réutilise jamais ; la date est en couverture, ainsi
-  que le commit du code décrit, qui reste vrai après la publication.
+  checkpoints vivent directement dans `research/AAAA-MM-JJ_HHMM_checkpoint<n>/`
+  (sous `etat.tex` / `etat.pdf` ou `report.tex` / `report.pdf`). Le numéro est
+  séquentiel et ne se réutilise jamais ; la date est en couverture, ainsi que le
+  commit du code décrit, qui reste vrai après la publication.
 - **Statut fermé.** Tout dossier prend un statut parmi `proposition`, `actif`,
   `dormant`, `conclu`, `remplacé`, avec sa date de revue et une ligne de
   format fixe dans l'index `research/README.md`. Un dossier remplacé le

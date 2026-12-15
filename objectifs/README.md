@@ -66,7 +66,8 @@ dans [`research/2026-12-10-sota-autonomous-iot-ot-pentesting/`](../research/2026
 ## 2. Où chercher quoi
 
 - **État de l'art, limites et agenda de recherche** → [`research/2026-12-10-sota-autonomous-iot-ot-pentesting/`](../research/2026-12-10-sota-autonomous-iot-ot-pentesting/README.md)
-- **Mesures expérimentales actives (routage hybride vs règles/LLM)** → [`research/2026-12-07-routage-hybride-vs-regles-llm/`](../research/2026-12-07-routage-hybride-vs-regles-llm/README.md)
+- **Évaluation comparative LANCE 4.16 (multi-hop, OWASP, OT, `Rules` vs `Hybrid` vs `Full LLM`)** → [`research/2026-12-15-lance416-comparative-evaluation/`](../research/2026-12-15-lance416-comparative-evaluation/README.md)
+- **Mesures antérieures sur surfaces plates (`S1–S19`)** → [`research/2026-12-07-routage-hybride-vs-regles-llm/`](../research/2026-12-07-routage-hybride-vs-regles-llm/README.md)
 - **Index complet des études** → [`research/`](../research/README.md)
 - **Architecture, guides d'installation et infrastructure** → [`docs/`](../docs/README.md)
 - **Supports de présentation** → [`presentations/`](../presentations/README.md)

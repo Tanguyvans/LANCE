@@ -37,7 +37,7 @@ implementation: analysis and verification from a shared public inventory, with a
 no-LLM policy and a separate paired comparator.
 
 Project goals and active priorities: [objectifs/README.md](objectifs/README.md).
-Current state report: [report/checkpoint-4/etat.pdf](report/checkpoint-4/etat.pdf).
+Current state report: [research/2026-12-08_1822_checkpoint4/etat.pdf](research/2026-12-08_1822_checkpoint4/etat.pdf).
 Experimental studies and benchmark results: [research/README.md](research/README.md).
 
 ## Quick Start
@@ -95,8 +95,8 @@ evaluation scenarios.
 
 - [Documentation index](docs/README.md)
 - [Research topics and conventions](research/README.md)
-- [Hybrid routing vs rules and Full LLM](research/2026-12-07-routage-hybride-vs-regles-llm/README.md): active study with measured token cuts and the Rules/Hybrid/Full frontier
-- [State report (checkpoint-4)](report/checkpoint-4/etat.pdf): project status as of 8 December 2026
+- [LANCE 4.16 comparative evaluation](research/2026-12-15-lance416-comparative-evaluation/README.md): 35-run comparative campaign (`Rules` vs `Hybrid` vs `Full LLM`) across multi-hop VLAN, OWASP IoT, adaptive defense, and OT/Modbus chains
+- [State report (checkpoint-4)](research/2026-12-08_1822_checkpoint4/etat.pdf): project status as of 8 December 2026
 - [Benchmark, scenarios and evaluation](docs/benchmark/v1/README.md)
 - [Pipeline structure](src/agent/phases/README.md)
 - [Execution modes and app boundary](docs/architecture/run-modes.md)

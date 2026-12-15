@@ -3,14 +3,15 @@
 Ce dossier regroupe les descriptions du système, les contrats retenus et les
 guides d'utilisation. Les hypothèses, revues bibliographiques et protocoles
 proposés sont regroupés dans les [dossiers de recherche](../research/README.md).
-Le [rapport d'état du projet](../report/checkpoint-4/etat.pdf)
+Le [rapport d'état du projet](../research/2026-12-08_1822_checkpoint4/etat.pdf)
 résume où en est le projet : ce qui est construit, ce qui est mesuré, et ce qui
 reste. C'est un **état au 8 décembre 2026, non contractuel** : il ne remplace pas
 les contrats de référence ci-dessous et ne fait pas autorité sur le comportement
 courant.
-L'[étude active sur le routage hybride](../research/2026-12-07-routage-hybride-vs-regles-llm/README.md)
-mesure la frontière empirique entre `Rules`, `Hybride` et `Full LLM` ; ses
-propositions restent distinctes de la référence implémentée.
+L'[évaluation comparative LANCE 4.16](../research/2026-12-15-lance416-comparative-evaluation/README.md)
+mesure la frontière empirique entre `Rules`, `Hybride` et `Full LLM` sur les
+scénarios multi-sauts, OWASP et OT ; ses propositions restent distinctes de la
+référence implémentée.
 
 ## Organisation
 
