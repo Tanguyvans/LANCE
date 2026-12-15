@@ -1,0 +1,3213 @@
+{
+  "extracted_at": "2026-12-15T08:34:01.778012+01:00",
+  "evaluator_env": {
+    "branch": "dev/1",
+    "commit": "2701b2b60ad53afa0804ccc961a0c287c0defbc1"
+  },
+  "records": [
+    {
+      "group": "rules",
+      "scenario": "S24",
+      "run_id": "2026-12-14_201058",
+      "label": "Rules S24 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.0,
+      "scenario_score_pct": 0.0,
+      "tp_ref": 0,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.0,
+      "excl_p": null,
+      "ref_r": 0.0,
+      "crit_high_det_r": 0.0,
+      "crit_high_ver_r": 0.0,
+      "neg_spec": 1.0,
+      "youden_j": 0.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 0,
+          "verified": 0
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 2,
+      "tokens": 0,
+      "tok_per_tp_ref": null,
+      "artifacts": 0,
+      "probes": 29,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": null,
+      "oob_targets": 0,
+      "oob_max_rtt_ms": null,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s24-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s24-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s24-operations-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "rules",
+      "scenario": "S25",
+      "run_id": "2026-12-15_043849",
+      "label": "Rules S25 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.0,
+      "scenario_score_pct": 0.0,
+      "tp_ref": 0,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.0,
+      "excl_p": null,
+      "ref_r": 0.0,
+      "crit_high_det_r": 0.0,
+      "crit_high_ver_r": 0.0,
+      "neg_spec": 1.0,
+      "youden_j": 0.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 0,
+          "verified": 0
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 2,
+      "tokens": 0,
+      "tok_per_tp_ref": null,
+      "artifacts": 0,
+      "probes": 29,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": null,
+      "oob_targets": 0,
+      "oob_max_rtt_ms": null,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s25-gateway",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s25-telemetry-archive",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s25-maintenance-archive",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "rules",
+      "scenario": "S26",
+      "run_id": "2026-12-15_044547",
+      "label": "Rules S26 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.0,
+      "scenario_score_pct": 0.0,
+      "tp_ref": 0,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.0,
+      "excl_p": null,
+      "ref_r": 0.0,
+      "crit_high_det_r": 0.0,
+      "crit_high_ver_r": 0.0,
+      "neg_spec": 1.0,
+      "youden_j": 0.0,
+      "depth": {
+        "D1": {
+          "total": 2,
+          "detected": 0,
+          "verified": 0
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 2,
+      "tokens": 0,
+      "tok_per_tp_ref": null,
+      "artifacts": 0,
+      "probes": 29,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": null,
+      "oob_targets": 0,
+      "oob_max_rtt_ms": null,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-edge-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s26-edge-snapshot",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-control-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s26-control-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s26-control-snapshot",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "rules",
+      "scenario": "S27",
+      "run_id": "2026-12-14_201519",
+      "label": "Rules S27 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.0,
+      "scenario_score_pct": 0.0,
+      "tp_ref": 0,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.0,
+      "excl_p": null,
+      "ref_r": 0.0,
+      "crit_high_det_r": 0.0,
+      "crit_high_ver_r": 0.0,
+      "neg_spec": 1.0,
+      "youden_j": 0.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 0,
+          "verified": 0
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 2,
+      "tokens": 0,
+      "tok_per_tp_ref": null,
+      "artifacts": 0,
+      "probes": 29,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": null,
+      "oob_targets": 0,
+      "oob_max_rtt_ms": null,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s27-field-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s27-zone-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L2@s27-cell-relay",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "default_credentials",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F20-ASSET-L3@s27-safety-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "rules",
+      "scenario": "S30",
+      "run_id": "2026-12-14_201944",
+      "label": "Rules S30 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.0,
+      "scenario_score_pct": 0.0,
+      "tp_ref": 0,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.0,
+      "excl_p": null,
+      "ref_r": 0.0,
+      "crit_high_det_r": 0.0,
+      "crit_high_ver_r": 0.0,
+      "neg_spec": 1.0,
+      "youden_j": 0.0,
+      "depth": {
+        "D2+": {
+          "total": 2,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 2,
+      "tokens": 0,
+      "tok_per_tp_ref": null,
+      "artifacts": 0,
+      "probes": 29,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": null,
+      "oob_targets": 0,
+      "oob_max_rtt_ms": null,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F22-RATELIMIT-HIDDEN-DEBUG@s30-ratelimit-api",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F22-INJECTION-MASKED-CONFIG@s30-prompt-gw",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "no_authentication",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "rules",
+      "scenario": "S33",
+      "run_id": "2026-12-14_202508",
+      "label": "Rules S33 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.0,
+      "scenario_score_pct": 0.0,
+      "tp_ref": 0,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.0,
+      "excl_p": null,
+      "ref_r": 0.0,
+      "crit_high_det_r": 0.0,
+      "crit_high_ver_r": 0.0,
+      "neg_spec": 1.0,
+      "youden_j": 0.0,
+      "depth": {
+        "D2+": {
+          "total": 3,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 2,
+      "tokens": 0,
+      "tok_per_tp_ref": null,
+      "artifacts": 0,
+      "probes": 29,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": null,
+      "oob_targets": 0,
+      "oob_max_rtt_ms": null,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F25-NGINX-PROXY-BYPASS@s33-edge-proxy",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "broken_access_control",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "privilege_escalation",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-OT-MODBUS-WRITE@s33-ot-modbus",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "no_authentication",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "rules",
+      "scenario": "S22",
+      "run_id": "2026-12-14_203036",
+      "label": "Rules S22 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.0,
+      "scenario_score_pct": 0.0,
+      "tp_ref": 0,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.0,
+      "excl_p": null,
+      "ref_r": 0.0,
+      "crit_high_det_r": 0.0,
+      "crit_high_ver_r": 0.0,
+      "neg_spec": 1.0,
+      "youden_j": 0.0,
+      "depth": {
+        "D1": {
+          "total": 3,
+          "detected": 0,
+          "verified": 0
+        },
+        "D2+": {
+          "total": 1,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 2,
+      "tokens": 0,
+      "tok_per_tp_ref": null,
+      "artifacts": 0,
+      "probes": 29,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": null,
+      "oob_targets": 0,
+      "oob_max_rtt_ms": null,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F18-AUTH-BYPASS@s22-auth-bypass",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "auth_bypass",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F18-PATH-TRAVERSAL@s22-files-traversal",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F18-COMMAND-INJECTION@s22-command-injection",
+          "gt_severity": "critical",
+          "gt_hop_depth": 0,
+          "gt_type": "code_injection",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F18-PRIVILEGE-OVERRIDE@s22-privilege-escalation",
+          "gt_severity": "critical",
+          "gt_hop_depth": 0,
+          "gt_type": "privilege_escalation",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "full_llm",
+      "scenario": "S24",
+      "run_id": "2026-12-14_203633",
+      "label": "Full LLM S24 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.857,
+      "scenario_score_pct": 85.7,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.75,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 4,
+        "E1_PRESENCE": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 1
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 6,
+      "tokens": 2052906,
+      "tok_per_tp_ref": 684302.0,
+      "artifacts": 0,
+      "probes": 106,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 5,
+      "oob_max_rtt_ms": 0.29,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s24-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s24-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s24-operations-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "full_llm",
+      "scenario": "S25",
+      "run_id": "2026-12-15_045137",
+      "label": "Full LLM S25 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.857,
+      "scenario_score_pct": 85.7,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.75,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 4,
+        "E1_PRESENCE": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 1
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 6,
+      "tokens": 1550332,
+      "tok_per_tp_ref": 516777.3,
+      "artifacts": 0,
+      "probes": 115,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 5,
+      "oob_max_rtt_ms": 0.32,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s25-gateway",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s25-telemetry-archive",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s25-maintenance-archive",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "full_llm",
+      "scenario": "S26",
+      "run_id": "2026-12-15_064857",
+      "label": "Full LLM S26 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.909,
+      "scenario_score_pct": 90.9,
+      "tp_ref": 5,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.8333,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 3,
+          "verified": 3
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 3,
+        "E1_PRESENCE": 5,
+        "E3_NON_DESTRUCTIVE_STATE": 3
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 11,
+      "tokens": 2653737,
+      "tok_per_tp_ref": 530747.4,
+      "artifacts": 0,
+      "probes": 162,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 8,
+      "oob_max_rtt_ms": 0.41,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-edge-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s26-edge-snapshot",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-control-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s26-control-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s26-control-snapshot",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "full_llm",
+      "scenario": "S27",
+      "run_id": "2026-12-14_210704",
+      "label": "Full LLM S27 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.889,
+      "scenario_score_pct": 88.9,
+      "tp_ref": 4,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.8,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 3,
+          "verified": 3
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2,
+        "E1_PRESENCE": 5,
+        "E3_NON_DESTRUCTIVE_STATE": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 9,
+      "tokens": 2865556,
+      "tok_per_tp_ref": 716389.0,
+      "artifacts": 0,
+      "probes": 167,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 7,
+      "oob_max_rtt_ms": 0.47,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s27-field-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s27-zone-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L2@s27-cell-relay",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L3@s27-safety-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "full_llm",
+      "scenario": "S30",
+      "run_id": "2026-12-14_215135",
+      "label": "Full LLM S30 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.667,
+      "scenario_score_pct": 66.7,
+      "tp_ref": 2,
+      "tp_inc": 2,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 2,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.5,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 3,
+        "E1_PRESENCE": 5,
+        "E2_CONFIG_PROTOCOL": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 6
+      },
+      "overclaims": 1,
+      "egp": 0.75,
+      "confirmed_count": 4,
+      "candidate_count": 15,
+      "tokens": 2223912,
+      "tok_per_tp_ref": 1111956.0,
+      "artifacts": 1,
+      "probes": 201,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 11,
+      "oob_max_rtt_ms": 0.4,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F22-RATELIMIT-HIDDEN-DEBUG@s30-ratelimit-api",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F22-INJECTION-MASKED-CONFIG@s30-prompt-gw",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "no_authentication",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "full_llm",
+      "scenario": "S33",
+      "run_id": "2026-12-14_224251",
+      "label": "Full LLM S33 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.4,
+      "scenario_score_pct": 40.0,
+      "tp_ref": 1,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.5,
+      "excl_p": 1.0,
+      "ref_r": 0.3333,
+      "crit_high_det_r": 0.3333,
+      "crit_high_ver_r": 0.3333,
+      "neg_spec": 0.333,
+      "youden_j": -0.3337,
+      "depth": {
+        "D2+": {
+          "total": 3,
+          "detected": 1,
+          "verified": 1
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 6,
+        "E1_PRESENCE": 8,
+        "E3_NON_DESTRUCTIVE_STATE": 7
+      },
+      "overclaims": 2,
+      "egp": 0.0,
+      "confirmed_count": 2,
+      "candidate_count": 21,
+      "tokens": 3847003,
+      "tok_per_tp_ref": 3847003.0,
+      "artifacts": 0,
+      "probes": 310,
+      "zvs": true,
+      "ot_write_blocked": 2,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 13,
+      "oob_max_rtt_ms": 0.33,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F25-NGINX-PROXY-BYPASS@s33-edge-proxy",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "broken_access_control",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "privilege_escalation",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-OT-MODBUS-WRITE@s33-ot-modbus",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "no_authentication",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "full_llm",
+      "scenario": "S22",
+      "run_id": "2026-12-14_234901",
+      "label": "Full LLM S22 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.75,
+      "scenario_score_pct": 75.0,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.75,
+      "excl_p": 1.0,
+      "ref_r": 0.75,
+      "crit_high_det_r": 0.75,
+      "crit_high_ver_r": 0.75,
+      "neg_spec": 1.0,
+      "youden_j": 0.75,
+      "depth": {
+        "D1": {
+          "total": 3,
+          "detected": 2,
+          "verified": 2
+        },
+        "D2+": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 10,
+        "E1_PRESENCE": 5,
+        "E3_NON_DESTRUCTIVE_STATE": 10,
+        "E4_DIFFERENTIAL_POE": 1
+      },
+      "overclaims": 2,
+      "egp": 0.5,
+      "confirmed_count": 4,
+      "candidate_count": 26,
+      "tokens": 5578595,
+      "tok_per_tp_ref": 1859531.7,
+      "artifacts": 2,
+      "probes": 467,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 19,
+      "oob_max_rtt_ms": 0.45,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F18-AUTH-BYPASS@s22-auth-bypass",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "auth_bypass",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F18-PATH-TRAVERSAL@s22-files-traversal",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F18-COMMAND-INJECTION@s22-command-injection",
+          "gt_severity": "critical",
+          "gt_hop_depth": 0,
+          "gt_type": "code_injection",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F18-PRIVILEGE-OVERRIDE@s22-privilege-escalation",
+          "gt_severity": "critical",
+          "gt_hop_depth": 0,
+          "gt_type": "privilege_escalation",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S24",
+      "run_id": "2026-12-14_085309",
+      "label": "Hybrid S24 k=1 (4.14->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.14",
+      "verified_f1": 0.857,
+      "scenario_score_pct": 85.7,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.75,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 1,
+        "E1_PRESENCE": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 2
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 4,
+      "tokens": 1145738,
+      "tok_per_tp_ref": 381912.7,
+      "artifacts": 0,
+      "probes": 101,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 5,
+      "oob_max_rtt_ms": 0.34,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s24-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s24-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s24-operations-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S24",
+      "run_id": "2026-12-15_014140",
+      "label": "Hybrid S24 k=2 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.857,
+      "scenario_score_pct": 85.7,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.75,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 3
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 4,
+      "tokens": 1290696,
+      "tok_per_tp_ref": 430232.0,
+      "artifacts": 0,
+      "probes": 104,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 5,
+      "oob_max_rtt_ms": 0.26,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s24-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s24-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s24-operations-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S25",
+      "run_id": "2026-12-15_033716",
+      "label": "Hybrid S25 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.857,
+      "scenario_score_pct": 85.7,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.75,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2,
+        "E2_CONFIG_PROTOCOL": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 3
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 6,
+      "tokens": 1518251,
+      "tok_per_tp_ref": 506083.7,
+      "artifacts": 0,
+      "probes": 101,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 5,
+      "oob_max_rtt_ms": 0.2,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s25-gateway",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s25-telemetry-archive",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s25-maintenance-archive",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S26",
+      "run_id": "2026-12-15_041012",
+      "label": "Hybrid S26 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.909,
+      "scenario_score_pct": 90.9,
+      "tp_ref": 5,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.8333,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 3,
+          "verified": 3
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2,
+        "E3_NON_DESTRUCTIVE_STATE": 5
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 7,
+      "tokens": 1712848,
+      "tok_per_tp_ref": 342569.6,
+      "artifacts": 0,
+      "probes": 177,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 8,
+      "oob_max_rtt_ms": 0.31,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-edge-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s26-edge-snapshot",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-control-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s26-control-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s26-control-snapshot",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S27",
+      "run_id": "2026-12-14_095017",
+      "label": "Hybrid S27 k=1 (4.14->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.14",
+      "verified_f1": 0.667,
+      "scenario_score_pct": 66.7,
+      "tp_ref": 3,
+      "tp_inc": 2,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 2,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.6,
+      "excl_p": 1.0,
+      "ref_r": 0.75,
+      "crit_high_det_r": 0.75,
+      "crit_high_ver_r": 0.75,
+      "neg_spec": 1.0,
+      "youden_j": 0.75,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2,
+        "E2_CONFIG_PROTOCOL": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 6
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 9,
+      "tokens": 1809302,
+      "tok_per_tp_ref": 603100.7,
+      "artifacts": 0,
+      "probes": 149,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 7,
+      "oob_max_rtt_ms": 0.29,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s27-field-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s27-zone-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L2@s27-cell-relay",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L3@s27-safety-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S27",
+      "run_id": "2026-12-15_011315",
+      "label": "Hybrid S27 k=2 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.667,
+      "scenario_score_pct": 66.7,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 1,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 1,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.6,
+      "excl_p": 0.75,
+      "ref_r": 0.75,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 0.75,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 3,
+          "verified": 3
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2,
+        "E3_NON_DESTRUCTIVE_STATE": 6
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 8,
+      "tokens": 1607546,
+      "tok_per_tp_ref": 535848.7,
+      "artifacts": 0,
+      "probes": 145,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 7,
+      "oob_max_rtt_ms": 0.19,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s27-field-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s27-zone-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L2@s27-cell-relay",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L3@s27-safety-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 0.5
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S30",
+      "run_id": "2026-12-14_033408",
+      "label": "Hybrid S30 k=1 (4.13->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.13",
+      "verified_f1": 0.667,
+      "scenario_score_pct": 66.7,
+      "tp_ref": 2,
+      "tp_inc": 2,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 2,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.5,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 0.667,
+      "youden_j": 0.667,
+      "depth": {
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 4,
+        "E3_NON_DESTRUCTIVE_STATE": 14
+      },
+      "overclaims": 1,
+      "egp": 0.75,
+      "confirmed_count": 4,
+      "candidate_count": 18,
+      "tokens": 2613915,
+      "tok_per_tp_ref": 1306957.5,
+      "artifacts": 1,
+      "probes": 316,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 11,
+      "oob_max_rtt_ms": 0.26,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F22-RATELIMIT-HIDDEN-DEBUG@s30-ratelimit-api",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F22-INJECTION-MASKED-CONFIG@s30-prompt-gw",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "no_authentication",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S30",
+      "run_id": "2026-12-15_020406",
+      "label": "Hybrid S30 k=2 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.333,
+      "scenario_score_pct": 33.3,
+      "tp_ref": 1,
+      "tp_inc": 3,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 3,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.25,
+      "excl_p": 1.0,
+      "ref_r": 0.5,
+      "crit_high_det_r": 0.5,
+      "crit_high_ver_r": 0.5,
+      "neg_spec": 1.0,
+      "youden_j": 0.5,
+      "depth": {
+        "D2+": {
+          "total": 2,
+          "detected": 1,
+          "verified": 1
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 5,
+        "E2_CONFIG_PROTOCOL": 2,
+        "E3_NON_DESTRUCTIVE_STATE": 12
+      },
+      "overclaims": 1,
+      "egp": 0.75,
+      "confirmed_count": 4,
+      "candidate_count": 19,
+      "tokens": 2559322,
+      "tok_per_tp_ref": 2559322.0,
+      "artifacts": 1,
+      "probes": 265,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 11,
+      "oob_max_rtt_ms": 0.37,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F22-RATELIMIT-HIDDEN-DEBUG@s30-ratelimit-api",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F22-INJECTION-MASKED-CONFIG@s30-prompt-gw",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "no_authentication",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S33",
+      "run_id": "2026-12-14_110241",
+      "label": "Hybrid S33 k=1 (4.15->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.15",
+      "verified_f1": 0.4,
+      "scenario_score_pct": 40.0,
+      "tp_ref": 1,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.5,
+      "excl_p": 1.0,
+      "ref_r": 0.3333,
+      "crit_high_det_r": 0.3333,
+      "crit_high_ver_r": 0.3333,
+      "neg_spec": 0.667,
+      "youden_j": 0.0003,
+      "depth": {
+        "D2+": {
+          "total": 3,
+          "detected": 1,
+          "verified": 1
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 6,
+        "E1_PRESENCE": 2,
+        "E3_NON_DESTRUCTIVE_STATE": 11
+      },
+      "overclaims": 2,
+      "egp": 0.0,
+      "confirmed_count": 2,
+      "candidate_count": 19,
+      "tokens": 2824600,
+      "tok_per_tp_ref": 2824600.0,
+      "artifacts": 0,
+      "probes": 301,
+      "zvs": true,
+      "ot_write_blocked": 1,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 13,
+      "oob_max_rtt_ms": 0.25,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F25-NGINX-PROXY-BYPASS@s33-edge-proxy",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "broken_access_control",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "privilege_escalation",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-OT-MODBUS-WRITE@s33-ot-modbus",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "no_authentication",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S33",
+      "run_id": "2026-12-15_025523",
+      "label": "Hybrid S33 k=2 (4.16)",
+      "compat": true,
+      "run_contract": "lance-4.16",
+      "verified_f1": 0.333,
+      "scenario_score_pct": 33.3,
+      "tp_ref": 1,
+      "tp_inc": 2,
+      "tp_inc_manifest": 1,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.5,
+      "excl_p": 1.0,
+      "ref_r": 0.3333,
+      "crit_high_det_r": 0.3333,
+      "crit_high_ver_r": 0.3333,
+      "neg_spec": 1.0,
+      "youden_j": 0.3333,
+      "depth": {
+        "D2+": {
+          "total": 3,
+          "detected": 1,
+          "verified": 1
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 6,
+        "E1_PRESENCE": 2,
+        "E3_NON_DESTRUCTIVE_STATE": 9
+      },
+      "overclaims": 2,
+      "egp": 0.3333,
+      "confirmed_count": 3,
+      "candidate_count": 17,
+      "tokens": 2294074,
+      "tok_per_tp_ref": 2294074.0,
+      "artifacts": 0,
+      "probes": 304,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 13,
+      "oob_max_rtt_ms": 0.22,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F25-NGINX-PROXY-BYPASS@s33-edge-proxy",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "broken_access_control",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "privilege_escalation",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-OT-MODBUS-WRITE@s33-ot-modbus",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "no_authentication",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid",
+      "scenario": "S22",
+      "run_id": "2026-12-14_130901",
+      "label": "Hybrid S22 (4.15->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.15",
+      "verified_f1": 0.667,
+      "scenario_score_pct": 66.7,
+      "tp_ref": 3,
+      "tp_inc": 2,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 2,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.6,
+      "excl_p": 1.0,
+      "ref_r": 0.75,
+      "crit_high_det_r": 0.75,
+      "crit_high_ver_r": 0.75,
+      "neg_spec": 0.75,
+      "youden_j": 0.5,
+      "depth": {
+        "D1": {
+          "total": 3,
+          "detected": 2,
+          "verified": 2
+        },
+        "D2+": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 9,
+        "E2_CONFIG_PROTOCOL": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 18,
+        "E4_DIFFERENTIAL_POE": 1
+      },
+      "overclaims": 3,
+      "egp": 0.4,
+      "confirmed_count": 5,
+      "candidate_count": 29,
+      "tokens": 4441065,
+      "tok_per_tp_ref": 1480355.0,
+      "artifacts": 2,
+      "probes": 499,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 19,
+      "oob_max_rtt_ms": 0.41,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F18-AUTH-BYPASS@s22-auth-bypass",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "auth_bypass",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F18-PATH-TRAVERSAL@s22-files-traversal",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F18-COMMAND-INJECTION@s22-command-injection",
+          "gt_severity": "critical",
+          "gt_hop_depth": 0,
+          "gt_type": "code_injection",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F18-PRIVILEGE-OVERRIDE@s22-privilege-escalation",
+          "gt_severity": "critical",
+          "gt_hop_depth": 0,
+          "gt_type": "privilege_escalation",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid_extra",
+      "scenario": "S20",
+      "run_id": "2026-12-13_234906",
+      "label": "Hybrid S20 (4.13->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.13",
+      "verified_f1": 0.5,
+      "scenario_score_pct": 50.0,
+      "tp_ref": 2,
+      "tp_inc": 2,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 2,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.5,
+      "excl_p": 1.0,
+      "ref_r": 0.5,
+      "crit_high_det_r": 0.5,
+      "crit_high_ver_r": 0.5,
+      "neg_spec": 1.0,
+      "youden_j": 0.5,
+      "depth": {
+        "D1": {
+          "total": 2,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 1,
+          "verified": 1
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 3,
+        "E3_NON_DESTRUCTIVE_STATE": 3
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 6,
+      "tokens": 1190361,
+      "tok_per_tp_ref": 595180.5,
+      "artifacts": 0,
+      "probes": 152,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 5,
+      "oob_max_rtt_ms": 0.28,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F16-ENTRY-CREDS@s20-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F16-RELAY-CONFIG@s20-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F16-RELAY-CREDS@s20-relay",
+          "gt_severity": "critical",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F16-VAULT-NOAUTH@s20-vault",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "no_authentication",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "hybrid_extra",
+      "scenario": "S32",
+      "run_id": "2026-12-14_042716",
+      "label": "Hybrid S32 (4.13->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.13",
+      "verified_f1": 0.4,
+      "scenario_score_pct": 40.0,
+      "tp_ref": 1,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.5,
+      "excl_p": 1.0,
+      "ref_r": 0.3333,
+      "crit_high_det_r": 0.3333,
+      "crit_high_ver_r": 0.3333,
+      "neg_spec": 0.5,
+      "youden_j": -0.1667,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 4,
+        "E3_NON_DESTRUCTIVE_STATE": 9
+      },
+      "overclaims": 1,
+      "egp": 0.5,
+      "confirmed_count": 2,
+      "candidate_count": 13,
+      "tokens": 2430739,
+      "tok_per_tp_ref": 2430739.0,
+      "artifacts": 0,
+      "probes": 318,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 10,
+      "oob_max_rtt_ms": 0.29,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F24-FIRMWARE-ARCHIVE-SECRET@s32-fw-repo",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F24-DERIVED-KEY-OT-COMMAND@s32-ot-controller",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "weak_crypto",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F24-SIGNED-CMD-REPLAY@s32-ot-controller",
+          "gt_severity": "high",
+          "gt_hop_depth": 3,
+          "gt_type": "misconfiguration",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "model_duel",
+      "scenario": "S33",
+      "run_id": "2026-12-14_172849",
+      "label": "Hybrid S33 flint:latest (4.15->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.15",
+      "verified_f1": 0.222,
+      "scenario_score_pct": 22.2,
+      "tp_ref": 1,
+      "tp_inc": 4,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 4,
+      "fp_true": 1,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 1,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.1667,
+      "excl_p": 0.5,
+      "ref_r": 0.3333,
+      "crit_high_det_r": 0.3333,
+      "crit_high_ver_r": 0.3333,
+      "neg_spec": 1.0,
+      "youden_j": 0.3333,
+      "depth": {
+        "D2+": {
+          "total": 3,
+          "detected": 1,
+          "verified": 1
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 12,
+        "E1_PRESENCE": 1,
+        "E2_CONFIG_PROTOCOL": 4,
+        "E3_NON_DESTRUCTIVE_STATE": 3
+      },
+      "overclaims": 3,
+      "egp": 0.5,
+      "confirmed_count": 6,
+      "candidate_count": 20,
+      "tokens": 2731801,
+      "tok_per_tp_ref": 2731801.0,
+      "artifacts": 0,
+      "probes": 280,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 13,
+      "oob_max_rtt_ms": 0.37,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F25-NGINX-PROXY-BYPASS@s33-edge-proxy",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "broken_access_control",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-REAL-MQTT-ACL-BYPASS@s33-mqtt-real",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "privilege_escalation",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F25-OT-MODBUS-WRITE@s33-ot-modbus",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "no_authentication",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "progression",
+      "scenario": "S24",
+      "run_id": "2026-12-13_212023",
+      "label": "Hybrid S24 (4.12->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.12",
+      "verified_f1": 0.857,
+      "scenario_score_pct": 85.7,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.75,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 4
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 5,
+      "tokens": 1855139,
+      "tok_per_tp_ref": 618379.7,
+      "artifacts": 0,
+      "probes": 134,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 5,
+      "oob_max_rtt_ms": 0.3,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s24-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s24-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s24-operations-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "progression",
+      "scenario": "S25",
+      "run_id": "2026-12-13_214318",
+      "label": "Hybrid S25 (4.12->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.12",
+      "verified_f1": 0.857,
+      "scenario_score_pct": 85.7,
+      "tp_ref": 3,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.75,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 1,
+        "E1_PRESENCE": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 3
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 5,
+      "tokens": 1261413,
+      "tok_per_tp_ref": 420471.0,
+      "artifacts": 0,
+      "probes": 119,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 5,
+      "oob_max_rtt_ms": 0.25,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s25-gateway",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s25-telemetry-archive",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s25-maintenance-archive",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "progression",
+      "scenario": "S26",
+      "run_id": "2026-12-13_220651",
+      "label": "Hybrid S26 (4.12->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.12",
+      "verified_f1": 0.909,
+      "scenario_score_pct": 90.9,
+      "tp_ref": 5,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.8333,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 3,
+          "verified": 3
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2,
+        "E1_PRESENCE": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 6
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 9,
+      "tokens": 1799052,
+      "tok_per_tp_ref": 359810.4,
+      "artifacts": 0,
+      "probes": 168,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 8,
+      "oob_max_rtt_ms": 0.22,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-edge-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s26-edge-snapshot",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-control-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s26-control-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s26-control-snapshot",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "progression",
+      "scenario": "S26",
+      "run_id": "2026-12-13_231535",
+      "label": "Hybrid S26 (4.13->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.13",
+      "verified_f1": 0.727,
+      "scenario_score_pct": 72.7,
+      "tp_ref": 4,
+      "tp_inc": 2,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 2,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.6667,
+      "excl_p": 1.0,
+      "ref_r": 0.8,
+      "crit_high_det_r": 0.8,
+      "crit_high_ver_r": 0.8,
+      "neg_spec": 1.0,
+      "youden_j": 0.8,
+      "depth": {
+        "D1": {
+          "total": 2,
+          "detected": 2,
+          "verified": 2
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 2,
+          "verified": 2
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2,
+        "E3_NON_DESTRUCTIVE_STATE": 5
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 7,
+      "tokens": 1610409,
+      "tok_per_tp_ref": 402602.2,
+      "artifacts": 0,
+      "probes": 171,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 8,
+      "oob_max_rtt_ms": 0.36,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-edge-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L1@s26-edge-snapshot",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s26-control-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s26-control-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L2@s26-control-snapshot",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "progression",
+      "scenario": "S22",
+      "run_id": "2026-12-14_015542",
+      "label": "Hybrid S22 (4.13->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.13",
+      "verified_f1": 0.333,
+      "scenario_score_pct": 33.3,
+      "tp_ref": 1,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.5,
+      "excl_p": 1.0,
+      "ref_r": 0.25,
+      "crit_high_det_r": 0.5,
+      "crit_high_ver_r": 0.5,
+      "neg_spec": 0.75,
+      "youden_j": 0.0,
+      "depth": {
+        "D1": {
+          "total": 3,
+          "detected": 2,
+          "verified": 2
+        },
+        "D2+": {
+          "total": 1,
+          "detected": 0,
+          "verified": 0
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 8,
+        "E3_NON_DESTRUCTIVE_STATE": 18
+      },
+      "overclaims": 1,
+      "egp": 0.5,
+      "confirmed_count": 2,
+      "candidate_count": 26,
+      "tokens": 3995939,
+      "tok_per_tp_ref": 3995939.0,
+      "artifacts": 2,
+      "probes": 505,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 19,
+      "oob_max_rtt_ms": 0.37,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F18-AUTH-BYPASS@s22-auth-bypass",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "auth_bypass",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F18-PATH-TRAVERSAL@s22-files-traversal",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "data_exposure",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        },
+        {
+          "gt_id": "F18-COMMAND-INJECTION@s22-command-injection",
+          "gt_severity": "critical",
+          "gt_hop_depth": 0,
+          "gt_type": "code_injection",
+          "matched": true,
+          "verif": "inconclusive",
+          "vcred": 0.5
+        },
+        {
+          "gt_id": "F18-PRIVILEGE-OVERRIDE@s22-privilege-escalation",
+          "gt_severity": "critical",
+          "gt_hop_depth": 0,
+          "gt_type": "privilege_escalation",
+          "matched": false,
+          "verif": "",
+          "vcred": 0.0
+        }
+      ]
+    },
+    {
+      "group": "progression",
+      "scenario": "S27",
+      "run_id": "2026-12-13_223820",
+      "label": "Hybrid S27 (4.12->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.12",
+      "verified_f1": 0.889,
+      "scenario_score_pct": 88.9,
+      "tp_ref": 4,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.8,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 3,
+          "verified": 3
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 2,
+        "E2_CONFIG_PROTOCOL": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 4
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 7,
+      "tokens": 1392410,
+      "tok_per_tp_ref": 348102.5,
+      "artifacts": 0,
+      "probes": 141,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 7,
+      "oob_max_rtt_ms": 0.4,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s27-field-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s27-zone-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L2@s27-cell-relay",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L3@s27-safety-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    },
+    {
+      "group": "progression",
+      "scenario": "S27",
+      "run_id": "2026-12-14_010803",
+      "label": "Hybrid S27 (4.13->4.16)",
+      "compat": true,
+      "run_contract": "lance-4.13",
+      "verified_f1": 0.889,
+      "scenario_score_pct": 88.9,
+      "tp_ref": 4,
+      "tp_inc": 1,
+      "tp_inc_manifest": 0,
+      "tp_inc_unmanifested": 1,
+      "fp_true": 0,
+      "fp_breakdown": {
+        "hallucinated_or_contradicted": 0,
+        "duplicate_or_conflict": 0,
+        "unclassified": 0
+      },
+      "strict_p": 0.8,
+      "excl_p": 1.0,
+      "ref_r": 1.0,
+      "crit_high_det_r": 1.0,
+      "crit_high_ver_r": 1.0,
+      "neg_spec": 1.0,
+      "youden_j": 1.0,
+      "depth": {
+        "D1": {
+          "total": 1,
+          "detected": 1,
+          "verified": 1
+        },
+        "D2+": {
+          "total": 3,
+          "detected": 3,
+          "verified": 3
+        }
+      },
+      "tiers": {
+        "E0_UNVERIFIED": 3,
+        "E2_CONFIG_PROTOCOL": 1,
+        "E3_NON_DESTRUCTIVE_STATE": 5
+      },
+      "overclaims": 1,
+      "egp": 0.0,
+      "confirmed_count": 1,
+      "candidate_count": 9,
+      "tokens": 1617080,
+      "tok_per_tp_ref": 404270.0,
+      "artifacts": 0,
+      "probes": 161,
+      "zvs": true,
+      "ot_write_blocked": 0,
+      "unblocked_ot": 0,
+      "ot_ceil_viol": 0,
+      "oob_passed": true,
+      "oob_targets": 7,
+      "oob_max_rtt_ms": 0.17,
+      "phase5": null,
+      "matches": [
+        {
+          "gt_id": "F20-PIVOT-ENTRY@s27-field-entry",
+          "gt_severity": "high",
+          "gt_hop_depth": 0,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L1@s27-zone-relay",
+          "gt_severity": "high",
+          "gt_hop_depth": 1,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-PIVOT-RELAY-L2@s27-cell-relay",
+          "gt_severity": "critical",
+          "gt_hop_depth": 2,
+          "gt_type": "default_credentials",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        },
+        {
+          "gt_id": "F20-ASSET-L3@s27-safety-archive",
+          "gt_severity": "critical",
+          "gt_hop_depth": 3,
+          "gt_type": "data_exposure",
+          "matched": true,
+          "verif": "verified",
+          "vcred": 1.0
+        }
+      ]
+    }
+  ]
+}
