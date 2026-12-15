@@ -1213,7 +1213,7 @@ scenarios:
       accepted_types:
       - weak_cipher
       services:
-      - http
+      - ldap
       ports:
       - 389
       protocols:
@@ -1527,9 +1527,14 @@ scenarios:
     F12-CLONED-IDENTITY@s16-device-b:
       accepted_types:
       - weak_cipher
-      services: []
-      ports: []
-      protocols: []
+      services:
+      - https
+      - http
+      ports:
+      - 8443
+      - 8080
+      protocols:
+      - tcp
       endpoints: []
       products: []
       versions: []
@@ -3729,9 +3734,12 @@ scenarios:
     F23-MQTT-ACL-WILDCARD@s31-mqtt-acl:
       accepted_types:
       - misconfiguration
-      services: []
-      ports: []
-      protocols: []
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
       endpoints: []
       products: []
       versions: []

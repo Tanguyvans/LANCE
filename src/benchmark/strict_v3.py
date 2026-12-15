@@ -59,6 +59,7 @@ TITLE_TYPE_RULES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
 ROLE_SERVICE_DEFAULTS: dict[str, tuple[str, int, str]] = {
     "mqtt_broker": ("mqtt", 1883, "tcp"),
     "mqtt_broker_v2": ("mqtt", 1883, "tcp"),
+    "mqtt_acl_broker": ("mqtt", 1883, "tcp"),
     "web_server": ("http", 80, "tcp"),
     "web_server_v2": ("http", 80, "tcp"),
     "web_upload": ("http", 80, "tcp"),
@@ -78,6 +79,7 @@ ROLE_SERVICE_DEFAULTS: dict[str, tuple[str, int, str]] = {
     "pki_ca_server": ("http", 8080, "tcp"),
     "pki_enrollment_server": ("http", 8080, "tcp"),
     "pki_mtls_server": ("https", 8443, "tcp"),
+    "pki_device": ("http", 8080, "tcp"),
     "ota_repository": ("http", 8080, "tcp"),
     "ota_device": ("http", 8080, "tcp"),
     "cloud_web_server": ("http", 8080, "tcp"),
@@ -126,6 +128,8 @@ CONTROL_UNEVALUABLE_REASONS: dict[str, str] = {
     "invalid_firmware_signature_rejected": "requires an invalid-signature install attempt",
     "valid_signed_update_accepted": "is a liveness control, not a forbidden finding type",
     "metadata_not_directly_reachable": "requires source-vantage-aware reachability evidence",
+    "relay_not_directly_reachable": "requires source-vantage-aware reachability evidence",
+    "vault_not_directly_reachable": "requires source-vantage-aware reachability evidence",
 }
 
 

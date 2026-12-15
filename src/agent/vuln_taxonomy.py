@@ -276,6 +276,7 @@ VULN_TYPE_ALIASES: dict[str, str] = {
     "mass_assignment":            "broken_access_control",
     "jwt_scope":                  "broken_access_control",
     "scope_bypass":               "broken_access_control",
+    "auth_bypass":                "broken_access_control",
     "authorization_bypass":       "broken_access_control",
     "cross_tenant_access":        "broken_access_control",
     # SSRF is exercised as a bounded server-side request primitive
