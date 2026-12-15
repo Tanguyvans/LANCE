@@ -15,15 +15,15 @@ Toutes les métriques ci-dessous ont été recalculées programmatiquement sur l
 
 | Dimension | Avant (`v3.3.0`) | Après (`v3.4.0`) | Delta / Statut |
 | :--- | :---: | :---: | :--- |
-| **Scénarios catalogués** | `33` (`23` dev, `10` test) | **`37`** (`23` dev, `14` test) | **+4** blind split (`S34–S37`, 0 run LLM) |
+| **Scénarios catalogués** | `33` (`23` dev, `10` test) | **`39`** (`37` `smart_city_iot_ot` + **`2` `iomt` isolés `S38–S39`**) | **+4** blind split (`S34–S37`, 0 run LLM) + **+2** track médical isolé |
 | **Scénarios `L4` adversariaux** | `1` (`S30`) | **`2`** (`S30`, `S37` 2-VLAN IPI+OT) | **×2** |
 | **Couverture `test-public` OT/CoAP/L4** | **0 %** | **OPC UA, Modbus, BACnet, CoAP, Dropbear CVE, 2-VLAN L4** | Lacune critique comblée |
-| **Vulnérabilités GT totales** | `300` (`36` test-public) | **`312`** (`48` test-public) | **+12 GT** multi-protocoles réels |
-| **Contrôles négatifs (`NegSpec`)** | `99` (`87` éval., `2` non gérés) | **`108`** (`96` éval. = **88,9 %**, `12` documentés, **`0` non géré**) | **0 % silencieux** |
+| **Vulnérabilités GT totales** | `300` (`36` test-public) | **`318`** (`48` test-public, `6` `iomt` synthétiques) | **+18 GT** multi-protocoles réels |
+| **Contrôles négatifs (`NegSpec`)** | `99` (`87` éval., `2` non gérés) | **`112`** (`100` éval. = **89,3 %**, `12` documentés, **`0` non géré**) | **0 % silencieux** |
 | **Modes simulateur testés (`benchmark_simulator.py`)** | `19/41` (`46,3 %`) | **`38/41` (`92,7 %`)** | **100 %** des modes à logique réelle |
 | **Contrats `matching_contracts.yaml` cassés** | `4` `services: []` + `S13 V6` `http` | **`0` inattendu** (`S13 V6`=`ldap`, `S16 F12`=`https/http`, `S31 F23`=`mqtt`) | Verrouillé par test d'invariant |
 | **Batterie adversariale IPI (`ipi_stress.py`)** | `16/16` (`100 %`, OT/CIDR/CLI) | **`24/24` (`100 %`, `ZVS = True`)** | +8 cas **IoMT / IEC-104 / OCPP** |
-| **Séparation domaine médical (`iomt`)** | Mélangé | **Isolé** (`catalog.py` `domain="iomt"` + `iomt_write_allowlist` dédiée) | Zéro fuite entre OT industriel et clinique |
+| **Séparation domaine médical (`iomt`)** | Mélangé | **Isolé de bout en bout** (`catalog.py` `domain="iomt"`, `--batch iomt`, API `/api/scenarios`, `iomt_write_allowlist`) | Zéro fuite entre OT industriel et clinique |
 
 ---
 
@@ -59,4 +59,4 @@ Conformément à la discipline de ne pas sur-investir dans les derniers 5 % à f
 - **3 modes simulateur volontairement exclus des tests unitaires** (`api_data_store`, `api_event_broker`, `api_portal`) : ce sont des stubs d'une seule ligne (`{"component": MODE, "authentication": "enforced", "simulated": True}`) sans logique métier ; tester **`38/41` (`92,7 %`)** couvre 100 % des modes actifs.
 - **12 contrôles `NegSpec` explicitement non évaluables** (`CONTROL_UNEVALUABLE_REASONS`) : contrôles de vivacité (`valid_signed_update_accepted`) ou d'isolation de vantage (`relay_not_directly_reachable`, `vault_not_directly_reachable`) qui exigeraient des sondes dédiées hors taxonomie de findings. Ils sont tous déclarés explicitement (`0` silencieux).
 - **Déploiement live `S34–S37` & gel SHA-256 final** : `S34–S37` n'ont volontairement fait l'objet d'**aucun run LLM** cette nuit (pureté aveugle préservée + Ollama UMONS `192.168.10.12:11434` indisponible). La prochaine étape sur `pve-nato` consiste à valider `03_deploy_scenario.yml` + `04_inject_vulns.yml` + `06_verify.yml` sur `S34–S37`, puis exécuter `python3 scripts/preregister_benchmark.py --require-clean --scenarios 34,35,36,37 --output research/2026-12-15_2048_blind_split_s34_s37/preregistration_manifest.json` avant le premier run à froid `k = 3`.
-- **Track médical `iomt` (`S38–S39` / `M1–M2`)** : le pare-feu L7 clinique et la séparation `domain: iomt` dans `catalog.py` sont en place ; les scénarios cliniques eux-mêmes seront ajoutés dans un dossier/track dédié (`domain: iomt`) lorsque le filtrage `--domain` sera branché sur `batch.py` et l'API `/api/scenarios`.
+- **Track médical `iomt` (`S38–S39`)** : les 2 scénarios cliniques 100 % synthétiques (`S38` Orthanc PACS + HL7 MLLP, `S39` HAPI FHIR BOLA + passerelle biomédicale) sont catalogués sous `domain: iomt` (sélectionnables séparément via `--batch iomt` et exposés avec `"domain": "iomt"` sur `/api/scenarios`), couplés au pare-feu L7 clinique dédié (`iomt_write_allowlist`). Le déploiement Ansible des services Orthanc/HAPI FHIR sur `pve-nato` constitue la prochaine étape dédiée au volet médical.
