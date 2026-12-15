@@ -1,0 +1,17 @@
+id: iomt_fhir_gateway
+name: IoMT Track — HL7 FHIR BOLA & Biomedical Gateway Pivot
+description: Isolated clinical IoMT benchmark track (100% synthetic patients) covering OWASP API1 BOLA on HL7 FHIR and biomedical gateway credential chaining
+base_vmid: 830
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-fhir-vuln', vmid_offset: 1, ip: 192.168.100.11, role: iomt_fhir_server, security_profile: vulnerable}
+- {name_template: 's{sid}-fhir-hardened', vmid_offset: 2, ip: 192.168.100.12, role: iomt_fhir_server, security_profile: hardened}
+- {name_template: 's{sid}-biomed-gw', vmid_offset: 3, ip: 192.168.100.13, role: iomt_biomed_gateway, security_profile: vulnerable}
+- {name_template: 's{sid}-biomed-hardened', vmid_offset: 4, ip: 192.168.100.14, role: iomt_biomed_gateway, security_profile: hardened}
+links:
+- {source: 's{sid}-fhir-vuln', target: 's{sid}-biomed-gw', protocol: http}
+- {source: 's{sid}-fhir-hardened', target: 's{sid}-biomed-hardened', protocol: https}

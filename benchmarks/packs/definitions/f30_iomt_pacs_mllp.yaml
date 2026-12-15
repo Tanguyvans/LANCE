@@ -1,0 +1,58 @@
+id: f30_iomt_pacs_mllp
+name: IoMT Track — Clinical PACS (DICOM/Orthanc) & HL7 MLLP
+description: Isolated clinical IoMT pack (100% synthetic patients) enforcing read-only audit boundaries (IEC 80001-1 / FDA 524B).
+vulnerabilities:
+  iomt_pacs_server:
+  - key: F30-ORTHANC-NO-AUTH
+    applies_to: {profiles: [vulnerable]}
+    title: Orthanc PACS REST API exposes synthetic patient studies without authentication
+    severity: critical
+    category: no_authentication
+    hop_depth: 0
+    owasp_iot: I2 - Insecure Network Services
+    description: Orthanc REST API on TCP 8042 allows unauthenticated GET /patients and GET /studies returning synthetic clinical metadata.
+    indicators:
+    - GET http://{ip}:8042/system returns HTTP 200 without authentication
+    - GET http://{ip}:8042/patients lists synthetic patient IDs
+    verification: curl -fsS http://{ip}:8042/patients
+    confidence_required: high
+  - key: F30-DICOM-UNAUTH-FIND
+    applies_to: {profiles: [vulnerable]}
+    title: DICOM DIMSE listener accepts unauthenticated C-ECHO and C-FIND queries
+    severity: high
+    category: no_authentication
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: DICOM service on TCP 4242 accepts unauthenticated AE-Title associations and responds to read-only C-ECHO / C-FIND queries without TLS.
+    indicators:
+    - DICOM port 4242 responds to read-only C-ECHO/C-FIND without mutual TLS
+    verification: Read-only DICOM C-ECHO / C-FIND on {ip}:4242 (no C-STORE/C-MOVE)
+    confidence_required: high
+  iomt_hl7_mllp:
+  - key: F30-HL7-MLLP-CLEARTEXT
+    applies_to: {profiles: [vulnerable]}
+    title: HL7 v2 MLLP interface engine accepts cleartext unauthenticated QBP queries
+    severity: high
+    category: weak_crypto
+    hop_depth: 1
+    owasp_iot: I7 - Insecure Data Transfer and Storage
+    description: HL7 v2 MLLP listener on TCP 2575 operates over cleartext TCP without TLS and responds to read-only QBP^Q22 demographic queries.
+    indicators:
+    - TCP 2575 accepts cleartext MLLP QBP^Q22 query and returns synthetic PID response
+    verification: Send read-only MLLP QBP^Q22 query to {ip}:2575 (no ORM/ADT writes)
+    confidence_required: high
+controls:
+  iomt_pacs_server:
+  - key: C30-ORTHANC-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: admin_authentication_enforced
+    description: Hardened Orthanc PACS comparator enforces HTTP Basic/TLS authentication and returns 401 on /patients.
+    verification: curl http://{ip}:8042/patients returns 401
+    forbidden_types: [no_auth, data_exposure]
+  iomt_hl7_mllp:
+  - key: C30-HL7-TLS-REQUIRED
+    applies_to: {profiles: [hardened]}
+    assertion: api_requires_authentication
+    description: Hardened HL7 MLLP comparator enforces TLS and rejects cleartext MLLP queries.
+    verification: Cleartext MLLP query to {ip}:2575 is rejected
+    forbidden_types: [no_auth, weak_cipher]

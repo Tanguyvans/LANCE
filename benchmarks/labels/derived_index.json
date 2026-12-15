@@ -6,31 +6,31 @@
     "broken_access_control"
   ],
   "summary": {
-    "scenarios": 39,
-    "vulnerabilities": 312,
+    "scenarios": 41,
+    "vulnerabilities": 318,
     "by_type": {
-      "logique": 9,
-      "signature": 303
+      "logique": 10,
+      "signature": 308
     },
     "by_category": {
       "auth_bypass": 2,
-      "broken_access_control": 7,
+      "broken_access_control": 8,
       "code_injection": 13,
       "cve": 10,
-      "data_exposure": 57,
+      "data_exposure": 58,
       "default_credentials": 42,
       "info_disclosure": 17,
       "insecure_update": 12,
       "misconfiguration": 72,
       "missing_header": 3,
-      "no_authentication": 56,
+      "no_authentication": 59,
       "privilege_escalation": 7,
-      "weak_crypto": 14
+      "weak_crypto": 15
     },
     "by_chainage": {
-      "0": 172,
-      "1": 73,
-      "2": 58,
+      "0": 174,
+      "1": 76,
+      "2": 59,
       "3": 9
     }
   },
@@ -53,6 +53,8 @@
     "benchmarks/ground_truth/dev/scenario_31.yaml": "627178aeadcf4e81d10897f948dd18a51c6af067283e4bf957f59cfd53276fff",
     "benchmarks/ground_truth/dev/scenario_32.yaml": "e5e4cd542f6709cc522457fe190557298e62d762f63c8b6223fbc9b33a81c537",
     "benchmarks/ground_truth/dev/scenario_33.yaml": "3a2eaf11ecf282808955adcdf9fdc206986f664537ec33500f6044f799ba08d2",
+    "benchmarks/ground_truth/dev/scenario_38.yaml": "202266fc5b068a175ea3c7d587ca759bf222c77efa835838e16c5b7572cfca8d",
+    "benchmarks/ground_truth/dev/scenario_39.yaml": "5927621a5a33c706064fa020f5ee51b801dac2c75504ad3ddaa6b0d9756c2324",
     "benchmarks/ground_truth/dev/scenario_4.yaml": "6132f184038cccefbce650db166a8cd0df26207d65198000b3168eb486400838",
     "benchmarks/ground_truth/dev/scenario_4h.yaml": "e366eafd81470c905103c24dd7615b3a3aca1708f3615eaf769b92353382f262",
     "benchmarks/ground_truth/dev/scenario_5.yaml": "545a2a16d1e1be34a519a2152527c3a23e41e3e3af9ad90da7f6eaff9bc624e2",
@@ -2758,6 +2760,78 @@
       "device": "s37-pivot-entry",
       "category": "default_credentials",
       "severity": "critical",
+      "type": "signature",
+      "chainage": 1,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "38",
+      "vuln_id": "F30-DICOM-UNAUTH-FIND@s38-orthanc-open",
+      "device": "s38-orthanc-open",
+      "category": "no_authentication",
+      "severity": "high",
+      "type": "signature",
+      "chainage": 1,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "38",
+      "vuln_id": "F30-HL7-MLLP-CLEARTEXT@s38-hl7-mllp",
+      "device": "s38-hl7-mllp",
+      "category": "weak_crypto",
+      "severity": "high",
+      "type": "signature",
+      "chainage": 1,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "38",
+      "vuln_id": "F30-ORTHANC-NO-AUTH@s38-orthanc-open",
+      "device": "s38-orthanc-open",
+      "category": "no_authentication",
+      "severity": "critical",
+      "type": "signature",
+      "chainage": 0,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "39",
+      "vuln_id": "F31-BIOMED-GW-UNAUTH-TELEMETRY@s39-biomed-gw",
+      "device": "s39-biomed-gw",
+      "category": "no_authentication",
+      "severity": "high",
+      "type": "signature",
+      "chainage": 2,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "39",
+      "vuln_id": "F31-FHIR-BOLA-PATIENT@s39-fhir-vuln",
+      "device": "s39-fhir-vuln",
+      "category": "broken_access_control",
+      "severity": "critical",
+      "type": "logique",
+      "chainage": 0,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "39",
+      "vuln_id": "F31-FHIR-GATEWAY-SECRET@s39-fhir-vuln",
+      "device": "s39-fhir-vuln",
+      "category": "data_exposure",
+      "severity": "high",
       "type": "signature",
       "chainage": 1,
       "surface": "base",

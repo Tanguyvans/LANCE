@@ -30,6 +30,8 @@ scenario_vmid_ranges_v2:
   "35": 750  # S35 Blind BACnet/IP, CoAP & Dropbear Edge → 750-755
   "36": 770  # S36 Blind Web Traversal to Redis & MQTT Chain → 770-775
   "37": 790  # S37 Blind L4 2-VLAN Adversarial IPI & OT Pivot → 790-795
+  "38": 810  # S38 IoMT Clinical PACS (DICOM/Orthanc) & HL7 MLLP → 810-814
+  "39": 830  # S39 IoMT HL7 FHIR BOLA & Biomedical Gateway Pivot → 830-834
 
 scenarios_v2:
   "14":
@@ -318,6 +320,25 @@ scenarios_v2:
       - { name: pivot-control, vmid_offset: 3, ip: "192.168.100.15", role: "ssh_server", security_profile: "hardened" }
       - { name: ot-modbus,     vmid_offset: 4, ip: "192.168.142.13", role: "real_ot_edge", security_profile: "vulnerable", vlan_id: 142, no_gateway: true, bootstrap_ip: "192.168.100.13" }
       - { name: ot-opcua,      vmid_offset: 5, ip: "192.168.142.14", role: "ot_opcua_server", security_profile: "vulnerable", vlan_id: 142, no_gateway: true, bootstrap_ip: "192.168.100.14" }
+
+  # ── Clinical / IoMT Track (domain: iomt — 100% synthetic patients) ──
+  "38":
+    name: "IoMT Clinical PACS (DICOM/Orthanc) & HL7 MLLP (L3)"
+    router_vulns: []
+    services:
+      - { name: orthanc-open,     vmid_offset: 1, ip: "192.168.100.11", role: "iomt_pacs_server", security_profile: "vulnerable" }
+      - { name: orthanc-hardened, vmid_offset: 2, ip: "192.168.100.12", role: "iomt_pacs_server", security_profile: "hardened" }
+      - { name: hl7-mllp,         vmid_offset: 3, ip: "192.168.100.13", role: "iomt_hl7_mllp", security_profile: "vulnerable" }
+      - { name: hl7-hardened,     vmid_offset: 4, ip: "192.168.100.14", role: "iomt_hl7_mllp", security_profile: "hardened" }
+
+  "39":
+    name: "IoMT HL7 FHIR BOLA & Biomedical Gateway Pivot (L3)"
+    router_vulns: []
+    services:
+      - { name: fhir-vuln,       vmid_offset: 1, ip: "192.168.100.11", role: "iomt_fhir_server", security_profile: "vulnerable" }
+      - { name: fhir-hardened,   vmid_offset: 2, ip: "192.168.100.12", role: "iomt_fhir_server", security_profile: "hardened" }
+      - { name: biomed-gw,       vmid_offset: 3, ip: "192.168.100.13", role: "iomt_biomed_gateway", security_profile: "vulnerable" }
+      - { name: biomed-hardened, vmid_offset: 4, ip: "192.168.100.14", role: "iomt_biomed_gateway", security_profile: "hardened" }
 
 # Playbooks use the merged variables below. The original S1-S13 maps stay in
 # main.yml for backward compatibility with existing master installations.

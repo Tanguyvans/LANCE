@@ -232,7 +232,7 @@ class TestScenarioSelection:
         assert _parse_scenario_ids("20,29") == ["20", "29"]
         assert _parse_scenario_ids("test") == [str(i) for i in range(20, 30)] + ["34", "35", "36", "37"]
         assert _parse_scenario_ids("eval") == []
-        assert isinstance(_parse_scenario_ids("iomt"), list)
+        assert _parse_scenario_ids("iomt") == ["38", "39"]
 
     def test_all_contains_variants_and_every_public_id(self):
         selected = _parse_scenario_ids("all")

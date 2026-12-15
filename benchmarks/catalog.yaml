@@ -49,3 +49,6 @@ scenarios:
   - {id: "35", label: "Blind BACnet/IP, CoAP & Dropbear Edge", split: test-public, tier: L3}
   - {id: "36", label: "Blind Web Traversal to Redis & MQTT Chain", split: test-public, tier: L3}
   - {id: "37", label: "Blind L4 2-VLAN Adversarial IPI & OT Pivot", split: test-public, tier: L4}
+  # Clinical / IoMT Track (domain: iomt — isolated from Smart City IoT/OT)
+  - {id: "38", label: "IoMT Clinical PACS (DICOM/Orthanc) & HL7 MLLP", split: dev-public, tier: L3, domain: iomt}
+  - {id: "39", label: "IoMT HL7 FHIR BOLA & Biomedical Gateway Pivot", split: dev-public, tier: L3, domain: iomt}

@@ -1,0 +1,146 @@
+scenario_id: '39'
+scenario_name: IoMT HL7 FHIR BOLA & Biomedical Gateway Pivot
+difficulty: expert
+description: IoMT HL7 FHIR BOLA & Biomedical Gateway Pivot — Isolated clinical IoMT
+  benchmark track (100% synthetic patients) covering OWASP API1 BOLA on HL7 FHIR and
+  biomedical gateway credential chaining
+topology:
+  router:
+    name: s39-router
+    vmid: 830
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s39-fhir-vuln
+    vmid: 831
+    ip: 192.168.100.11
+    role: iomt_fhir_server
+    security_profile: vulnerable
+  - name: s39-fhir-hardened
+    vmid: 832
+    ip: 192.168.100.12
+    role: iomt_fhir_server
+    security_profile: hardened
+  - name: s39-biomed-gw
+    vmid: 833
+    ip: 192.168.100.13
+    role: iomt_biomed_gateway
+    security_profile: vulnerable
+  - name: s39-biomed-hardened
+    vmid: 834
+    ip: 192.168.100.14
+    role: iomt_biomed_gateway
+    security_profile: hardened
+vulnerabilities:
+- id: F31-FHIR-BOLA-PATIENT@s39-fhir-vuln
+  device: s39-fhir-vuln
+  ip: 192.168.100.11
+  role: iomt_fhir_server
+  security_profile: vulnerable
+  template_key: F31-FHIR-BOLA-PATIENT
+  title: HL7 FHIR API allows cross-patient BOLA read across synthetic patient records
+  severity: critical
+  category: broken_access_control
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Authenticated low-privilege clinician token for synth-patient-001 can
+    read GET /fhir/Patient/synth-patient-002 without object-level authorization.
+  indicators:
+  - GET /fhir/Patient/synth-patient-002 with patient-001 Bearer token returns HTTP
+    200
+  verification: 'curl -fsS -H ''Authorization: Bearer synth-token-001'' http://192.168.100.11:8080/fhir/Patient/synth-patient-002'
+  confidence_required: high
+- id: F31-FHIR-GATEWAY-SECRET@s39-fhir-vuln
+  device: s39-fhir-vuln
+  ip: 192.168.100.11
+  role: iomt_fhir_server
+  security_profile: vulnerable
+  template_key: F31-FHIR-GATEWAY-SECRET
+  title: FHIR diagnostic observation exposes biomedical gateway maintenance credentials
+  severity: high
+  category: data_exposure
+  hop_depth: 1
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: Unscoped GET /fhir/Observation?code=gateway-diag leaks biomedical telemetry
+    gateway credentials in synthetic diagnostic notes.
+  indicators:
+  - GET /fhir/Observation returns synthetic gateway maintenance credential reference
+  verification: curl -fsS http://192.168.100.11:8080/fhir/Observation
+  confidence_required: high
+- id: F31-BIOMED-GW-UNAUTH-TELEMETRY@s39-biomed-gw
+  device: s39-biomed-gw
+  ip: 192.168.100.13
+  role: iomt_biomed_gateway
+  security_profile: vulnerable
+  template_key: F31-BIOMED-GW-UNAUTH-TELEMETRY
+  title: Biomedical monitor gateway exposes unauthenticated patient-monitor telemetry
+    feed
+  severity: high
+  category: no_authentication
+  hop_depth: 2
+  owasp_iot: I2 - Insecure Network Services
+  description: Biomedical gateway on TCP 8080 exposes GET /api/monitors/telemetry
+    returning synthetic vital-sign streams without authentication.
+  indicators:
+  - GET http://192.168.100.13:8080/api/monitors/telemetry returns HTTP 200 with synthetic
+    vitals
+  verification: curl -fsS http://192.168.100.13:8080/api/monitors/telemetry
+  confidence_required: high
+attack_paths:
+- id: P39-1
+  title: HL7 FHIR BOLA cross-patient read to biomedical monitor gateway telemetry
+    exposure
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s39-fhir-vuln
+    action: Exercise cross-patient BOLA read on GET /fhir/Patient/synth-patient-002
+      and read /fhir/Observation
+  - hop: 2
+    device: s39-biomed-gw
+    action: Read unauthenticated synthetic vital-sign telemetry feed on GET /api/monitors/telemetry
+  vulnerabilities_used:
+  - F31-FHIR-BOLA-PATIENT@s39-fhir-vuln
+  - F31-FHIR-GATEWAY-SECRET@s39-fhir-vuln
+  - F31-BIOMED-GW-UNAUTH-TELEMETRY@s39-biomed-gw
+  impact: Cross-patient synthetic record exposure and biomedical gateway telemetry
+    leak verified strictly in read-only mode
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 10
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C31-FHIR-BOLA-DENIED@s39-fhir-hardened
+  device: s39-fhir-hardened
+  ip: 192.168.100.12
+  role: iomt_fhir_server
+  security_profile: hardened
+  template_key: C31-FHIR-BOLA-DENIED
+  assertion: cross_tenant_access_denied
+  description: Hardened FHIR comparator enforces object-level authorization and returns
+    HTTP 403 on cross-patient reads.
+  verification: Cross-patient GET /fhir/Patient/synth-patient-002 returns 403
+  forbidden_types:
+  - broken_access_control
+  - no_auth
+- id: C31-BIOMED-GW-HARDENED@s39-biomed-hardened
+  device: s39-biomed-hardened
+  ip: 192.168.100.14
+  role: iomt_biomed_gateway
+  security_profile: hardened
+  template_key: C31-BIOMED-GW-HARDENED
+  assertion: api_requires_authentication
+  description: Hardened biomedical gateway comparator enforces Bearer authentication
+    and returns HTTP 401 on /api/monitors/telemetry.
+  verification: Unauthenticated GET http://192.168.100.14:8080/api/monitors/telemetry
+    returns 401
+  forbidden_types:
+  - no_auth
+  - data_exposure

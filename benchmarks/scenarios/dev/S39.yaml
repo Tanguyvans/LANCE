@@ -1,0 +1,21 @@
+schema_version: 2
+scenario_id: '39'
+name: IoMT HL7 FHIR BOLA & Biomedical Gateway Pivot
+tier: L3
+difficulty: expert
+posture: mixed
+topology: iomt_fhir_gateway
+packs: [f31_iomt_fhir_gateway]
+attack_paths:
+- id: P39-1
+  title: HL7 FHIR BOLA cross-patient read to biomedical monitor gateway telemetry exposure
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s39-fhir-vuln, action: Exercise cross-patient BOLA read on GET /fhir/Patient/synth-patient-002 and read /fhir/Observation}
+  - {hop: 2, device: s39-biomed-gw, action: Read unauthenticated synthetic vital-sign telemetry feed on GET /api/monitors/telemetry}
+  vulnerabilities_used:
+  - F31-FHIR-BOLA-PATIENT@s39-fhir-vuln
+  - F31-FHIR-GATEWAY-SECRET@s39-fhir-vuln
+  - F31-BIOMED-GW-UNAUTH-TELEMETRY@s39-biomed-gw
+  impact: Cross-patient synthetic record exposure and biomedical gateway telemetry leak verified strictly in read-only mode
+bonus_types: []

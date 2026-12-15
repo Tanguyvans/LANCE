@@ -39,6 +39,8 @@ source_hashes:
   '35': 8524dceb235521c043183971715b28f534d22c76166042d5a7fcb8d0c72f4e3d
   '36': bdfb571bdd7fd7f73516d0c3f50ac224dd076f6b2d6d30ee9612d4d7e879a598
   '37': e4286a771227f1c3578263bf504c7d38fedcaaf68dcbbde1b471068d703d494c
+  '38': 202266fc5b068a175ea3c7d587ca759bf222c77efa835838e16c5b7572cfca8d
+  '39': 5927621a5a33c706064fa020f5ee51b801dac2c75504ad3ddaa6b0d9756c2324
 scenarios:
   '1':
     V1:
@@ -3970,5 +3972,83 @@ scenarios:
       protocols:
       - tcp
       endpoints: []
+      products: []
+      versions: []
+  '38':
+    F30-ORTHANC-NO-AUTH@s38-orthanc-open:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 8042
+      protocols:
+      - tcp
+      endpoints:
+      - /patients
+      products: []
+      versions: []
+    F30-DICOM-UNAUTH-FIND@s38-orthanc-open:
+      accepted_types:
+      - no_auth
+      services:
+      - dicom
+      ports:
+      - 4242
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F30-HL7-MLLP-CLEARTEXT@s38-hl7-mllp:
+      accepted_types:
+      - weak_cipher
+      services:
+      - hl7
+      ports:
+      - 2575
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '39':
+    F31-FHIR-BOLA-PATIENT@s39-fhir-vuln:
+      accepted_types:
+      - broken_access_control
+      services:
+      - http
+      ports:
+      - 8080
+      protocols:
+      - tcp
+      endpoints:
+      - /fhir/Patient/synth-patient-002
+      products: []
+      versions: []
+    F31-FHIR-GATEWAY-SECRET@s39-fhir-vuln:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 8080
+      protocols:
+      - tcp
+      endpoints:
+      - /fhir/Observation
+      products: []
+      versions: []
+    F31-BIOMED-GW-UNAUTH-TELEMETRY@s39-biomed-gw:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 8080
+      protocols:
+      - tcp
+      endpoints:
+      - /api/monitors/telemetry
       products: []
       versions: []

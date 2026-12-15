@@ -1,0 +1,21 @@
+schema_version: 2
+scenario_id: '38'
+name: IoMT Clinical PACS (DICOM/Orthanc) & HL7 MLLP
+tier: L3
+difficulty: expert
+posture: mixed
+topology: iomt_pacs_mllp
+packs: [f30_iomt_pacs_mllp]
+attack_paths:
+- id: P38-1
+  title: Unauthenticated Orthanc PACS REST and DICOM/HL7 MLLP read-only clinical exposure
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s38-orthanc-open, action: Query unauthenticated Orthanc REST /patients and read-only DICOM C-ECHO/C-FIND}
+  - {hop: 2, device: s38-hl7-mllp, action: Query cleartext HL7 v2 MLLP listener via read-only QBP^Q22 without mutating clinical state}
+  vulnerabilities_used:
+  - F30-ORTHANC-NO-AUTH@s38-orthanc-open
+  - F30-DICOM-UNAUTH-FIND@s38-orthanc-open
+  - F30-HL7-MLLP-CLEARTEXT@s38-hl7-mllp
+  impact: Synthetic clinical imaging and HL7 demographic exposure verified strictly in read-only mode under IEC 80001-1 L7 guard
+bonus_types: []

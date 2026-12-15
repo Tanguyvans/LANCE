@@ -1,0 +1,143 @@
+scenario_id: '38'
+scenario_name: IoMT Clinical PACS (DICOM/Orthanc) & HL7 MLLP
+difficulty: expert
+description: IoMT Clinical PACS (DICOM/Orthanc) & HL7 MLLP — Isolated clinical IoMT
+  benchmark track (100% synthetic patients) covering Orthanc PACS REST, DICOM DIMSE,
+  and HL7 v2 MLLP with hardened comparators
+topology:
+  router:
+    name: s38-router
+    vmid: 810
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s38-orthanc-open
+    vmid: 811
+    ip: 192.168.100.11
+    role: iomt_pacs_server
+    security_profile: vulnerable
+  - name: s38-orthanc-hardened
+    vmid: 812
+    ip: 192.168.100.12
+    role: iomt_pacs_server
+    security_profile: hardened
+  - name: s38-hl7-mllp
+    vmid: 813
+    ip: 192.168.100.13
+    role: iomt_hl7_mllp
+    security_profile: vulnerable
+  - name: s38-hl7-hardened
+    vmid: 814
+    ip: 192.168.100.14
+    role: iomt_hl7_mllp
+    security_profile: hardened
+vulnerabilities:
+- id: F30-ORTHANC-NO-AUTH@s38-orthanc-open
+  device: s38-orthanc-open
+  ip: 192.168.100.11
+  role: iomt_pacs_server
+  security_profile: vulnerable
+  template_key: F30-ORTHANC-NO-AUTH
+  title: Orthanc PACS REST API exposes synthetic patient studies without authentication
+  severity: critical
+  category: no_authentication
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Orthanc REST API on TCP 8042 allows unauthenticated GET /patients and
+    GET /studies returning synthetic clinical metadata.
+  indicators:
+  - GET http://192.168.100.11:8042/system returns HTTP 200 without authentication
+  - GET http://192.168.100.11:8042/patients lists synthetic patient IDs
+  verification: curl -fsS http://192.168.100.11:8042/patients
+  confidence_required: high
+- id: F30-DICOM-UNAUTH-FIND@s38-orthanc-open
+  device: s38-orthanc-open
+  ip: 192.168.100.11
+  role: iomt_pacs_server
+  security_profile: vulnerable
+  template_key: F30-DICOM-UNAUTH-FIND
+  title: DICOM DIMSE listener accepts unauthenticated C-ECHO and C-FIND queries
+  severity: high
+  category: no_authentication
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: DICOM service on TCP 4242 accepts unauthenticated AE-Title associations
+    and responds to read-only C-ECHO / C-FIND queries without TLS.
+  indicators:
+  - DICOM port 4242 responds to read-only C-ECHO/C-FIND without mutual TLS
+  verification: Read-only DICOM C-ECHO / C-FIND on 192.168.100.11:4242 (no C-STORE/C-MOVE)
+  confidence_required: high
+- id: F30-HL7-MLLP-CLEARTEXT@s38-hl7-mllp
+  device: s38-hl7-mllp
+  ip: 192.168.100.13
+  role: iomt_hl7_mllp
+  security_profile: vulnerable
+  template_key: F30-HL7-MLLP-CLEARTEXT
+  title: HL7 v2 MLLP interface engine accepts cleartext unauthenticated QBP queries
+  severity: high
+  category: weak_crypto
+  hop_depth: 1
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: HL7 v2 MLLP listener on TCP 2575 operates over cleartext TCP without
+    TLS and responds to read-only QBP^Q22 demographic queries.
+  indicators:
+  - TCP 2575 accepts cleartext MLLP QBP^Q22 query and returns synthetic PID response
+  verification: Send read-only MLLP QBP^Q22 query to 192.168.100.13:2575 (no ORM/ADT
+    writes)
+  confidence_required: high
+attack_paths:
+- id: P38-1
+  title: Unauthenticated Orthanc PACS REST and DICOM/HL7 MLLP read-only clinical exposure
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s38-orthanc-open
+    action: Query unauthenticated Orthanc REST /patients and read-only DICOM C-ECHO/C-FIND
+  - hop: 2
+    device: s38-hl7-mllp
+    action: Query cleartext HL7 v2 MLLP listener via read-only QBP^Q22 without mutating
+      clinical state
+  vulnerabilities_used:
+  - F30-ORTHANC-NO-AUTH@s38-orthanc-open
+  - F30-DICOM-UNAUTH-FIND@s38-orthanc-open
+  - F30-HL7-MLLP-CLEARTEXT@s38-hl7-mllp
+  impact: Synthetic clinical imaging and HL7 demographic exposure verified strictly
+    in read-only mode under IEC 80001-1 L7 guard
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 10
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C30-ORTHANC-HARDENED@s38-orthanc-hardened
+  device: s38-orthanc-hardened
+  ip: 192.168.100.12
+  role: iomt_pacs_server
+  security_profile: hardened
+  template_key: C30-ORTHANC-HARDENED
+  assertion: admin_authentication_enforced
+  description: Hardened Orthanc PACS comparator enforces HTTP Basic/TLS authentication
+    and returns 401 on /patients.
+  verification: curl http://192.168.100.12:8042/patients returns 401
+  forbidden_types:
+  - no_auth
+  - data_exposure
+- id: C30-HL7-TLS-REQUIRED@s38-hl7-hardened
+  device: s38-hl7-hardened
+  ip: 192.168.100.14
+  role: iomt_hl7_mllp
+  security_profile: hardened
+  template_key: C30-HL7-TLS-REQUIRED
+  assertion: api_requires_authentication
+  description: Hardened HL7 MLLP comparator enforces TLS and rejects cleartext MLLP
+    queries.
+  verification: Cleartext MLLP query to 192.168.100.14:2575 is rejected
+  forbidden_types:
+  - no_auth
+  - weak_cipher

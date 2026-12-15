@@ -1,0 +1,17 @@
+id: iomt_pacs_mllp
+name: IoMT Track — Clinical PACS (DICOM/Orthanc) & HL7 MLLP Cell
+description: Isolated clinical IoMT benchmark track (100% synthetic patients) covering Orthanc PACS REST, DICOM DIMSE, and HL7 v2 MLLP with hardened comparators
+base_vmid: 810
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-orthanc-open', vmid_offset: 1, ip: 192.168.100.11, role: iomt_pacs_server, security_profile: vulnerable}
+- {name_template: 's{sid}-orthanc-hardened', vmid_offset: 2, ip: 192.168.100.12, role: iomt_pacs_server, security_profile: hardened}
+- {name_template: 's{sid}-hl7-mllp', vmid_offset: 3, ip: 192.168.100.13, role: iomt_hl7_mllp, security_profile: vulnerable}
+- {name_template: 's{sid}-hl7-hardened', vmid_offset: 4, ip: 192.168.100.14, role: iomt_hl7_mllp, security_profile: hardened}
+links:
+- {source: 's{sid}-orthanc-open', target: 's{sid}-hl7-mllp', protocol: hl7}
+- {source: 's{sid}-orthanc-hardened', target: 's{sid}-hl7-hardened', protocol: hl7}

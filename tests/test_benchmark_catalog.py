@@ -17,9 +17,9 @@ from src.benchmark.catalog import (
 )
 
 # Release expectations live in tests, not in the catalogue loader.
-DEV_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 20)) + ("30", "31", "32", "33")
+DEV_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 20)) + ("30", "31", "32", "33", "38", "39")
 TEST_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(20, 30)) + ("34", "35", "36", "37")
-PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 38))
+PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 40))
 SEALED_SCENARIO_IDS = ()
 
 
@@ -34,7 +34,7 @@ def _catalog_copy(tmp_path: Path) -> tuple[Path, dict]:
 def test_default_catalog_has_exact_development_and_public_test_splits():
     catalog = load_catalog()
 
-    assert [scenario.id for scenario in catalog.scenarios] == [str(i) for i in range(1, 38)]
+    assert [scenario.id for scenario in catalog.scenarios] == [str(i) for i in range(1, 40)]
     assert [scenario.id for scenario in catalog.for_split(DEV_PUBLIC)] == list(DEV_PUBLIC_SCENARIO_IDS)
     assert [scenario.id for scenario in catalog.for_split(TEST_PUBLIC)] == list(TEST_PUBLIC_SCENARIO_IDS)
     assert [scenario.id for scenario in catalog.for_split(EVAL_SEALED)] == list(SEALED_SCENARIO_IDS)
@@ -68,9 +68,12 @@ def test_catalog_selectors_are_stable_and_deduplicate_ids():
     assert "35" in [item.id for item in catalog.for_tier("L3")]
     assert "36" in [item.id for item in catalog.for_tier("L3")]
     assert [item.id for item in catalog.resolve_selector("24,25,24")] == ["24", "25"]
-    assert len(catalog.resolve_selector("all")) == 37
+    assert len(catalog.resolve_selector("all")) == 39
     assert len(catalog.for_domain("smart_city_iot_ot")) == 37
-    assert catalog.for_domain("iomt") == ()
+    assert [item.id for item in catalog.for_domain("iomt")] == ["38", "39"]
+    assert [item.id for item in catalog.resolve_selector("iomt")] == ["38", "39"]
+    assert len(catalog.resolve_selector("dev", domain="smart_city_iot_ot")) == 23
+    assert [item.id for item in catalog.resolve_selector("dev", domain="iomt")] == ["38", "39"]
 
 
 def test_current_release_declares_no_sealed_profiles():
