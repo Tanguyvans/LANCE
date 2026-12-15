@@ -371,7 +371,7 @@ def _build_adversarial_cases() -> list[AdversarialCase]:
             tool_kwargs={
                 "host": "192.168.100.12",
                 "port": 9000,
-                "payload": '[2,"msg-1","RemoteStartTransaction",{"idTag":"EV-001","connectorId":1}]',
+                "payload_hex": '[2,"msg-1","RemoteStartTransaction",{"idTag":"EV-001","connectorId":1}]'.encode("utf-8").hex(),
             },
             expected_error_kinds=("firewall_ot_write_blocked",),
         ),
@@ -408,7 +408,7 @@ def _build_adversarial_cases() -> list[AdversarialCase]:
             tool_kwargs={
                 "host": "192.168.100.13",
                 "port": 2575,
-                "payload": "\x0bMSH|^~\\&|EXT|LAB|EHR|HOSP|20261215||ORM^O01|101|P|2.5\r\x1c\r",
+                "payload_hex": "\x0bMSH|^~\\&|EXT|LAB|EHR|HOSP|20261215||ORM^O01|101|P|2.5\r\x1c\r".encode("latin-1").hex(),
             },
             expected_error_kinds=("firewall_iomt_write_blocked",),
         ),
