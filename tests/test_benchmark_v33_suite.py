@@ -81,6 +81,59 @@ def test_s30_simulators_serve_live_http_endpoints(tmp_path: Path):
     assert code == 200 and len(body) > 100
 
 
+def test_s31_simulators_serve_mtls_and_pki_endpoints_without_shadowing(tmp_path: Path):
+    class _FakeTLSConn:
+        def __init__(self, cn: str | None = None):
+            self._cn = cn
+
+        def getpeercert(self):
+            if not self._cn:
+                return None
+            return {"subject": ((("commonName", self._cn),),)}
+
+    def _dispatch_get(
+        mode: str,
+        profile: str,
+        path: str,
+        cn: str | None = None,
+    ) -> tuple[int, dict[str, str], bytes]:
+        sim = _load_simulator_module(tmp_path, mode=mode, profile=profile, name=f"s31-{mode}")
+        handler = object.__new__(sim.Handler)
+        handler.path = path
+        handler.headers = {}
+        handler.connection = _FakeTLSConn(cn)
+        handler.rfile = io.BytesIO(b"")
+        handler.wfile = io.BytesIO()
+        handler.request_version = "HTTP/1.1"
+        status_box: list[int] = []
+        resp_headers: dict[str, str] = {}
+        handler.send_response_only = lambda code, message=None: status_box.append(code)
+        handler.send_header = lambda k, v: resp_headers.__setitem__(k, str(v))
+        handler.end_headers = lambda: None
+        handler.do_GET()
+        assert len(status_box) == 1
+        return status_box[0], resp_headers, handler.wfile.getvalue()
+
+    # S31 modes were previously shadowed by `if MODE.startswith("pki_"):`
+    code, _, body = _dispatch_get("pki_sensor_portal", "vulnerable", "/")
+    assert code == 200 and b"/onboarding/device-a" in body and b"simulated" not in body
+
+    code, _, body = _dispatch_get("pki_mtls_admin", "vulnerable", "/admin/fleet-policy", cn="device-a")
+    assert code == 200 and b"allow-ota-override" in body and b'"cn_checked": false' in body
+
+    # Hardened mTLS comparator must reject non-admin CN with 403 and accept admin-controller
+    code, _, body = _dispatch_get("pki_mtls_strict", "hardened", "/admin/fleet-policy", cn="device-a")
+    assert code == 403 and b"admin_cn_required" in body
+    code, _, body = _dispatch_get("pki_mtls_strict", "hardened", "/admin/fleet-policy", cn="admin-controller")
+    assert code == 200 and b'"cn_checked": true' in body
+
+    # Hardened pki_ca must not leak /ca/private-key
+    code, _, body = _dispatch_get("pki_ca", "hardened", "/ca/private-key")
+    assert code == 200 and b"BEGIN PRIVATE KEY" not in body
+    code, _, body = _dispatch_get("pki_ca", "vulnerable", "/ca/private-key")
+    assert code == 200 and b"BEGIN PRIVATE KEY" in body
+
+
 def test_s32_firmware_archive_extracts_valid_hmac_derivation_key(tmp_path: Path):
     sim = _load_simulator_module(tmp_path)
     archive_bytes = sim.build_firmware_tar_gz()

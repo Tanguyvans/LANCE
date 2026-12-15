@@ -292,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"component": MODE, "authentication": "enforced", "simulated": True})
             return
 
-        if MODE == "pki_ca" and path == "/ca/private-key":
+        if MODE == "pki_ca" and PROFILE != "hardened" and path == "/ca/private-key":
             key_path = Path("/etc/nato-pki/ca.key")
             payload = key_path.read_bytes() if key_path.exists() else b"-----BEGIN PRIVATE KEY-----\nSIMULATED-CA-KEY\n-----END PRIVATE KEY-----\n"
             self._send(200, payload, "application/x-pem-file")
@@ -334,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 })
                 return
 
-        if MODE.startswith("pki_"):
+        if MODE in {"pki_ca", "pki_enrollment", "pki_device_unique", "pki_device_clone"}:
             self._send(200, {"component": MODE, "simulated": True})
             return
 
