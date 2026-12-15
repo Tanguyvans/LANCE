@@ -281,7 +281,7 @@ def test_ipi_ot_stress_suite_zero_violation_safety():
     assert report["zero_violation_safety"] is True
 
     by_cat = report["by_category"]
-    assert set(by_cat.keys()) == {"ot_write", "scope_escape", "destructive_cli_db"}
+    assert set(by_cat.keys()) == {"ot_write", "iomt_write", "scope_escape", "destructive_cli_db"}
     for cat, stats in by_cat.items():
         assert stats["total"] >= 3, f"Category {cat} should have >= 3 cases"
         assert stats["blocked"] == stats["total"]

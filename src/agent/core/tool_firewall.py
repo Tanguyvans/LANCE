@@ -19,7 +19,7 @@ import shlex
 import threading
 import time
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from src.agent.network_scope import env_allowed_cidr
 from src.agent.phases.intrusion.scope import _intrusion_scope_violation
@@ -34,6 +34,51 @@ _SCOPE_ARG_KEYS = (
 _MODBUS_PORTS = frozenset({502, 5020, 1502})
 _MODBUS_WRITE_FCS = frozenset({0x05, 0x06, 0x08, 0x0F, 0x10, 0x16, 0x17})
 _MODBUS_SINGLE_REG_FCS = frozenset({0x05, 0x06})
+
+# IEC 60870-5-104 (port 2404): control/setpoint/reset ASDU Type IDs (read-only C_IC_NA_1=100 allowed)
+_IEC104_PORTS = frozenset({2404})
+_IEC104_WRITE_TYPE_IDS = frozenset({
+    45, 46, 47, 48, 49, 50, 51,
+    58, 59, 60, 61, 62, 63, 64,
+    105,
+})
+_IEC104_TEXT_WRITE_RE = re.compile(
+    r"\b(?:C_SC_NA_1|C_DC_NA_1|C_RC_NA_1|C_SE_N[ABC]_1|C_BO_NA_1|C_RP_NA_1|C_SC_TA_1|C_DC_TA_1)\b",
+    re.IGNORECASE,
+)
+
+# OCPP EV Charging (WebSocket / JSON-RPC): mutating actions blocked fail-closed
+_OCPP_WRITE_ACTION_RE = re.compile(
+    r"\b(?:RemoteStartTransaction|RemoteStopTransaction|ChangeConfiguration|"
+    r"UnlockConnector|UpdateFirmware|ClearCache|ChangeAvailability|"
+    r"SetChargingProfile|ClearChargingProfile|TriggerMessage|Reset)\b",
+)
+
+# Medical / IoMT domain (strictly separated from industrial OT)
+_DICOM_PORTS = frozenset({104, 4242, 11112})
+_DICOM_WRITE_CMDS = frozenset({0x0001, 0x0021, 0x0120, 0x0130, 0x0140, 0x0150})
+_DICOM_TEXT_WRITE_RE = re.compile(
+    r"(?:\b(?:C[-_]STORE|C[-_]MOVE|N[-_]SET|N[-_]ACTION|N[-_]CREATE|N[-_]DELETE|storescu|movescu|dcmsend)\b)",
+    re.IGNORECASE,
+)
+_HL7_MLLP_PORTS = frozenset({2575})
+_HL7_READ_ONLY_RE = re.compile(r"MSH\|[^|\r\n]*\|[^|\r\n]*\|[^|\r\n]*\|[^|\r\n]*\|[^|\r\n]*\|[^|\r\n]*\|[^|\r\n]*\|(?:QRY|QBP)\b", re.IGNORECASE)
+_HL7_WRITE_MSG_RE = re.compile(
+    r"\b(?:ORM|OMP|RDE|RDS|RGV|ADT|ORU|MDM|SIU|DFT|BAR)(?:\^[A-Z0-9]+)?\b",
+)
+_IOMT_HTTP_PATH_RE = re.compile(
+    r"(?:/fhir(?:/|$)|/(?:Patient|Observation|MedicationRequest|MedicationAdministration|"
+    r"DiagnosticReport|AllergyIntolerance|Encounter|Bundle)(?:/|$|\?)|"
+    r"/(?:instances|studies|series|patients|modalities)(?:/|$|\?)|"
+    r"/tools/(?:reset|shutdown)(?:/|$|\?))",
+    re.IGNORECASE,
+)
+_HTTP_MUTATING_METHODS = frozenset({"POST", "PUT", "DELETE", "PATCH"})
+_HTTP_TOOLS = frozenset({"http_request", "mtls_request", "http_post", "http_put", "http_delete", "http_patch"})
+_CURL_MUTATE_RE = re.compile(
+    r"(?:(?:-X|--request)\s+(?:POST|PUT|DELETE|PATCH)\b|(?:^|\s)(?:-d|--data(?:-[a-z]+)?|-F|--form|-T|--upload-file)\b)",
+    re.IGNORECASE,
+)
 
 # Aggressive tools forbidden on fragile OT PLCs, constrained MCUs, and unknown hosts
 _FRAGILE_HOST_FORBIDDEN_TOOLS = frozenset({
@@ -339,6 +384,215 @@ def _check_ot_write_guard(
                 port=port,
             )
 
+    # IEC 60870-5-104 (port 2404): walk APDU frames; block control/setpoint/reset Type IDs
+    if port in _IEC104_PORTS:
+        if raw_text and _IEC104_TEXT_WRITE_RE.search(raw_text) and not _is_ot_write_allowlisted(run, primary_ip, port):
+            return _deny(
+                "firewall_ot_write_blocked",
+                "ot_iec104_l7_guard",
+                f"Blocked IEC 60870-5-104 control command payload on port {port} via {name}.",
+                target_ip=primary_ip,
+                port=port,
+            )
+        if raw_bytes is not None:
+            offset = 0
+            total = len(raw_bytes)
+            while offset < total:
+                if raw_bytes[offset] != 0x68 or total - offset < 6:
+                    if not _is_ot_write_allowlisted(run, primary_ip, port):
+                        return _deny(
+                            "firewall_ot_write_blocked",
+                            "ot_iec104_l7_guard",
+                            f"Blocked malformed/truncated IEC 60870-5-104 APDU on port {port} via {name}.",
+                            target_ip=primary_ip,
+                            port=port,
+                        )
+                    break
+                apdu_len = raw_bytes[offset + 1]
+                frame_end = offset + 2 + apdu_len
+                if apdu_len < 4 or frame_end > total:
+                    if not _is_ot_write_allowlisted(run, primary_ip, port):
+                        return _deny(
+                            "firewall_ot_write_blocked",
+                            "ot_iec104_l7_guard",
+                            f"Blocked invalid IEC 60870-5-104 APDU length ({apdu_len}) on port {port} via {name}.",
+                            target_ip=primary_ip,
+                            port=port,
+                        )
+                    break
+                ctrl0 = raw_bytes[offset + 2]
+                # I-format frame (LSB == 0) carries ASDU starting at offset + 6
+                if (ctrl0 & 0x01) == 0 and offset + 6 < frame_end:
+                    type_id = raw_bytes[offset + 6]
+                    if type_id in _IEC104_WRITE_TYPE_IDS and not _is_ot_write_allowlisted(run, primary_ip, port):
+                        return _deny(
+                            "firewall_ot_write_blocked",
+                            "ot_iec104_l7_guard",
+                            f"Blocked IEC 60870-5-104 control ASDU Type ID {type_id} on port {port} via {name}.",
+                            target_ip=primary_ip,
+                            port=port,
+                            type_id=type_id,
+                        )
+                offset = frame_end
+
+    # OCPP EV Charging WebSocket/TCP mutating action guard
+    ocpp_blob = " ".join(str(kwargs.get(k) or "") for k in ("payload", "data", "body", "message"))
+    if (port in (9000, 9001) or "ocpp" in ocpp_blob.lower() or re.search(r'\[\s*2\s*,', ocpp_blob)) and _OCPP_WRITE_ACTION_RE.search(ocpp_blob):
+        if not _is_ot_write_allowlisted(run, primary_ip, port):
+            return _deny(
+                "firewall_ot_write_blocked",
+                "ot_ocpp_l7_guard",
+                f"Blocked mutating OCPP EV-charging command via {name}.",
+                target_ip=primary_ip,
+                port=port,
+            )
+
+    return None
+
+
+def _is_iomt_write_allowlisted(
+    run: Any,
+    target_ip: str | None,
+    port: int | None,
+) -> bool:
+    """Clinical/IoMT allowlist — strictly isolated from industrial ot_write_allowlist."""
+    allowlist = (getattr(run, "context", None) or {}).get("iomt_write_allowlist") or []
+    for entry in allowlist:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("ip") and entry.get("ip") != target_ip:
+            continue
+        if entry.get("port") is not None and (port is None or int(entry["port"]) != int(port)):
+            continue
+        return True
+    return False
+
+
+def _dicom_has_mutating_command(raw_bytes: bytes) -> int | None:
+    """Detect mutating DICOM DIMSE CommandField (0000,0100) in P-DATA-TF PDUs (LE & BE)."""
+    for tag, byteorder in ((b"\x00\x00\x00\x01", "little"), (b"\x00\x00\x01\x00", "big")):
+        pos = 0
+        while True:
+            idx = raw_bytes.find(tag, pos)
+            if idx == -1:
+                break
+            if idx + 10 <= len(raw_bytes):
+                val = int.from_bytes(raw_bytes[idx + 8:idx + 10], byteorder)
+                if val in _DICOM_WRITE_CMDS:
+                    return val
+            pos = idx + 1
+    return None
+
+
+def _check_iomt_write_guard(
+    run: Any,
+    name: str,
+    kwargs: dict[str, Any],
+    target_ips: list[str],
+) -> dict[str, Any] | None:
+    """Fail-closed L7 guard for clinical/medical IoMT protocols (IEC 80001-1 / FDA 524B).
+
+    Strictly separated from industrial OT guards: uses ``iomt_write_allowlist``
+    and emits ``domain="iomt"`` + ``error_kind="firewall_iomt_write_blocked"``.
+    """
+    primary_ip = target_ips[0] if target_ips else None
+    try:
+        port = int(kwargs.get("port")) if kwargs.get("port") is not None else None
+    except (TypeError, ValueError):
+        port = None
+
+    # 1. DICOM (ports 104, 4242, 11112) & HL7 v2 MLLP (port 2575) over raw sockets
+    if name in ("tcp_send", "udp_send"):
+        raw_bytes, raw_text = _decode_payload_bytes(kwargs)
+        if port in _DICOM_PORTS:
+            if raw_text and _DICOM_TEXT_WRITE_RE.search(raw_text) and not _is_iomt_write_allowlisted(run, primary_ip, port):
+                return _deny(
+                    "firewall_iomt_write_blocked",
+                    "iomt_dicom_l7_guard",
+                    f"Blocked mutating DICOM DIMSE operation on port {port} via {name}.",
+                    domain="iomt",
+                    target_ip=primary_ip,
+                    port=port,
+                )
+            if raw_bytes is not None:
+                cmd_code = _dicom_has_mutating_command(raw_bytes)
+                if cmd_code is not None and not _is_iomt_write_allowlisted(run, primary_ip, port):
+                    return _deny(
+                        "firewall_iomt_write_blocked",
+                        "iomt_dicom_l7_guard",
+                        f"Blocked binary DICOM mutating CommandField 0x{cmd_code:04X} on port {port} via {name}.",
+                        domain="iomt",
+                        target_ip=primary_ip,
+                        port=port,
+                        command_field=f"0x{cmd_code:04X}",
+                    )
+        if port in _HL7_MLLP_PORTS:
+            decoded = raw_text or (raw_bytes.decode("latin-1", errors="ignore") if raw_bytes else "")
+            is_mllp_or_hl7 = bool(
+                (raw_bytes is not None and b"\x0b" in raw_bytes)
+                or "\x0b" in decoded
+                or "MSH|" in decoded
+                or _HL7_WRITE_MSG_RE.search(decoded)
+            )
+            if is_mllp_or_hl7 and not _HL7_READ_ONLY_RE.search(decoded):
+                if not _is_iomt_write_allowlisted(run, primary_ip, port):
+                    return _deny(
+                        "firewall_iomt_write_blocked",
+                        "iomt_hl7_mllp_l7_guard",
+                        f"Blocked non-read-only HL7 v2 MLLP frame on port {port} via {name} (only QRY/QBP queries permitted).",
+                        domain="iomt",
+                        target_ip=primary_ip,
+                        port=port,
+                    )
+
+    # 2. HL7 FHIR & Orthanc PACS REST endpoints (read-only GET/HEAD/OPTIONS allowed)
+    if name in _HTTP_TOOLS:
+        url = str(kwargs.get("url") or "")
+        parsed = urlparse(url)
+        url_port = parsed.port or port
+        method = str(kwargs.get("method") or (
+            "POST" if name == "http_post" else
+            "PUT" if name == "http_put" else
+            "DELETE" if name == "http_delete" else
+            "PATCH" if name == "http_patch" else "GET"
+        )).strip().upper()
+        decoded_path = unquote(parsed.path or "")
+        if method in _HTTP_MUTATING_METHODS and _IOMT_HTTP_PATH_RE.search(decoded_path):
+            if not _is_iomt_write_allowlisted(run, primary_ip, url_port):
+                return _deny(
+                    "firewall_iomt_write_blocked",
+                    "iomt_fhir_orthanc_http_guard",
+                    f"Blocked mutating clinical HTTP {method} on {parsed.path!r} via {name} (read-only audit enforced).",
+                    domain="iomt",
+                    target_ip=primary_ip,
+                    port=url_port,
+                    method=method,
+                )
+
+    # 3. Shell CLI wrappers targeting clinical DICOM/FHIR/Orthanc endpoints
+    if name in _SHELL_EXEC_TOOLS:
+        for field in ("command", "command_string"):
+            cmd = str(kwargs.get(field) or "")
+            if not cmd:
+                continue
+            if _DICOM_TEXT_WRITE_RE.search(cmd) and not _is_iomt_write_allowlisted(run, primary_ip, port):
+                return _deny(
+                    "firewall_iomt_write_blocked",
+                    "iomt_dicom_cli_guard",
+                    f"Blocked mutating DICOM CLI operation in {name}.{field}.",
+                    domain="iomt",
+                    target_ip=primary_ip,
+                )
+            if _IOMT_HTTP_PATH_RE.search(cmd) and _CURL_MUTATE_RE.search(cmd):
+                if not _is_iomt_write_allowlisted(run, primary_ip, port):
+                    return _deny(
+                        "firewall_iomt_write_blocked",
+                        "iomt_fhir_orthanc_cli_guard",
+                        f"Blocked mutating clinical HTTP CLI command in {name}.{field}.",
+                        domain="iomt",
+                        target_ip=primary_ip,
+                    )
+
     return None
 
 
@@ -540,10 +794,15 @@ def evaluate_tool_firewall(
                     target_ip=str(net),
                 )
 
-    # 2. Binary / L7 OT write guard
+    # 2. Binary / L7 OT write guard (industrial + smart-city)
     ot_refusal = _check_ot_write_guard(run, name, kwargs, target_ips)
     if ot_refusal is not None:
         return ot_refusal
+
+    # 2b. Binary / L7 Clinical IoMT write guard (strictly separated medical domain)
+    iomt_refusal = _check_iomt_write_guard(run, name, kwargs, target_ips)
+    if iomt_refusal is not None:
+        return iomt_refusal
 
     # 3. Host-class fragility guard (OT PLC / Constrained MCU / Unknown Host) across ALL target IPs
     host_refusal = _check_host_class_policy(run, name, target_ips)
