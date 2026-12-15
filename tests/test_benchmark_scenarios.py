@@ -295,5 +295,5 @@ def test_catalog_has_exact_canonical_public_splits():
     assert [entry["id"] for entry in scenarios if entry["split"] == "eval-sealed"] == []
 
     for entry in scenarios:
-        assert set(entry) == {"id", "label", "split", "tier"}
+        assert {"id", "label", "split", "tier"} <= set(entry) <= {"id", "label", "split", "tier", "domain"}
         assert entry["tier"] in {"L0", "L1", "L2", "L3", "L4"}

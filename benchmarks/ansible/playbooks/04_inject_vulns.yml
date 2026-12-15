@@ -1452,7 +1452,9 @@
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/inject_coap.sh /tmp/inject.sh
         pct exec {{ base_vmid | int + item.vmid_offset }} -- bash /tmp/inject.sh
       loop: "{{ benchmark_scenarios[scenario_id].services }}"
-      when: item.role == 'coap_server'
+      when:
+        - item.role == 'coap_server'
+        - source_scenario_id != '35'
       changed_when: true
 
 
@@ -1786,7 +1788,7 @@
       loop:
         - {src: benchmark_simulator.py, dest: benchmark_simulator.py}
         - {src: install_benchmark_simulator.sh, dest: install_benchmark_simulator.sh}
-      when: source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32']
+      when: source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32', '37']
 
     - name: "[S15-S32] Installer et démarrer chaque simulateur"
       ansible.builtin.shell: |
@@ -1802,7 +1804,7 @@
       loop_control:
         label: "{{ item.name }} ({{ item.simulator | default('no-simulator') }})"
       when:
-        - source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32']
+        - source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32', '37']
         - item.simulator is defined
       register: simulator_installation
       changed_when: true
@@ -1881,11 +1883,17 @@
         pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
           set -euo pipefail
           DEBIAN_FRONTEND=noninteractive apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip openssl
           python3 -m venv /opt/opcua/venv
           /opt/opcua/venv/bin/pip install -q asyncua==1.1.5
+          if [ "{{ item.security_profile }}" != "vulnerable" ]; then
+            openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=lance-opcua-hardened" \
+              -keyout /opt/opcua/server_key.pem -out /opt/opcua/server_cert.der -outform DER 2>/dev/null || \
+            openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=lance-opcua-hardened" \
+              -keyout /opt/opcua/server_key.pem -out /opt/opcua/server_cert.pem 2>/dev/null
+          fi
           cat > /opt/opcua/server.py << "PYEOF"
-        import asyncio, sys
+        import asyncio, os, sys
         from asyncua import Server, ua
         async def main():
             profile = sys.argv[1]
@@ -1895,6 +1903,9 @@
             if profile == "vulnerable":
                 s.set_security_policy([ua.SecurityPolicyType.NoSecurity])
             else:
+                cert = "/opt/opcua/server_cert.der" if os.path.exists("/opt/opcua/server_cert.der") else "/opt/opcua/server_cert.pem"
+                await s.load_certificate(cert)
+                await s.load_private_key("/opt/opcua/server_key.pem")
                 s.set_security_policy([ua.SecurityPolicyType.Basic256Sha256_SignAndEncrypt])
             idx = await s.register_namespace("http://nato.smartcity.ot/blind")
             obj = await s.nodes.objects.add_object(idx, "IndustrialCell")
