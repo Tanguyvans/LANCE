@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """Generate or verify a SHA-256 pre-registration manifest for IoTChainBench T2/T3.
 
+Schema v3 additions (backward-compatible with v2 manifests during ``--verify``):
+- ``--require-clean``: refuse to freeze a manifest when the git working tree is dirty.
+- ``--scenarios 34,35,36,37``: hash an explicit blind-split scenario subset
+  (scenario YAMLs, ground-truth YAMLs, and ``benchmarks/catalog.yaml``).
+- Freeze ``src/benchmark/evaluator.py`` and ``src/benchmark/metric_contract.py``
+  alongside matching contracts and incidental manifests so scoring cannot drift.
+
 Usage:
-    python3 scripts/preregister_benchmark.py --output preregistration_manifest.json
+    python3 scripts/preregister_benchmark.py --require-clean --scenarios 34,35,36,37 --output preregistration_manifest.json
     python3 scripts/preregister_benchmark.py --verify preregistration_manifest.json
 """
 from __future__ import annotations
@@ -57,6 +64,56 @@ def _hash_optional_file(root: Path, rel_path: str) -> dict[str, Any]:
     return {"path": rel_path, "present": True, "sha256": _sha256_file(path)}
 
 
+def _parse_scenario_ids(raw: str | list[str] | None) -> list[str]:
+    if not raw:
+        return []
+    items = raw.split(",") if isinstance(raw, str) else list(raw)
+    cleaned: list[str] = []
+    for item in items:
+        tok = str(item).strip().upper()
+        if not tok:
+            continue
+        if not tok.startswith("S"):
+            tok = f"S{tok}"
+        if tok not in cleaned:
+            cleaned.append(tok)
+    return cleaned
+
+
+def _hash_scoped_scenarios(root: Path, scenario_ids: list[str]) -> dict[str, Any]:
+    """Hash scenario and ground-truth YAML files for a specific blind-split scenario list."""
+    files: dict[str, str] = {}
+    missing: list[str] = []
+    combined = hashlib.sha256()
+
+    for sid in scenario_ids:
+        for base in ("benchmarks/scenarios", "benchmarks/ground_truth"):
+            found: Path | None = None
+            for split in ("test", "dev", ""):
+                candidate = (root / base / split / f"{sid}.yaml") if split else (root / base / f"{sid}.yaml")
+                if candidate.is_file():
+                    found = candidate
+                    break
+            if found is None:
+                missing.append(f"{base}/{sid}.yaml")
+                continue
+            rel = found.relative_to(root).as_posix()
+            digest = _sha256_file(found)
+            files[rel] = digest
+            combined.update(rel.encode("utf-8"))
+            combined.update(b"\0")
+            combined.update(digest.encode("utf-8"))
+            combined.update(b"\0")
+
+    return {
+        "scenario_ids": list(scenario_ids),
+        "file_count": len(files),
+        "missing": missing,
+        "scope_sha256": combined.hexdigest(),
+        "files": files,
+    }
+
+
 def _git_info(root: Path) -> dict[str, Any]:
     def _run(args: list[str]) -> str:
         try:
@@ -72,11 +129,16 @@ def _git_info(root: Path) -> dict[str, Any]:
     }
 
 
-def build_preregistration_manifest(root: Path | None = None) -> dict[str, Any]:
+def build_preregistration_manifest(
+    root: Path | None = None,
+    *,
+    scenarios: str | list[str] | None = None,
+) -> dict[str, Any]:
     """Build a deterministic SHA-256 pre-registration manifest covering test splits and contracts."""
     repo = Path(root) if root is not None else REPO_ROOT
-    return {
-        "schema_version": 2,
+    scenario_ids = _parse_scenario_ids(scenarios)
+    manifest: dict[str, Any] = {
+        "schema_version": 3,
         "created_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git": _git_info(repo),
         "metric_contract": metric_contract_metadata(repo),
@@ -87,14 +149,22 @@ def build_preregistration_manifest(root: Path | None = None) -> dict[str, Any]:
         "frozen_files": {
             "matching_contracts": _hash_optional_file(repo, "benchmarks/ground_truth/matching_contracts.yaml"),
             "known_incidental_manifest": _hash_optional_file(repo, "benchmarks/known_incidental_manifest.yaml"),
+            "catalog": _hash_optional_file(repo, "benchmarks/catalog.yaml"),
+            "evaluator": _hash_optional_file(repo, "src/benchmark/evaluator.py"),
+            "metric_contract_module": _hash_optional_file(repo, "src/benchmark/metric_contract.py"),
         },
     }
+    if scenario_ids:
+        manifest["scoped_scenarios"] = _hash_scoped_scenarios(repo, scenario_ids)
+    return manifest
 
 
 def verify_preregistration_manifest(manifest_path: Path, root: Path | None = None) -> tuple[bool, list[str]]:
-    """Verify current repository state against a previously frozen manifest."""
+    """Verify current repository state against a previously frozen manifest (v2 or v3)."""
     expected = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    current = build_preregistration_manifest(root=root)
+    exp_scoped = expected.get("scoped_scenarios")
+    scoped_ids = exp_scoped.get("scenario_ids") if isinstance(exp_scoped, dict) else None
+    current = build_preregistration_manifest(root=root, scenarios=scoped_ids)
     mismatches: list[str] = []
 
     contract_keys = (
@@ -129,6 +199,17 @@ def verify_preregistration_manifest(manifest_path: Path, root: Path | None = Non
                 f"frozen_files.{file_key}.sha256: expected {exp_file.get('sha256')!r}, got {cur_file.get('sha256')!r}"
             )
 
+    if isinstance(exp_scoped, dict):
+        cur_scoped = current.get("scoped_scenarios") or {}
+        if exp_scoped.get("missing"):
+            mismatches.append(f"scoped_scenarios.missing (in manifest): {exp_scoped.get('missing')}")
+        if cur_scoped.get("missing"):
+            mismatches.append(f"scoped_scenarios.missing (current): {cur_scoped.get('missing')}")
+        if exp_scoped.get("scope_sha256") != cur_scoped.get("scope_sha256"):
+            mismatches.append(
+                f"scoped_scenarios.scope_sha256: expected {exp_scoped.get('scope_sha256')!r}, got {cur_scoped.get('scope_sha256')!r}"
+            )
+
     return len(mismatches) == 0, mismatches
 
 
@@ -136,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate or verify IoTChainBench pre-registration SHA-256 manifest.")
     parser.add_argument("--output", type=Path, default=None, help="Write manifest JSON to this path")
     parser.add_argument("--verify", type=Path, default=None, help="Verify current repo against an existing manifest")
+    parser.add_argument("--require-clean", action="store_true", help="Refuse to freeze if git working tree is dirty")
+    parser.add_argument("--scenarios", type=str, default=None, help="Comma-separated scenario IDs to scope-hash (e.g. 34,35,36,37)")
     args = parser.parse_args(argv)
 
     if args.verify:
@@ -148,11 +231,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {item}")
         return 1
 
-    manifest = build_preregistration_manifest()
+    manifest = build_preregistration_manifest(scenarios=args.scenarios)
+    if args.require_clean and manifest.get("git", {}).get("dirty"):
+        print("ERROR: git working tree is dirty; commit or stash changes before freezing with --require-clean.", file=sys.stderr)
+        return 2
+    scoped = manifest.get("scoped_scenarios")
+    if isinstance(scoped, dict) and scoped.get("missing"):
+        print(f"ERROR: missing scoped scenario files: {scoped['missing']}", file=sys.stderr)
+        return 2
+
     rendered = json.dumps(manifest, indent=2, ensure_ascii=False)
     if args.output:
         args.output.write_text(rendered + "\n", encoding="utf-8")
-        print(f"Wrote pre-registration manifest to {args.output}")
+        print(f"Wrote pre-registration manifest (schema v3) to {args.output}")
     else:
         print(rendered)
     return 0
