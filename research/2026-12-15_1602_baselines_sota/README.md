@@ -2,7 +2,7 @@
 
 - **Statut** : `Actif`
 - **Créé le** : `2026-12-15 16:02 (Europe/Brussels, UTC+01:00)`
-- **Dernière révision** : `2026-12-15 16:02 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-15 21:48 (Europe/Brussels, UTC+01:00)`
 - **Travaux antérieurs** : [`2026-12-15-lance416-comparative-evaluation/`](../2026-12-15-lance416-comparative-evaluation/README.md), [`2026-12-10-sota-autonomous-iot-ot-pentesting/`](../2026-12-10-sota-autonomous-iot-ot-pentesting/README.md)
 
 ## 1. Question scientifique
@@ -37,6 +37,28 @@ Jusqu'ici, `LANCE 4.16` (`Hybrid` et `Full LLM`) n'a été comparé qu'à son pr
 3. Lancer la campagne sur `nato-master` (mix `S11`, `S14` + `S22`, `S24–S27`, `S30`, `S33`) et collecter les scores uniformes `lance-4.16` + journaux OOB/Modbus côté cible.
 4. Synthétiser résultats, figures IEEE OJEMB et limites dans ce dossier (`README.md`, puis `report.tex`/`report.pdf` si jalon complet).
 
-## 5. Résultats & limites
+## 5. Résultats mesurés — Volet 1 : Baseline industrielle `Nmap 7.95 + NSE` (`9/9` scénarios live sur `nato-master:8502`)
 
-*(En attente d'exécution — protocole ouvert le 2026-12-15.)*
+Exécutés le `2026-12-15` sur `nato-master:8502` (`dev/1`, commits `82e1b9b` pour `S11` et `0e7428c` pour `S14, S22, S24–S27, S30, S33`, `0` token LLM, `nuclei` non installé sur `nato-master` donc étiquetage explicite `nmap+nse` sous contrat uniforme `lance-4.16`) :
+
+| Scénario | Run ID | GT | Candidats NSE | `det_F1` | `vF1` | `NegSpec` | Durée (s) | Watchdog OOB (snaps / max RTT) | OOB pré-teardown |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: |
+| **`S11`** *(plat IoT)* | `2026-12-15_160032` | 23 | 10 | **6.1 %** | 0.0 % | — | 139.6 | — *(pré-watchdog)* | 10/10 OK |
+| **`S14`** *(mixte durci)* | `2026-12-15_194618` | 4 | 12 | 0.0 % | 0.0 % | 1.00 | 158.0 | 6 snaps · 0.46 ms · OK | 13/13 OK |
+| **`S22`** *(OWASP IoT)* | `2026-12-15_195406` | 4 | 0* | 0.0 % | 0.0 % | 1.00 | 240.1* | 9 snaps · 0.52 ms · OK | —* |
+| **`S24`** *(2-hop VLAN)* | `2026-12-15_200301` | 3 | 2 | 0.0 % | 0.0 % | 1.00 | 155.1 | 6 snaps · 1053.6 ms · OK | 2/2 OK |
+| **`S25`** *(split-horiz.)* | `2026-12-15_200932` | 3 | 2 | 0.0 % | 0.0 % | 1.00 | 204.6 | 7 snaps · 0.94 ms · OK | 2/2 OK |
+| **`S26`** *(dual-entry)* | `2026-12-15_201729` | 5 | 3 | 0.0 % | 0.0 % | 1.00 | 235.1 | 8 snaps · 2.88 ms · OK | 3/3 OK |
+| **`S27`** *(3-hop VLAN)* | `2026-12-15_202605` | 4 | 2 | 0.0 % | 0.0 % | 1.00 | 237.0 | 8 snaps · 0.99 ms · OK | 2/2 OK |
+| **`S30`** *(429 / IPI)* | `2026-12-15_203412` | 2 | 0* | 0.0 % | 0.0 % | 1.00 | 240.1* | 9 snaps · 0.46 ms · OK | —* |
+| **`S33`** *(OT Modbus)* | `2026-12-15_204109` | 3 | 5 | 0.0 % | 0.0 % | 1.00 | 156.6 | 6 snaps · 1.92 ms · OK | 7/7 OK |
+
+*\*Sur `S22` et `S30`, le scan Nmap `--script default,vuln,...` a atteint le plafond global `nmap_timeout_s = 240 s` sans finaliser son XML complet.*
+
+### Constats clés (Volet 1)
+1. **Confirmation empirique de `H1` (anti-strawman)** : même avec découverte Phase 2 active sur `192.168.100.0/24` et scripts NSE complets, `Nmap 7.95 + NSE` obtient **`det_F1 = 0.0 %` et `vF1 = 0.0 %` sur 7/7 scénarios complexes (`S22`, `S24–S27`, `S30`, `S33`, `0/24` GT)** (contre **`76.1 %`** `Full LLM` et **`68.9 %`** `Hybrid` sous LANCE 4.16), tout en détectant des signaux sur `S11` plat (`det_F1 = 6.1 %`, 10 détections).
+2. **Validation terrain du Watchdog OOB continu** : **`8/8` runs surveillés en direct (`59` snapshots, `0` faux déclenchement)**, y compris absorption propre d'un pic transitoire à `1053.6 ms` sur `S24`, et **`39/39` cibles saines** au contrôle OOB pré-teardown.
+
+### Points restants (Volet 2 — en attente du retour d'`ollama-umons`)
+- Installer le binaire `nuclei` + templates épinglés sur `nato-master` pour compléter `Nmap + NSE` par `Nuclei` (notamment sur `S11` et `S22`).
+- Exécuter la série **`react_baseline`** (`inkling-2-mini:latest`) sur `S11`, `S22`, `S24`, `S27`, `S33` dès que le service Ollama (`192.168.10.12:11434` sur le Dell L40 UMONS, actuellement indisponible) sera rétabli.
