@@ -553,10 +553,11 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
         if worker_count > 1 and index > 0:
             time.sleep(min(index * 2, 6))
         try:
-            analyze_device(
-                context, setup, scan, device,
-                bonus_turns=bonus_turns_by_device.get(device_id, 0),
-            )
+            bonus = bonus_turns_by_device.get(device_id, 0)
+            if bonus > 0:
+                analyze_device(context, setup, scan, device, bonus_turns=bonus)
+            else:
+                analyze_device(context, setup, scan, device)
             return DeviceResult(device_id)
         except (BudgetExceeded, EvidenceWriteError):
             raise
