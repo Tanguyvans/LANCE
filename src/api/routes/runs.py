@@ -876,6 +876,24 @@ def get_benchmark(
     }
 
 
+@router.get("/diff")
+def diff_runs(
+    baseline: Annotated[str, Query(min_length=1, max_length=128)],
+    current: Annotated[str, Query(min_length=1, max_length=128)],
+):
+    """Compute a deterministic security drift diff between two public runs."""
+    baseline_dir = _resolve_run_dir(baseline)
+    current_dir = _resolve_run_dir(current)
+    if _is_sealed_run(baseline_dir) or _is_sealed_run(current_dir):
+        raise HTTPException(
+            status_code=403,
+            detail="Sealed runs expose aggregate evaluation summaries only",
+        )
+    from src.agent.reporting.drift import compute_run_diff
+
+    return compute_run_diff(baseline_dir, current_dir)
+
+
 @router.get("/{run_id}")
 def get_run(run_id: str):
     """Return metadata and file list for a specific run."""

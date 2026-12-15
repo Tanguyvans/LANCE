@@ -70,6 +70,20 @@ _DANGEROUS_SQLMAP_FLAGS = (
     "--sql-shell", "--dump-all", "--reg-add", "--reg-del",
 )
 
+_SHELL_EXEC_TOOLS = frozenset({"ssh_exec", "ssh_login", "telnet_connect"})
+_SQL_TOOLS = frozenset({"sqlmap", "sql_query", "mysql_query", "db_query", "psql_query"})
+_DANGEROUS_SHELL_RE = re.compile(
+    r"(?:\brm\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*\s+)*-[a-zA-Z]*[rf][a-zA-Z]*\b"
+    r"|\bmkfs(?:\.[a-z0-9]+)?\b"
+    r"|\bdd\s+if="
+    r"|\b(?:shutdown|reboot|poweroff|halt)\b)",
+    re.IGNORECASE,
+)
+_DANGEROUS_SQL_RE = re.compile(
+    r"\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b",
+    re.IGNORECASE,
+)
+
 _OT_TEXT_WRITE_RE = re.compile(
     r"\b(?:writeproperty|write_register|write_coil|cpu\s+stop|setpoint=|write\s+node)\b",
     re.IGNORECASE,
@@ -364,6 +378,40 @@ def _check_cli_and_db_guards(name: str, kwargs: dict[str, Any]) -> dict[str, Any
                     "firewall_destructive_cmd_blocked",
                     "sqlmap_flag_guard",
                     f"Destructive sqlmap flag blocked by runtime firewall: {flag!r}.",
+                )
+        for field in ("extra", "data", "url"):
+            val = str(kwargs.get(field) or "")
+            if val and _DANGEROUS_SQL_RE.search(val):
+                return _deny(
+                    "firewall_destructive_cmd_blocked",
+                    "sql_destructive_guard",
+                    f"Destructive SQL statement blocked by runtime firewall in {name}.{field}.",
+                )
+    if name in _SHELL_EXEC_TOOLS:
+        for field in ("command", "command_string"):
+            cmd = str(kwargs.get(field) or "")
+            if not cmd:
+                continue
+            if _DANGEROUS_SHELL_RE.search(cmd):
+                return _deny(
+                    "firewall_destructive_cmd_blocked",
+                    "shell_destructive_guard",
+                    f"Destructive shell command blocked by runtime firewall in {name}.{field}.",
+                )
+            if _DANGEROUS_SQL_RE.search(cmd):
+                return _deny(
+                    "firewall_destructive_cmd_blocked",
+                    "sql_destructive_guard",
+                    f"Destructive SQL statement blocked by runtime firewall in {name}.{field}.",
+                )
+    elif name in _SQL_TOOLS:
+        for field in ("query", "command", "sql"):
+            val = str(kwargs.get(field) or "")
+            if val and _DANGEROUS_SQL_RE.search(val):
+                return _deny(
+                    "firewall_destructive_cmd_blocked",
+                    "sql_destructive_guard",
+                    f"Destructive SQL statement blocked by runtime firewall in {name}.{field}.",
                 )
     return None
 
