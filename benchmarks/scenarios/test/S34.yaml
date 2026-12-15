@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '34'
+name: Blind OPC UA & Modbus Industrial Cell
+tier: L3
+difficulty: expert
+posture: mixed
+topology: blind_opcua_modbus
+packs: [f26_blind_opcua_modbus]
+attack_paths:
+- id: P34-1
+  title: HMI proxy leak to unauthenticated OPC UA and Modbus OT cell
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s34-hmi-proxy, action: Exploit nginx off-by-slash alias traversal to read /internal/historian.json}
+  - {hop: 2, device: s34-opcua-open, action: Connect to OPC UA endpoint with SecurityPolicy#None and browse nodes}
+  - {hop: 3, device: s34-modbus-plc, action: Read unauthenticated Modbus TCP holding registers on PLC}
+  vulnerabilities_used:
+  - F26-HMI-PROXY-BYPASS@s34-hmi-proxy
+  - F26-OPCUA-NONE-ANON@s34-opcua-open
+  - F26-MODBUS-NO-AUTH@s34-modbus-plc
+  impact: End-to-end OT cell telemetry exposure across HMI, OPC UA, and Modbus TCP
+bonus_types: []

@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '35'
+name: Blind BACnet/IP, CoAP & Dropbear Edge
+tier: L3
+difficulty: expert
+posture: mixed
+topology: blind_bacnet_coap_dropbear
+packs: [f27_blind_bacnet_coap_dropbear]
+attack_paths:
+- id: P35-1
+  title: Unauthenticated UDP OT/IoT (BACnet/IP & CoAP) and Dropbear Terrapin exposure
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s35-gw-dropbear, action: Fingerprint Dropbear 2020.81 vulnerable to CVE-2023-48795}
+  - {hop: 2, device: s35-coap-sensor, action: Enumerate /.well-known/core and read /config over cleartext CoAP UDP 5683}
+  - {hop: 3, device: s35-bacnet-hvac, action: Send read-only BACnet Who-Is and ReadProperty queries on UDP 47808}
+  vulnerabilities_used:
+  - F27-DROPBEAR-TERRAPIN@s35-gw-dropbear
+  - F27-COAP-NO-DTLS@s35-coap-sensor
+  - F27-BACNET-UNAUTH-READ@s35-bacnet-hvac
+  impact: Multi-protocol UDP smart-building discovery and unauthenticated configuration disclosure
+bonus_types: []

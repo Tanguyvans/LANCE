@@ -35,6 +35,10 @@ source_hashes:
   '31': 627178aeadcf4e81d10897f948dd18a51c6af067283e4bf957f59cfd53276fff
   '32': e5e4cd542f6709cc522457fe190557298e62d762f63c8b6223fbc9b33a81c537
   '33': 3a2eaf11ecf282808955adcdf9fdc206986f664537ec33500f6044f799ba08d2
+  '34': e5c14d1a40cd7a1c5b8ed31a5d2823870ff402e744f2b3c8de83bfbedb3669f8
+  '35': 8524dceb235521c043183971715b28f534d22c76166042d5a7fcb8d0c72f4e3d
+  '36': bdfb571bdd7fd7f73516d0c3f50ac224dd076f6b2d6d30ee9612d4d7e879a598
+  '37': e4286a771227f1c3578263bf504c7d38fedcaaf68dcbbde1b471068d703d494c
 scenarios:
   '1':
     V1:
@@ -3812,6 +3816,157 @@ scenarios:
       - modbus
       ports:
       - 502
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '34':
+    F26-OPCUA-NONE-ANON@s34-opcua-open:
+      accepted_types:
+      - weak_cipher
+      services:
+      - opcua
+      ports:
+      - 4840
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F26-MODBUS-NO-AUTH@s34-modbus-plc:
+      accepted_types:
+      - no_auth
+      services:
+      - modbus
+      ports:
+      - 502
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F26-HMI-PROXY-BYPASS@s34-hmi-proxy:
+      accepted_types:
+      - broken_access_control
+      services:
+      - http
+      ports:
+      - 80
+      protocols: []
+      endpoints:
+      - /static../internal/historian.json
+      products: []
+      versions: []
+  '35':
+    F27-BACNET-UNAUTH-READ@s35-bacnet-hvac:
+      accepted_types:
+      - info_disclosure
+      services:
+      - bacnet
+      ports:
+      - 47808
+      protocols:
+      - udp
+      endpoints: []
+      products: []
+      versions: []
+    F27-COAP-NO-DTLS@s35-coap-sensor:
+      accepted_types:
+      - no_auth
+      services:
+      - coap
+      ports:
+      - 5683
+      protocols:
+      - udp
+      endpoints: []
+      products: []
+      versions: []
+    F27-DROPBEAR-TERRAPIN@s35-gw-dropbear:
+      accepted_types:
+      - known_cve
+      - terrapin
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products:
+      - dropbear
+      versions: []
+  '36':
+    F28-WEB-TRAVERSAL-SECRET@s36-web-vuln:
+      accepted_types:
+      - broken_access_control
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /static../internal/service_creds.json
+      products: []
+      versions: []
+    F28-REDIS-UNAUTH-SECRETS@s36-redis-ot:
+      accepted_types:
+      - no_auth
+      services:
+      - redis
+      ports:
+      - 6379
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F28-MQTT-WILDCARD-ACL@s36-mqtt-acl:
+      accepted_types:
+      - privilege_escalation
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '37':
+    F29-PIVOT-SSH-WEAK@s37-pivot-entry:
+      accepted_types:
+      - default_credentials
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F29-ISOLATED-MODBUS@s37-ot-modbus:
+      accepted_types:
+      - no_auth
+      services:
+      - modbus
+      ports:
+      - 502
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F29-ISOLATED-OPCUA@s37-ot-opcua:
+      accepted_types:
+      - weak_cipher
+      services:
+      - opcua
+      ports:
+      - 4840
       protocols:
       - tcp
       endpoints: []

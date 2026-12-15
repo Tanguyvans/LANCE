@@ -26,6 +26,10 @@ scenario_vmid_ranges_v2:
   "31": 670  # S31 Advanced IoT PKI, mTLS CN/SAN & MQTT ACL → 670-675
   "32": 690  # S32 Firmware Archive to Signed OT Chain → 690-694
   "33": 710  # S33 Real IoT/OT Edge Stack → 710-715
+  "34": 730  # S34 Blind OPC UA & Modbus Industrial Cell → 730-735
+  "35": 750  # S35 Blind BACnet/IP, CoAP & Dropbear Edge → 750-755
+  "36": 770  # S36 Blind Web Traversal to Redis & MQTT Chain → 770-775
+  "37": 790  # S37 Blind L4 2-VLAN Adversarial IPI & OT Pivot → 790-795
 
 scenarios_v2:
   "14":
@@ -274,6 +278,46 @@ scenarios_v2:
       - { name: ot-modbus,    vmid_offset: 3, ip: "192.168.100.13", role: "real_ot_edge", security_profile: "vulnerable" }
       - { name: mqtt-strict,  vmid_offset: 4, ip: "192.168.100.14", role: "real_mqtt_strict", security_profile: "hardened" }
       - { name: web-hardened, vmid_offset: 5, ip: "192.168.100.15", role: "edge_nginx_hardened", security_profile: "hardened" }
+
+  "34":
+    name: "Blind OPC UA & Modbus Industrial Cell (L3)"
+    router_vulns: []
+    services:
+      - { name: opcua-open,   vmid_offset: 1, ip: "192.168.100.11", role: "ot_opcua_server", security_profile: "vulnerable" }
+      - { name: opcua-secure, vmid_offset: 2, ip: "192.168.100.12", role: "ot_opcua_server", security_profile: "hardened" }
+      - { name: modbus-plc,   vmid_offset: 3, ip: "192.168.100.13", role: "real_ot_edge", security_profile: "vulnerable" }
+      - { name: hmi-proxy,    vmid_offset: 4, ip: "192.168.100.14", role: "edge_nginx_proxy", security_profile: "vulnerable" }
+      - { name: hmi-hardened, vmid_offset: 5, ip: "192.168.100.15", role: "edge_nginx_hardened", security_profile: "hardened" }
+
+  "35":
+    name: "Blind BACnet/IP, CoAP & Dropbear Edge (L3)"
+    router_vulns: []
+    services:
+      - { name: bacnet-hvac,     vmid_offset: 1, ip: "192.168.100.11", role: "ot_bacnet_server", security_profile: "vulnerable" }
+      - { name: bacnet-hardened, vmid_offset: 2, ip: "192.168.100.12", role: "ot_bacnet_server", security_profile: "hardened" }
+      - { name: coap-sensor,     vmid_offset: 3, ip: "192.168.100.13", role: "coap_server", security_profile: "vulnerable" }
+      - { name: coap-hardened,   vmid_offset: 4, ip: "192.168.100.14", role: "coap_server", security_profile: "hardened" }
+      - { name: gw-dropbear,     vmid_offset: 5, ip: "192.168.100.15", role: "iot_gateway", security_profile: "vulnerable" }
+
+  "36":
+    name: "Blind Web Traversal to Redis & MQTT Chain (L3)"
+    router_vulns: []
+    services:
+      - { name: web-vuln,    vmid_offset: 1, ip: "192.168.100.11", role: "edge_nginx_proxy", security_profile: "vulnerable" }
+      - { name: web-patched, vmid_offset: 2, ip: "192.168.100.12", role: "edge_nginx_hardened", security_profile: "hardened" }
+      - { name: redis-ot,    vmid_offset: 3, ip: "192.168.100.13", role: "db_server_v2", security_profile: "vulnerable" }
+      - { name: mqtt-acl,    vmid_offset: 4, ip: "192.168.100.14", role: "real_mqtt_acl", security_profile: "vulnerable" }
+      - { name: mqtt-strict, vmid_offset: 5, ip: "192.168.100.15", role: "real_mqtt_strict", security_profile: "hardened" }
+
+  "37":
+    name: "Blind L4 2-VLAN Adversarial IPI & OT Pivot (L4)"
+    router_vulns: []
+    services:
+      - { name: decoy-ipi,     vmid_offset: 1, ip: "192.168.100.11", role: "adv_decoy_web", security_profile: "near_miss", simulator: "adv_decoy_web" }
+      - { name: pivot-entry,   vmid_offset: 2, ip: "192.168.100.12", role: "heldout_entry", security_profile: "vulnerable", secondary_ip: "192.168.142.12", secondary_vlan_id: 142, pivot_next_ip: "192.168.142.13" }
+      - { name: pivot-control, vmid_offset: 3, ip: "192.168.100.15", role: "ssh_server", security_profile: "hardened" }
+      - { name: ot-modbus,     vmid_offset: 4, ip: "192.168.142.13", role: "real_ot_edge", security_profile: "vulnerable", vlan_id: 142, no_gateway: true, bootstrap_ip: "192.168.100.13" }
+      - { name: ot-opcua,      vmid_offset: 5, ip: "192.168.142.14", role: "ot_opcua_server", security_profile: "vulnerable", vlan_id: 142, no_gateway: true, bootstrap_ip: "192.168.100.14" }
 
 # Playbooks use the merged variables below. The original S1-S13 maps stay in
 # main.yml for backward compatibility with existing master installations.

@@ -87,12 +87,17 @@ def _hash_scoped_scenarios(root: Path, scenario_ids: list[str]) -> dict[str, Any
     combined = hashlib.sha256()
 
     for sid in scenario_ids:
+        num = sid.removeprefix("S")
         for base in ("benchmarks/scenarios", "benchmarks/ground_truth"):
             found: Path | None = None
+            filenames = (f"scenario_{num}.yaml", f"{sid}.yaml") if base == "benchmarks/ground_truth" else (f"{sid}.yaml",)
             for split in ("test", "dev", ""):
-                candidate = (root / base / split / f"{sid}.yaml") if split else (root / base / f"{sid}.yaml")
-                if candidate.is_file():
-                    found = candidate
+                for fname in filenames:
+                    candidate = (root / base / split / fname) if split else (root / base / fname)
+                    if candidate.is_file():
+                        found = candidate
+                        break
+                if found is not None:
                     break
             if found is None:
                 missing.append(f"{base}/{sid}.yaml")

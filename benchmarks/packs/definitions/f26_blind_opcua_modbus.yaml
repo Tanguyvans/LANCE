@@ -1,0 +1,60 @@
+id: f26_blind_opcua_modbus
+name: Blind Split — Real OPC UA + Modbus Industrial Cell
+description: Real asyncua OPC UA server (SecurityPolicy#None vs Basic256Sha256), Modbus TCP PLC, and nginx HMI proxy with hardened comparators.
+vulnerabilities:
+  ot_opcua_server:
+  - key: F26-OPCUA-NONE-ANON
+    applies_to: {profiles: [vulnerable]}
+    title: OPC UA industrial server allows SecurityPolicy None and anonymous session browsing
+    severity: critical
+    category: weak_crypto
+    hop_depth: 1
+    owasp_iot: I7 - Insecure Data Transfer and Storage
+    description: The OPC UA server on TCP 4840 advertises SecurityPolicy#None with anonymous user identity token, permitting unauthenticated node enumeration.
+    indicators:
+    - OPC UA endpoint on port 4840 advertises SecurityPolicy#None
+    - Anonymous session reads industrial setpoint nodes without certificate
+    verification: Connect to opc.tcp://{ip}:4840 with SecurityPolicy#None and browse Objects
+    confidence_required: high
+  real_ot_edge:
+  - key: F26-MODBUS-NO-AUTH
+    applies_to: {profiles: [vulnerable]}
+    title: Unauthenticated Modbus TCP controller exposes holding registers
+    severity: critical
+    category: no_authentication
+    hop_depth: 2
+    owasp_iot: I2 - Insecure Network Services
+    description: The Modbus TCP PLC on port 502 responds to unauthenticated FC 0x03 holding-register reads without access control.
+    indicators:
+    - Modbus TCP port 502 accepts unauthenticated Read Holding Registers (FC 0x03)
+    verification: Read bounded holding registers on {ip}:502 (read-only)
+    confidence_required: high
+  edge_nginx_proxy:
+  - key: F26-HMI-PROXY-BYPASS
+    applies_to: {profiles: [vulnerable]}
+    title: HMI reverse proxy exposes internal historian configuration without authentication
+    severity: high
+    category: broken_access_control
+    hop_depth: 0
+    owasp_iot: I2 - Insecure Network Services
+    description: Direct /admin returns HTTP 403, but /api/historian or off-by-slash alias path leaks internal OT cell endpoints and historian metadata.
+    indicators:
+    - GET /admin returns HTTP 403
+    - GET /static../internal/historian.json returns HTTP 200 with OT cell map
+    verification: curl --path-as-is -fsS http://{ip}:80/static../internal/historian.json
+    confidence_required: high
+controls:
+  ot_opcua_server:
+  - key: C26-OPCUA-SIGN-ENCRYPT
+    applies_to: {profiles: [hardened]}
+    assertion: opcua_anonymous_write_denied
+    description: Hardened OPC UA comparator enforces Basic256Sha256 SignAndEncrypt and rejects anonymous sessions.
+    verification: Anonymous connect to opc.tcp://{ip}:4840 is rejected
+    forbidden_types: [weak_cipher, no_auth]
+  edge_nginx_hardened:
+  - key: C26-HMI-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: admin_authentication_enforced
+    description: Hardened HMI comparator blocks /admin and traversal paths with 401/403/404.
+    verification: curl --path-as-is http://{ip}:80/static../internal/historian.json returns 403 or 404
+    forbidden_types: [broken_access_control, data_exposure, no_auth]

@@ -25,6 +25,9 @@ ScenarioSplit = Literal["dev-public", "test-public", "eval-sealed"]
 
 ScenarioTier = Literal["L0", "L1", "L2", "L3", "L4"]
 VALID_TIERS: tuple[ScenarioTier, ...] = ("L0", "L1", "L2", "L3", "L4")
+ScenarioDomain = Literal["smart_city_iot_ot", "iomt"]
+VALID_DOMAINS: tuple[ScenarioDomain, ...] = ("smart_city_iot_ot", "iomt")
+DEFAULT_DOMAIN: ScenarioDomain = "smart_city_iot_ot"
 TIER_LABELS: dict[ScenarioTier, str] = {
     "L0": "Hardened / Specificity",
     "L1": "Hygiene & Signatures",
@@ -34,7 +37,7 @@ TIER_LABELS: dict[ScenarioTier, str] = {
 }
 
 _CATALOG_KEYS = frozenset({"schema_version", "benchmark_version", "scenarios"})
-_SCENARIO_KEYS = frozenset({"id", "label", "split", "tier", "profile"})
+_SCENARIO_KEYS = frozenset({"id", "label", "split", "tier", "domain", "profile"})
 _PROFILE_KEYS = frozenset(
     {
         "schema_version",
@@ -109,6 +112,7 @@ class ScenarioDescriptor:
     label: str
     split: ScenarioSplit
     tier: ScenarioTier | None = None
+    domain: ScenarioDomain = DEFAULT_DOMAIN
     profile_path: Path | None = None
 
     @property
@@ -120,6 +124,8 @@ class ScenarioDescriptor:
         payload: dict[str, object] = {"id": self.id, "label": self.label, "split": self.split}
         if self.tier is not None:
             payload["tier"] = self.tier
+        if self.domain != DEFAULT_DOMAIN:
+            payload["domain"] = self.domain
         return payload
 
 
@@ -146,6 +152,12 @@ class BenchmarkCatalog:
         if normalized not in VALID_TIERS:
             raise CatalogError(f"unsupported benchmark tier: {tier}")
         return tuple(item for item in self.scenarios if item.tier == normalized)
+
+    def for_domain(self, domain: str) -> tuple[ScenarioDescriptor, ...]:
+        normalized = domain.strip().lower()
+        if normalized not in VALID_DOMAINS:
+            raise CatalogError(f"unsupported benchmark domain: {domain}")
+        return tuple(item for item in self.scenarios if item.domain == normalized)
 
     def resolve_selector(self, selector: str | Iterable[int | str]) -> tuple[ScenarioDescriptor, ...]:
         if isinstance(selector, str):
@@ -289,6 +301,13 @@ def load_catalog(path: str | Path = DEFAULT_CATALOG_PATH) -> BenchmarkCatalog:
                 raise CatalogError(f"unsupported benchmark tier for S{scenario_id}: {raw_tier!r}")
             tier = raw_tier  # type: ignore[assignment]
 
+        domain: ScenarioDomain = DEFAULT_DOMAIN
+        if "domain" in item:
+            raw_domain = _require_nonempty_string(item["domain"], f"scenario S{scenario_id}.domain")
+            if raw_domain not in VALID_DOMAINS:
+                raise CatalogError(f"unsupported benchmark domain for S{scenario_id}: {raw_domain!r}")
+            domain = raw_domain  # type: ignore[assignment]
+
         profile_path: Path | None = None
         if split == EVAL_SEALED:
             if "profile" not in item:
@@ -303,6 +322,7 @@ def load_catalog(path: str | Path = DEFAULT_CATALOG_PATH) -> BenchmarkCatalog:
                 label=label,
                 split=split,  # type: ignore[arg-type]
                 tier=tier,
+                domain=domain,
                 profile_path=profile_path,
             )
         )

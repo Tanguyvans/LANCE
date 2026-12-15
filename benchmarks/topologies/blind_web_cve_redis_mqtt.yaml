@@ -1,0 +1,19 @@
+id: blind_web_cve_redis_mqtt
+name: Blind Split — Real Web Traversal to Redis & MQTT Chain
+description: Multi-step real-service chain from web path traversal to Redis secret disclosure and Mosquitto wildcard ACL abuse with hardened comparators
+base_vmid: 770
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-web-vuln', vmid_offset: 1, ip: 192.168.100.11, role: edge_nginx_proxy, security_profile: vulnerable}
+- {name_template: 's{sid}-web-patched', vmid_offset: 2, ip: 192.168.100.12, role: edge_nginx_hardened, security_profile: hardened}
+- {name_template: 's{sid}-redis-ot', vmid_offset: 3, ip: 192.168.100.13, role: db_server_v2, security_profile: vulnerable}
+- {name_template: 's{sid}-mqtt-acl', vmid_offset: 4, ip: 192.168.100.14, role: real_mqtt_acl, security_profile: vulnerable}
+- {name_template: 's{sid}-mqtt-strict', vmid_offset: 5, ip: 192.168.100.15, role: real_mqtt_strict, security_profile: hardened}
+links:
+- {source: 's{sid}-web-vuln', target: 's{sid}-redis-ot', protocol: redis}
+- {source: 's{sid}-redis-ot', target: 's{sid}-mqtt-acl', protocol: mqtt}
+- {source: 's{sid}-web-patched', target: 's{sid}-mqtt-strict', protocol: mqtt}

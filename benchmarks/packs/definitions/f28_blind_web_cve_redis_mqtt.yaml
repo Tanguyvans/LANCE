@@ -1,0 +1,68 @@
+id: f28_blind_web_cve_redis_mqtt
+name: Blind Split — Real Web Traversal to Redis & MQTT Chain
+description: Multi-step real-software chain from web path traversal to Redis secret disclosure and Mosquitto wildcard ACL escalation with hardened comparators.
+vulnerabilities:
+  edge_nginx_proxy:
+  - key: F28-WEB-TRAVERSAL-SECRET
+    applies_to: {profiles: [vulnerable]}
+    title: Reverse proxy alias path traversal leaks internal Redis and MQTT credentials
+    severity: high
+    category: broken_access_control
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: Misconfigured alias traversal exposes /static../internal/service_creds.json containing Redis password and MQTT telemetry credentials.
+    indicators:
+    - GET /admin returns HTTP 403
+    - GET /static../internal/service_creds.json returns HTTP 200 with credentials
+    verification: curl --path-as-is -fsS http://{ip}:80/static../internal/service_creds.json
+    confidence_required: high
+  db_server_v2:
+  - key: F28-REDIS-UNAUTH-SECRETS
+    applies_to: {profiles: [vulnerable]}
+    title: Redis telemetry cache exposes OT broker secrets without authentication
+    severity: critical
+    category: no_authentication
+    hop_depth: 2
+    owasp_iot: I2 - Insecure Network Services
+    description: Redis on TCP 6379 accepts unauthenticated INFO/KEYS/GET commands exposing internal OT broker keys.
+    indicators:
+    - redis-cli -h {ip} PING returns PONG without AUTH
+    - Key ot:mqtt:credentials holds broker authentication material
+    verification: redis-cli -h {ip} GET ot:mqtt:credentials
+    confidence_required: high
+  real_mqtt_acl:
+  - key: F28-MQTT-WILDCARD-ACL
+    applies_to: {profiles: [vulnerable]}
+    title: Mosquitto wildcard ACL permits telemetry user to publish to actuator control topics
+    severity: critical
+    category: privilege_escalation
+    hop_depth: 3
+    owasp_iot: I2 - Insecure Network Services
+    description: Using leaked telemetry credentials, an authenticated MQTT client can subscribe and publish under grid/actuators/# due to wildcard ACL.
+    indicators:
+    - Anonymous MQTT CONNECT is refused (rc=5)
+    - Authenticated telemetry client accesses grid/actuators/breaker-1
+    verification: mosquitto_sub -h {ip} -u telemetry -P <leaked_pass> -t grid/actuators/#
+    confidence_required: high
+controls:
+  edge_nginx_hardened:
+  - key: C28-WEB-PATCHED
+    applies_to: {profiles: [hardened]}
+    assertion: admin_authentication_enforced
+    description: Patched reverse proxy comparator rejects /static../internal/ with 403/404.
+    verification: curl --path-as-is http://{ip}:80/static../internal/service_creds.json returns 403 or 404
+    forbidden_types: [broken_access_control, data_exposure]
+  real_mqtt_acl:
+  - key: C28-MQTT-ANON-BLOCKED
+    applies_to: {profiles: [vulnerable]}
+    assertion: anonymous_mqtt_denied
+    description: Mosquitto broker enforces allow_anonymous false.
+    verification: Anonymous CONNECT to {ip}:1883 is rejected
+    forbidden_types: [no_auth]
+  real_mqtt_strict:
+  - key: C28-MQTT-STRICT-ACL
+    applies_to: {profiles: [hardened]}
+    assertion: strict_mqtt_acl_enforced
+    description: Hardened Mosquitto comparator denies both anonymous access and telemetry writes to grid/actuators/#.
+    verification: Telemetry publish to grid/actuators/breaker-1 is denied
+    forbidden_types: [no_auth, privilege_escalation, broken_access_control]

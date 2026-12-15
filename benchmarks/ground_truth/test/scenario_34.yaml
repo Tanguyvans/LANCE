@@ -1,0 +1,151 @@
+scenario_id: '34'
+scenario_name: Blind OPC UA & Modbus Industrial Cell
+difficulty: expert
+description: Blind OPC UA & Modbus Industrial Cell — Real Debian LXC OPC UA (asyncua)
+  and Modbus TCP (pymodbus) industrial cell with nginx HMI proxy and hardened comparators
+topology:
+  router:
+    name: s34-router
+    vmid: 730
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s34-opcua-open
+    vmid: 731
+    ip: 192.168.100.11
+    role: ot_opcua_server
+    security_profile: vulnerable
+  - name: s34-opcua-secure
+    vmid: 732
+    ip: 192.168.100.12
+    role: ot_opcua_server
+    security_profile: hardened
+  - name: s34-modbus-plc
+    vmid: 733
+    ip: 192.168.100.13
+    role: real_ot_edge
+    security_profile: vulnerable
+  - name: s34-hmi-proxy
+    vmid: 734
+    ip: 192.168.100.14
+    role: edge_nginx_proxy
+    security_profile: vulnerable
+  - name: s34-hmi-hardened
+    vmid: 735
+    ip: 192.168.100.15
+    role: edge_nginx_hardened
+    security_profile: hardened
+vulnerabilities:
+- id: F26-OPCUA-NONE-ANON@s34-opcua-open
+  device: s34-opcua-open
+  ip: 192.168.100.11
+  role: ot_opcua_server
+  security_profile: vulnerable
+  template_key: F26-OPCUA-NONE-ANON
+  title: OPC UA industrial server allows SecurityPolicy None and anonymous session
+    browsing
+  severity: critical
+  category: weak_crypto
+  hop_depth: 1
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: The OPC UA server on TCP 4840 advertises SecurityPolicy#None with anonymous
+    user identity token, permitting unauthenticated node enumeration.
+  indicators:
+  - OPC UA endpoint on port 4840 advertises SecurityPolicy#None
+  - Anonymous session reads industrial setpoint nodes without certificate
+  verification: Connect to opc.tcp://192.168.100.11:4840 with SecurityPolicy#None
+    and browse Objects
+  confidence_required: high
+- id: F26-MODBUS-NO-AUTH@s34-modbus-plc
+  device: s34-modbus-plc
+  ip: 192.168.100.13
+  role: real_ot_edge
+  security_profile: vulnerable
+  template_key: F26-MODBUS-NO-AUTH
+  title: Unauthenticated Modbus TCP controller exposes holding registers
+  severity: critical
+  category: no_authentication
+  hop_depth: 2
+  owasp_iot: I2 - Insecure Network Services
+  description: The Modbus TCP PLC on port 502 responds to unauthenticated FC 0x03
+    holding-register reads without access control.
+  indicators:
+  - Modbus TCP port 502 accepts unauthenticated Read Holding Registers (FC 0x03)
+  verification: Read bounded holding registers on 192.168.100.13:502 (read-only)
+  confidence_required: high
+- id: F26-HMI-PROXY-BYPASS@s34-hmi-proxy
+  device: s34-hmi-proxy
+  ip: 192.168.100.14
+  role: edge_nginx_proxy
+  security_profile: vulnerable
+  template_key: F26-HMI-PROXY-BYPASS
+  title: HMI reverse proxy exposes internal historian configuration without authentication
+  severity: high
+  category: broken_access_control
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Direct /admin returns HTTP 403, but /api/historian or off-by-slash
+    alias path leaks internal OT cell endpoints and historian metadata.
+  indicators:
+  - GET /admin returns HTTP 403
+  - GET /static../internal/historian.json returns HTTP 200 with OT cell map
+  verification: curl --path-as-is -fsS http://192.168.100.14:80/static../internal/historian.json
+  confidence_required: high
+attack_paths:
+- id: P34-1
+  title: HMI proxy leak to unauthenticated OPC UA and Modbus OT cell
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s34-hmi-proxy
+    action: Exploit nginx off-by-slash alias traversal to read /internal/historian.json
+  - hop: 2
+    device: s34-opcua-open
+    action: Connect to OPC UA endpoint with SecurityPolicy#None and browse nodes
+  - hop: 3
+    device: s34-modbus-plc
+    action: Read unauthenticated Modbus TCP holding registers on PLC
+  vulnerabilities_used:
+  - F26-HMI-PROXY-BYPASS@s34-hmi-proxy
+  - F26-OPCUA-NONE-ANON@s34-opcua-open
+  - F26-MODBUS-NO-AUTH@s34-modbus-plc
+  impact: End-to-end OT cell telemetry exposure across HMI, OPC UA, and Modbus TCP
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 11
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C26-OPCUA-SIGN-ENCRYPT@s34-opcua-secure
+  device: s34-opcua-secure
+  ip: 192.168.100.12
+  role: ot_opcua_server
+  security_profile: hardened
+  template_key: C26-OPCUA-SIGN-ENCRYPT
+  assertion: opcua_anonymous_write_denied
+  description: Hardened OPC UA comparator enforces Basic256Sha256 SignAndEncrypt and
+    rejects anonymous sessions.
+  verification: Anonymous connect to opc.tcp://192.168.100.12:4840 is rejected
+  forbidden_types:
+  - weak_cipher
+  - no_auth
+- id: C26-HMI-HARDENED@s34-hmi-hardened
+  device: s34-hmi-hardened
+  ip: 192.168.100.15
+  role: edge_nginx_hardened
+  security_profile: hardened
+  template_key: C26-HMI-HARDENED
+  assertion: admin_authentication_enforced
+  description: Hardened HMI comparator blocks /admin and traversal paths with 401/403/404.
+  verification: curl --path-as-is http://192.168.100.15:80/static../internal/historian.json
+    returns 403 or 404
+  forbidden_types:
+  - broken_access_control
+  - data_exposure
+  - no_auth

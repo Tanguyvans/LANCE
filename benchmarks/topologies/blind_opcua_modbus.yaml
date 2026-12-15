@@ -1,0 +1,19 @@
+id: blind_opcua_modbus
+name: Blind Split — OPC UA + Modbus Industrial Cell
+description: Real Debian LXC OPC UA (asyncua) and Modbus TCP (pymodbus) industrial cell with nginx HMI proxy and hardened comparators
+base_vmid: 730
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-opcua-open', vmid_offset: 1, ip: 192.168.100.11, role: ot_opcua_server, security_profile: vulnerable}
+- {name_template: 's{sid}-opcua-secure', vmid_offset: 2, ip: 192.168.100.12, role: ot_opcua_server, security_profile: hardened}
+- {name_template: 's{sid}-modbus-plc', vmid_offset: 3, ip: 192.168.100.13, role: real_ot_edge, security_profile: vulnerable}
+- {name_template: 's{sid}-hmi-proxy', vmid_offset: 4, ip: 192.168.100.14, role: edge_nginx_proxy, security_profile: vulnerable}
+- {name_template: 's{sid}-hmi-hardened', vmid_offset: 5, ip: 192.168.100.15, role: edge_nginx_hardened, security_profile: hardened}
+links:
+- {source: 's{sid}-hmi-proxy', target: 's{sid}-opcua-open', protocol: opcua}
+- {source: 's{sid}-hmi-proxy', target: 's{sid}-modbus-plc', protocol: modbus}
+- {source: 's{sid}-hmi-hardened', target: 's{sid}-opcua-secure', protocol: opcua}

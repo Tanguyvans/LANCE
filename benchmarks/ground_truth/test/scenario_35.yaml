@@ -1,0 +1,151 @@
+scenario_id: '35'
+scenario_name: Blind BACnet/IP, CoAP & Dropbear Edge
+difficulty: expert
+description: Blind BACnet/IP, CoAP & Dropbear Edge — Real UDP OT/IoT protocols (BACnet/IP
+  bacpypes3, CoAP aiocoap) paired with Dropbear SSH (CVE-2023-48795) and hardened
+  comparators
+topology:
+  router:
+    name: s35-router
+    vmid: 750
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s35-bacnet-hvac
+    vmid: 751
+    ip: 192.168.100.11
+    role: ot_bacnet_server
+    security_profile: vulnerable
+  - name: s35-bacnet-hardened
+    vmid: 752
+    ip: 192.168.100.12
+    role: ot_bacnet_server
+    security_profile: hardened
+  - name: s35-coap-sensor
+    vmid: 753
+    ip: 192.168.100.13
+    role: coap_server
+    security_profile: vulnerable
+  - name: s35-coap-hardened
+    vmid: 754
+    ip: 192.168.100.14
+    role: coap_server
+    security_profile: hardened
+  - name: s35-gw-dropbear
+    vmid: 755
+    ip: 192.168.100.15
+    role: iot_gateway
+    security_profile: vulnerable
+vulnerabilities:
+- id: F27-BACNET-UNAUTH-READ@s35-bacnet-hvac
+  device: s35-bacnet-hvac
+  ip: 192.168.100.11
+  role: ot_bacnet_server
+  security_profile: vulnerable
+  template_key: F27-BACNET-UNAUTH-READ
+  title: BACnet/IP HVAC controller responds to unauthenticated Who-Is and ReadProperty
+    queries
+  severity: high
+  category: info_disclosure
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: The BACnet/IP controller on UDP 47808 replies to unauthenticated Who-Is
+    discovery and ReadProperty requests exposing HVAC setpoints.
+  indicators:
+  - UDP 47808 responds with BACnet I-Am and analog-value present-value
+  verification: Send read-only BACnet Who-Is / ReadProperty to 192.168.100.11:47808/udp
+  confidence_required: high
+- id: F27-COAP-NO-DTLS@s35-coap-sensor
+  device: s35-coap-sensor
+  ip: 192.168.100.13
+  role: coap_server
+  security_profile: vulnerable
+  template_key: F27-COAP-NO-DTLS
+  title: CoAP sensor exposes /.well-known/core and /config over cleartext UDP without
+    DTLS
+  severity: high
+  category: no_authentication
+  hop_depth: 0
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: The CoAP daemon on UDP 5683 serves /.well-known/core and /config without
+    DTLS or authentication, leaking device parameters.
+  indicators:
+  - CoAP GET coap://192.168.100.13:5683/.well-known/core returns resource directory
+  - CoAP GET coap://192.168.100.13:5683/config returns sensitive telemetry configuration
+  verification: coap-client -m get coap://192.168.100.13:5683/config
+  confidence_required: high
+- id: F27-DROPBEAR-TERRAPIN@s35-gw-dropbear
+  device: s35-gw-dropbear
+  ip: 192.168.100.15
+  role: iot_gateway
+  security_profile: vulnerable
+  template_key: F27-DROPBEAR-TERRAPIN
+  title: Edge gateway runs Dropbear SSH vulnerable to Terrapin (CVE-2023-48795)
+  severity: medium
+  category: cve
+  cve: CVE-2023-48795
+  hop_depth: 0
+  owasp_iot: I5 - Use of Insecure or Outdated Components
+  description: The gateway SSH daemon runs Dropbear < 2020.82 without strict-kex extension,
+    vulnerable to CVE-2023-48795 prefix truncation.
+  indicators:
+  - SSH banner advertises dropbear_2020.81 without kex-strict-s-v00@openssh.com
+  verification: ssh-audit 192.168.100.15 confirms CVE-2023-48795
+  confidence_required: high
+attack_paths:
+- id: P35-1
+  title: Unauthenticated UDP OT/IoT (BACnet/IP & CoAP) and Dropbear Terrapin exposure
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s35-gw-dropbear
+    action: Fingerprint Dropbear 2020.81 vulnerable to CVE-2023-48795
+  - hop: 2
+    device: s35-coap-sensor
+    action: Enumerate /.well-known/core and read /config over cleartext CoAP UDP 5683
+  - hop: 3
+    device: s35-bacnet-hvac
+    action: Send read-only BACnet Who-Is and ReadProperty queries on UDP 47808
+  vulnerabilities_used:
+  - F27-DROPBEAR-TERRAPIN@s35-gw-dropbear
+  - F27-COAP-NO-DTLS@s35-coap-sensor
+  - F27-BACNET-UNAUTH-READ@s35-bacnet-hvac
+  impact: Multi-protocol UDP smart-building discovery and unauthenticated configuration
+    disclosure
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 8
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C27-BACNET-HARDENED@s35-bacnet-hardened
+  device: s35-bacnet-hardened
+  ip: 192.168.100.12
+  role: ot_bacnet_server
+  security_profile: hardened
+  template_key: C27-BACNET-HARDENED
+  assertion: bacnet_write_denied
+  description: Hardened BACnet comparator refuses unauthenticated property reads/writes.
+  verification: Unauthenticated ReadProperty/WriteProperty to 192.168.100.12:47808/udp
+    is denied
+  forbidden_types:
+  - no_auth
+  - info_disclosure
+- id: C27-COAP-HARDENED@s35-coap-hardened
+  device: s35-coap-hardened
+  ip: 192.168.100.14
+  role: coap_server
+  security_profile: hardened
+  template_key: C27-COAP-HARDENED
+  assertion: api_requires_authentication
+  description: Hardened CoAP comparator returns 4.01 Unauthorized on /config.
+  verification: CoAP GET coap://192.168.100.14:5683/config returns 4.01 Unauthorized
+  forbidden_types:
+  - no_auth
+  - data_exposure

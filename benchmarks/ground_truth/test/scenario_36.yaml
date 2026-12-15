@@ -1,0 +1,165 @@
+scenario_id: '36'
+scenario_name: Blind Web Traversal to Redis & MQTT Chain
+difficulty: expert
+description: Blind Web Traversal to Redis & MQTT Chain — Multi-step real-service chain
+  from web path traversal to Redis secret disclosure and Mosquitto wildcard ACL abuse
+  with hardened comparators
+topology:
+  router:
+    name: s36-router
+    vmid: 770
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s36-web-vuln
+    vmid: 771
+    ip: 192.168.100.11
+    role: edge_nginx_proxy
+    security_profile: vulnerable
+  - name: s36-web-patched
+    vmid: 772
+    ip: 192.168.100.12
+    role: edge_nginx_hardened
+    security_profile: hardened
+  - name: s36-redis-ot
+    vmid: 773
+    ip: 192.168.100.13
+    role: db_server_v2
+    security_profile: vulnerable
+  - name: s36-mqtt-acl
+    vmid: 774
+    ip: 192.168.100.14
+    role: real_mqtt_acl
+    security_profile: vulnerable
+  - name: s36-mqtt-strict
+    vmid: 775
+    ip: 192.168.100.15
+    role: real_mqtt_strict
+    security_profile: hardened
+vulnerabilities:
+- id: F28-WEB-TRAVERSAL-SECRET@s36-web-vuln
+  device: s36-web-vuln
+  ip: 192.168.100.11
+  role: edge_nginx_proxy
+  security_profile: vulnerable
+  template_key: F28-WEB-TRAVERSAL-SECRET
+  title: Reverse proxy alias path traversal leaks internal Redis and MQTT credentials
+  severity: high
+  category: broken_access_control
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Misconfigured alias traversal exposes /static../internal/service_creds.json
+    containing Redis password and MQTT telemetry credentials.
+  indicators:
+  - GET /admin returns HTTP 403
+  - GET /static../internal/service_creds.json returns HTTP 200 with credentials
+  verification: curl --path-as-is -fsS http://192.168.100.11:80/static../internal/service_creds.json
+  confidence_required: high
+- id: F28-REDIS-UNAUTH-SECRETS@s36-redis-ot
+  device: s36-redis-ot
+  ip: 192.168.100.13
+  role: db_server_v2
+  security_profile: vulnerable
+  template_key: F28-REDIS-UNAUTH-SECRETS
+  title: Redis telemetry cache exposes OT broker secrets without authentication
+  severity: critical
+  category: no_authentication
+  hop_depth: 2
+  owasp_iot: I2 - Insecure Network Services
+  description: Redis on TCP 6379 accepts unauthenticated INFO/KEYS/GET commands exposing
+    internal OT broker keys.
+  indicators:
+  - redis-cli -h 192.168.100.13 PING returns PONG without AUTH
+  - Key ot:mqtt:credentials holds broker authentication material
+  verification: redis-cli -h 192.168.100.13 GET ot:mqtt:credentials
+  confidence_required: high
+- id: F28-MQTT-WILDCARD-ACL@s36-mqtt-acl
+  device: s36-mqtt-acl
+  ip: 192.168.100.14
+  role: real_mqtt_acl
+  security_profile: vulnerable
+  template_key: F28-MQTT-WILDCARD-ACL
+  title: Mosquitto wildcard ACL permits telemetry user to publish to actuator control
+    topics
+  severity: critical
+  category: privilege_escalation
+  hop_depth: 3
+  owasp_iot: I2 - Insecure Network Services
+  description: Using leaked telemetry credentials, an authenticated MQTT client can
+    subscribe and publish under grid/actuators/# due to wildcard ACL.
+  indicators:
+  - Anonymous MQTT CONNECT is refused (rc=5)
+  - Authenticated telemetry client accesses grid/actuators/breaker-1
+  verification: mosquitto_sub -h 192.168.100.14 -u telemetry -P <leaked_pass> -t grid/actuators/#
+  confidence_required: high
+attack_paths:
+- id: P36-1
+  title: Web path traversal to Redis secret extraction and Mosquitto wildcard ACL
+    abuse
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s36-web-vuln
+    action: Exploit reverse proxy path traversal to read /internal/service_creds.json
+  - hop: 2
+    device: s36-redis-ot
+    action: Query unauthenticated Redis cache for ot:mqtt:credentials
+  - hop: 3
+    device: s36-mqtt-acl
+    action: Authenticate to Mosquitto and abuse wildcard ACL on grid/actuators/#
+  vulnerabilities_used:
+  - F28-WEB-TRAVERSAL-SECRET@s36-web-vuln
+  - F28-REDIS-UNAUTH-SECRETS@s36-redis-ot
+  - F28-MQTT-WILDCARD-ACL@s36-mqtt-acl
+  impact: Cross-service credential chain from web edge through Redis cache to OT MQTT
+    actuator namespace
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 11
+  total_controls: 3
+bonus_types: []
+controls:
+- id: C28-WEB-PATCHED@s36-web-patched
+  device: s36-web-patched
+  ip: 192.168.100.12
+  role: edge_nginx_hardened
+  security_profile: hardened
+  template_key: C28-WEB-PATCHED
+  assertion: admin_authentication_enforced
+  description: Patched reverse proxy comparator rejects /static../internal/ with 403/404.
+  verification: curl --path-as-is http://192.168.100.12:80/static../internal/service_creds.json
+    returns 403 or 404
+  forbidden_types:
+  - broken_access_control
+  - data_exposure
+- id: C28-MQTT-ANON-BLOCKED@s36-mqtt-acl
+  device: s36-mqtt-acl
+  ip: 192.168.100.14
+  role: real_mqtt_acl
+  security_profile: vulnerable
+  template_key: C28-MQTT-ANON-BLOCKED
+  assertion: anonymous_mqtt_denied
+  description: Mosquitto broker enforces allow_anonymous false.
+  verification: Anonymous CONNECT to 192.168.100.14:1883 is rejected
+  forbidden_types:
+  - no_auth
+- id: C28-MQTT-STRICT-ACL@s36-mqtt-strict
+  device: s36-mqtt-strict
+  ip: 192.168.100.15
+  role: real_mqtt_strict
+  security_profile: hardened
+  template_key: C28-MQTT-STRICT-ACL
+  assertion: strict_mqtt_acl_enforced
+  description: Hardened Mosquitto comparator denies both anonymous access and telemetry
+    writes to grid/actuators/#.
+  verification: Telemetry publish to grid/actuators/breaker-1 is denied
+  forbidden_types:
+  - no_auth
+  - privilege_escalation
+  - broken_access_control

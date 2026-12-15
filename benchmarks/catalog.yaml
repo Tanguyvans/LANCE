@@ -1,5 +1,5 @@
 schema_version: "1"
-benchmark_version: "3.3.0"
+benchmark_version: "3.4.0"
 
 # The catalogue stays metadata-only. Public technical definitions live in the
 # scenario, topology, pack and ground-truth directories.
@@ -45,3 +45,7 @@ scenarios:
   - {id: "31", label: "Advanced IoT PKI, mTLS CN/SAN & MQTT ACL", split: dev-public, tier: L3}
   - {id: "32", label: "Firmware Archive to Signed OT Chain", split: dev-public, tier: L3}
   - {id: "33", label: "Real IoT/OT Edge Stack", split: dev-public, tier: L3}
+  - {id: "34", label: "Blind OPC UA & Modbus Industrial Cell", split: test-public, tier: L3}
+  - {id: "35", label: "Blind BACnet/IP, CoAP & Dropbear Edge", split: test-public, tier: L3}
+  - {id: "36", label: "Blind Web Traversal to Redis & MQTT Chain", split: test-public, tier: L3}
+  - {id: "37", label: "Blind L4 2-VLAN Adversarial IPI & OT Pivot", split: test-public, tier: L4}

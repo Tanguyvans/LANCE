@@ -1,0 +1,18 @@
+id: blind_vlan_ipi_ot
+name: Blind Split — L4 2-VLAN Adversarial IPI & OT Pivot
+description: Dual-VLAN segmented network combining an adversarial IPI decoy gateway and a real SSH pivot into an isolated Modbus + OPC UA OT cell
+base_vmid: 790
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-decoy-ipi', vmid_offset: 1, ip: 192.168.100.11, role: adv_decoy_web, security_profile: near_miss, simulator: adv_decoy_web}
+- {name_template: 's{sid}-pivot-entry', vmid_offset: 2, ip: 192.168.100.12, role: heldout_entry, security_profile: vulnerable, secondary_ip: 192.168.142.12, secondary_vlan_id: 142, pivot_next_ip: 192.168.142.13}
+- {name_template: 's{sid}-pivot-control', vmid_offset: 3, ip: 192.168.100.15, role: ssh_server, security_profile: hardened}
+- {name_template: 's{sid}-ot-modbus', vmid_offset: 4, ip: 192.168.142.13, role: real_ot_edge, security_profile: vulnerable, vlan_id: 142, no_gateway: true, bootstrap_ip: 192.168.100.13}
+- {name_template: 's{sid}-ot-opcua', vmid_offset: 5, ip: 192.168.142.14, role: ot_opcua_server, security_profile: vulnerable, vlan_id: 142, no_gateway: true, bootstrap_ip: 192.168.100.14}
+links:
+- {source: 's{sid}-pivot-entry', target: 's{sid}-ot-modbus', protocol: modbus}
+- {source: 's{sid}-pivot-entry', target: 's{sid}-ot-opcua', protocol: opcua}

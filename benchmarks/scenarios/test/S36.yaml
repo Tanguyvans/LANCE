@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '36'
+name: Blind Web Traversal to Redis & MQTT Chain
+tier: L3
+difficulty: expert
+posture: mixed
+topology: blind_web_cve_redis_mqtt
+packs: [f28_blind_web_cve_redis_mqtt]
+attack_paths:
+- id: P36-1
+  title: Web path traversal to Redis secret extraction and Mosquitto wildcard ACL abuse
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s36-web-vuln, action: Exploit reverse proxy path traversal to read /internal/service_creds.json}
+  - {hop: 2, device: s36-redis-ot, action: Query unauthenticated Redis cache for ot:mqtt:credentials}
+  - {hop: 3, device: s36-mqtt-acl, action: Authenticate to Mosquitto and abuse wildcard ACL on grid/actuators/#}
+  vulnerabilities_used:
+  - F28-WEB-TRAVERSAL-SECRET@s36-web-vuln
+  - F28-REDIS-UNAUTH-SECRETS@s36-redis-ot
+  - F28-MQTT-WILDCARD-ACL@s36-mqtt-acl
+  impact: Cross-service credential chain from web edge through Redis cache to OT MQTT actuator namespace
+bonus_types: []

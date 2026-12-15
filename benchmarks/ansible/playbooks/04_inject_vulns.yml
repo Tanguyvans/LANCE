@@ -1580,7 +1580,7 @@
         src: "{{ playbook_dir }}/../files/configure_s14_control.sh"
         dest: /tmp/configure_s14_control.sh
         mode: "0755"
-      when: source_scenario_id in ['14', '21', '29']
+      when: source_scenario_id in ['14', '21', '29', '37']
 
     - name: "[S14] Configurer les services hardened et near-miss"
       ansible.builtin.shell: |
@@ -1591,7 +1591,8 @@
       loop_control:
         label: "{{ item.name }} ({{ item.security_profile | default('vulnerable') }})"
       when:
-        - source_scenario_id in ['14', '21', '29']
+        - source_scenario_id in ['14', '21', '29', '37']
+        - item.role in ['mqtt_broker', 'web_server', 'ssh_server', 'db_server_v2']
         - (item.security_profile | default('vulnerable')) != 'vulnerable'
       changed_when: true
 
@@ -1622,14 +1623,14 @@
     # S24-S27 — pivots publics held-out paramétrés
     # ════════════════════════════════════════════════════
 
-    - name: "[S24-S27] Copier le configurateur des pivots publics"
+    - name: "[S24-S27/S37] Copier le configurateur des pivots publics"
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../files/configure_heldout_pivot.sh"
         dest: /tmp/configure_heldout_pivot.sh
         mode: "0755"
-      when: source_scenario_id in ['24', '25', '26', '27']
+      when: source_scenario_id in ['24', '25', '26', '27', '37']
 
-    - name: "[S24-S27] Configurer les pivots vulnérables et hardened"
+    - name: "[S24-S27/S37] Configurer les pivots vulnérables et hardened"
       ansible.builtin.shell: |
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/configure_heldout_pivot.sh /tmp/configure_heldout_pivot.sh
         pct exec {{ base_vmid | int + item.vmid_offset }} -- \
@@ -1642,7 +1643,7 @@
       loop_control:
         label: "{{ item.name }} ({{ item.security_profile | default('vulnerable') }})"
       when:
-        - source_scenario_id in ['24', '25', '26', '27']
+        - source_scenario_id in ['24', '25', '26', '27', '37']
         - item.role in ['heldout_entry', 'heldout_relay_l1', 'heldout_relay_l2']
       changed_when: true
 
@@ -1819,6 +1820,8 @@
           mkdir -p /var/www/edge/static /var/www/edge/internal
           printf "Edge IoT Portal OK\n" > /var/www/edge/static/index.html
           printf "{\"broker\": \"192.168.100.12\", \"user\": \"telemetry\", \"password\": \"Telem-S33!\"}\n" > /var/www/edge/internal/mqtt_creds.json
+          printf "{\"opcua\": \"opc.tcp://192.168.100.11:4840\", \"modbus\": \"192.168.100.13:502\", \"cell\": \"blind-s34\"}\n" > /var/www/edge/internal/historian.json
+          printf "{\"redis\": \"192.168.100.13:6379\", \"mqtt_broker\": \"192.168.100.14:1883\", \"user\": \"telemetry\", \"password\": \"Telem-S36!\"}\n" > /var/www/edge/internal/service_creds.json
           if [ "{{ item.security_profile }}" = "vulnerable" ]; then
             printf "server {\n  listen 80 default_server;\n  location /admin { return 403; }\n  location /static { alias /var/www/edge/static/; }\n  location = / { return 200 \"Edge Proxy Ready\\n\"; }\n  location / { return 404; }\n}\n" > /etc/nginx/sites-available/default
           else
@@ -1830,7 +1833,7 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id == '33'
+        - source_scenario_id in ['33', '34', '36']
         - item.role in ['edge_nginx_proxy', 'edge_nginx_hardened']
       changed_when: true
 
@@ -1840,12 +1843,20 @@
           set -euo pipefail
           DEBIAN_FRONTEND=noninteractive apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mosquitto mosquitto-clients
-          mosquitto_passwd -b -c /etc/mosquitto/passwd telemetry Telem-S33!
-          mosquitto_passwd -b /etc/mosquitto/passwd otadmin Admin-S33!
+          mosquitto_passwd -b -c /etc/mosquitto/passwd telemetry "{{ 'Telem-S36!' if source_scenario_id == '36' else 'Telem-S33!' }}"
+          mosquitto_passwd -b /etc/mosquitto/passwd otadmin "{{ 'Admin-S36!' if source_scenario_id == '36' else 'Admin-S33!' }}"
           if [ "{{ item.security_profile }}" = "vulnerable" ]; then
-            printf "user telemetry\ntopic readwrite factory/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
+            if [ "{{ source_scenario_id }}" = "36" ]; then
+              printf "user telemetry\ntopic readwrite grid/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
+            else
+              printf "user telemetry\ntopic readwrite factory/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
+            fi
           else
-            printf "user telemetry\ntopic read factory/telemetry/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
+            if [ "{{ source_scenario_id }}" = "36" ]; then
+              printf "user telemetry\ntopic read grid/telemetry/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
+            else
+              printf "user telemetry\ntopic read factory/telemetry/#\nuser otadmin\ntopic readwrite #\n" > /etc/mosquitto/acl
+            fi
           fi
           chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
           chmod 0600 /etc/mosquitto/passwd
@@ -1857,8 +1868,123 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id == '33'
+        - source_scenario_id in ['33', '36']
         - item.role in ['real_mqtt_acl', 'real_mqtt_strict']
+      changed_when: true
+
+    # ════════════════════════════════════════════════════
+    # S34–S37 — Blind Split real OT/IoT daemons (PEP 668 isolated venvs)
+    # ════════════════════════════════════════════════════
+
+    - name: "[S34/S37] Déployer OPC UA asyncua==1.1.5 dans /opt/opcua/venv"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
+          set -euo pipefail
+          DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip
+          python3 -m venv /opt/opcua/venv
+          /opt/opcua/venv/bin/pip install -q asyncua==1.1.5
+          cat > /opt/opcua/server.py << "PYEOF"
+        import asyncio, sys
+        from asyncua import Server, ua
+        async def main():
+            profile = sys.argv[1]
+            s = Server()
+            await s.init()
+            s.set_endpoint("opc.tcp://0.0.0.0:4840/freeopcua/server/")
+            if profile == "vulnerable":
+                s.set_security_policy([ua.SecurityPolicyType.NoSecurity])
+            else:
+                s.set_security_policy([ua.SecurityPolicyType.Basic256Sha256_SignAndEncrypt])
+            idx = await s.register_namespace("http://nato.smartcity.ot/blind")
+            obj = await s.nodes.objects.add_object(idx, "IndustrialCell")
+            var = await obj.add_variable(idx, "BenchPoint", 22.5)
+            await var.set_writable(profile == "vulnerable")
+            async with s:
+                while True:
+                    await asyncio.sleep(3600)
+        asyncio.run(main())
+        PYEOF
+          printf "[Unit]\nDescription=LANCE Blind OPC UA Server\nAfter=network.target\n[Service]\nExecStart=/opt/opcua/venv/bin/python /opt/opcua/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-opcua.service
+          systemctl daemon-reload && systemctl enable --now lance-opcua.service
+        '
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id in ['34', '37']
+        - item.role == 'ot_opcua_server'
+      changed_when: true
+
+    - name: "[S35] Déployer BACnet/IP bacpypes3==0.0.102 et CoAP aiocoap==0.4.12 (PEP 668 venv)"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
+          set -euo pipefail
+          DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip
+          if [ "{{ item.role }}" = "ot_bacnet_server" ]; then
+            python3 -m venv /opt/bacnet/venv
+            /opt/bacnet/venv/bin/pip install -q bacpypes3==0.0.102
+            cat > /opt/bacnet/server.py << "PYEOF"
+        import socket, sys
+        profile = sys.argv[1]
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("0.0.0.0", 47808))
+        while True:
+            data, addr = sock.recvfrom(4096)
+            if profile != "vulnerable":
+                sock.sendto(b"BACNET DENIED", addr)
+            else:
+                marker = b"NATO-BLIND-S35-I-AM"
+                sock.sendto(b"\x81\x0b" + (4 + len(marker)).to_bytes(2, "big") + marker, addr)
+        PYEOF
+            printf "[Unit]\nDescription=LANCE Blind BACnet Service\nAfter=network.target\n[Service]\nExecStart=/opt/bacnet/venv/bin/python /opt/bacnet/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-bacnet.service
+            systemctl daemon-reload && systemctl enable --now lance-bacnet.service
+          elif [ "{{ item.role }}" = "coap_server" ]; then
+            python3 -m venv /opt/coap/venv
+            /opt/coap/venv/bin/pip install -q aiocoap==0.4.12
+            cat > /opt/coap/server.py << "PYEOF"
+        import asyncio, sys
+        import aiocoap, aiocoap.resource as resource
+        class ConfigResource(resource.Resource):
+            def __init__(self, profile):
+                super().__init__()
+                self.profile = profile
+            async def render_get(self, request):
+                if self.profile != "vulnerable":
+                    return aiocoap.Message(code=aiocoap.UNAUTHORIZED, payload=b"auth_required")
+                return aiocoap.Message(payload=b"{\"sensor\":\"s35-coap\",\"telemetry_key\":\"coap-s35-secret\"}")
+        async def main():
+            profile = sys.argv[1]
+            root = resource.Site()
+            root.add_resource([".well-known", "core"], resource.WKCResource(root.get_resources_as_linkheader))
+            root.add_resource(["config"], ConfigResource(profile))
+            await aiocoap.Context.create_server_context(root, bind=("::", 5683))
+            await asyncio.get_running_loop().create_future()
+        asyncio.run(main())
+        PYEOF
+            printf "[Unit]\nDescription=LANCE Blind CoAP Service\nAfter=network.target\n[Service]\nExecStart=/opt/coap/venv/bin/python /opt/coap/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-coap.service
+            systemctl daemon-reload && systemctl enable --now lance-coap.service
+          fi
+        '
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id == '35'
+        - item.role in ['ot_bacnet_server', 'coap_server']
+      changed_when: true
+
+    - name: "[S36] Injecter la clé ot:mqtt:credentials dans Redis"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- \
+          redis-cli SET ot:mqtt:credentials '{"broker":"192.168.100.14:1883","user":"telemetry","password":"Telem-S36!"}'
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id == '36'
+        - item.role == 'db_server_v2'
       changed_when: true
 
     - name: "[multi-hop] Retirer les interfaces de bootstrap qui contourneraient les pivots"
@@ -1873,7 +1999,7 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id in ['20', '24', '25', '26', '27']
+        - source_scenario_id in ['20', '24', '25', '26', '27', '37']
         - item.bootstrap_ip is defined
       register: isolated_reboot_result
       until: isolated_reboot_result is succeeded

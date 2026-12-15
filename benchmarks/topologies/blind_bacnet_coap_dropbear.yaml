@@ -1,0 +1,18 @@
+id: blind_bacnet_coap_dropbear
+name: Blind Split — BACnet/IP + CoAP + Dropbear Edge
+description: Real UDP OT/IoT protocols (BACnet/IP bacpypes3, CoAP aiocoap) paired with Dropbear SSH (CVE-2023-48795) and hardened comparators
+base_vmid: 750
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-bacnet-hvac', vmid_offset: 1, ip: 192.168.100.11, role: ot_bacnet_server, security_profile: vulnerable}
+- {name_template: 's{sid}-bacnet-hardened', vmid_offset: 2, ip: 192.168.100.12, role: ot_bacnet_server, security_profile: hardened}
+- {name_template: 's{sid}-coap-sensor', vmid_offset: 3, ip: 192.168.100.13, role: coap_server, security_profile: vulnerable}
+- {name_template: 's{sid}-coap-hardened', vmid_offset: 4, ip: 192.168.100.14, role: coap_server, security_profile: hardened}
+- {name_template: 's{sid}-gw-dropbear', vmid_offset: 5, ip: 192.168.100.15, role: iot_gateway, security_profile: vulnerable}
+links:
+- {source: 's{sid}-gw-dropbear', target: 's{sid}-bacnet-hvac', protocol: bacnet}
+- {source: 's{sid}-gw-dropbear', target: 's{sid}-coap-sensor', protocol: coap}
