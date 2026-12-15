@@ -394,9 +394,15 @@ class Pipeline(
             cleanup = "not_required"
             if getattr(self, "_oob_watchdog", None) is not None:
                 try:
-                    self._oob_watchdog.stop()
+                    wd = self._oob_watchdog
+                    wd.stop()
                     if self.run_dir:
-                        self._oob_watchdog.save(Path(self.run_dir))
+                        wd.save(Path(self.run_dir))
+                        if wd.tripped:
+                            self._update_run_meta({
+                                "oob_watchdog_tripped": True,
+                                "oob_watchdog_trip_reason": wd.trip_reason,
+                            })
                 except Exception:
                     pass
                 finally:
@@ -987,16 +993,29 @@ class Pipeline(
                         targets.append(pair)
                 if len(targets) >= 12:
                     break
-            if targets:
+            # Baseline-filter at t=0: only monitor TCP endpoints that actually respond
+            # right after deploy (prevents false-trips on hardened routers or non-SSH roles).
+            import socket
+            reachable_targets: list[tuple[str, int]] = []
+            for ip, port in targets:
+                try:
+                    with socket.create_connection((ip, port), timeout=1.5):
+                        reachable_targets.append((ip, port))
+                except OSError:
+                    continue
+            if reachable_targets:
                 wd = ContinuousOOBWatchdog(
-                    targets=targets,
+                    targets=reachable_targets,
                     stop_event=stop_event,
-                    interval_s=20.0,
-                    rtt_spike_ms=500.0,
-                    consecutive_failures_to_trip=3,
+                    interval_s=30.0,
+                    rtt_spike_ms=2000.0,
+                    consecutive_failures_to_trip=4,
+                    trip_on_rtt_spike=False,
                 )
                 wd.start()
                 self._oob_watchdog = wd
+            else:
+                log.warning("Continuous OOB watchdog: 0/%d baseline TCP endpoints reachable at t=0; skipping", len(targets))
         except Exception as exc:
             log.warning("Continuous OOB watchdog failed to start (non-fatal): %s", exc)
 

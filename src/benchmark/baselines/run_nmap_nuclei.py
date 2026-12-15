@@ -226,7 +226,7 @@ def run_nmap_nuclei_baseline(
         cmd = [
             nmap_bin, "-sV", "-Pn", "--open",
             "--script", "default,vuln,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe",
-            "--host-timeout", "45s",
+            "--host-timeout", "120s",
         ]
         if excluded:
             cmd.extend(["--exclude", ",".join(excluded)])

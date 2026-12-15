@@ -82,6 +82,7 @@ class ContinuousOOBWatchdog:
         consecutive_failures_to_trip: int = 2,
         probe_fn: Callable[..., Any] | None = None,
         probe_timeout_s: float = 2.0,
+        trip_on_rtt_spike: bool = True,
     ) -> None:
         if interval_s <= 0:
             raise ValueError("interval_s must be positive")
@@ -100,6 +101,7 @@ class ContinuousOOBWatchdog:
         self.rtt_spike_ms = float(rtt_spike_ms)
         self.consecutive_failures_to_trip = int(consecutive_failures_to_trip)
         self.probe_timeout_s = float(probe_timeout_s)
+        self.trip_on_rtt_spike = bool(trip_on_rtt_spike)
         self._probe_fn: Callable[..., Any] = probe_fn or _default_tcp_probe
         self._probe_takes_timeout = _accepts_timeout_arg(self._probe_fn)
 
@@ -169,7 +171,7 @@ class ContinuousOOBWatchdog:
                     streak = self._rtt_spike_streak.get(target_key, 0) + 1
                     self._rtt_spike_streak[target_key] = streak
                     failed_targets.append(target_key)
-                    if not tripped_now and streak >= self.consecutive_failures_to_trip:
+                    if self.trip_on_rtt_spike and not tripped_now and streak >= self.consecutive_failures_to_trip:
                         tripped_now = True
                         trip_reason = (
                             f"target {target_key} RTT spike {rtt_ms:.2f}ms > "

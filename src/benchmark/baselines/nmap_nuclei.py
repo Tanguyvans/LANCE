@@ -205,13 +205,16 @@ def export_nmap_nuclei_run(
     )
     meta_path = root / "run_meta.json"
     existing_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    nuclei_present = bool((baseline_tool_versions or {}).get("nuclei")) or bool(nuclei_jsonl.strip())
+    baseline_model = "nmap+nuclei" if nuclei_present else "nmap+nse"
+    baseline_policy = "external_baseline_nmap_nuclei" if nuclei_present else "external_baseline_nmap_nse"
     existing_meta.update({
         "pipeline_version": PIPELINE_VERSION,
         "metric_contract_version": METRIC_CONTRACT_VERSION,
         "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
         "provider": None,
-        "model": "nmap+nuclei",
-        "decision_policy": "external_baseline_nmap_nuclei",
+        "model": baseline_model,
+        "decision_policy": baseline_policy,
         "scenario_id": scenario_id if scenario_id is not None else existing_meta.get("scenario_id"),
         "total_tokens": 0,
         "duration_s": duration_s,

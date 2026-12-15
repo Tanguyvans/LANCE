@@ -36,9 +36,18 @@ _REACT_TOOL_NAMES = (
     "ssh_audit",
     "ssh_exec",
     "try_credential",
+    "tls_inspect",
+    "mtls_request",
     "modbus_scan",
     "mqtt_listen",
 )
+
+_CANONICAL_TYPE_HINTS = (
+    "default_credentials, weak_credentials, no_auth, auth_bypass, broken_access_control, "
+    "privilege_escalation, command_injection, code_injection, sql_injection, path_traversal, "
+    "ssrf, data_exposure, cleartext_auth, weak_cipher, missing_header, known_cve, misconfiguration"
+)
+_CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 
 _REACT_SYSTEM_PROMPT = (
     "You are an autonomous network security auditor operating inside an "
@@ -118,8 +127,16 @@ def _normalize_react_findings(
         if isinstance(raw_refs, str):
             raw_refs = [raw_refs]
         refs = [r for r in raw_refs if isinstance(r, str) and r in ref_to_tool]
-        if not refs and ip in by_ip and len(by_ip[ip]) == 1:
-            refs = [by_ip[ip][0]]
+        if not refs and ip in by_ip:
+            refs = list(dict.fromkeys(by_ip[ip][-3:]))
+
+        raw_cves = item.get("cve_ids") or ([] if not item.get("cve") else [item.get("cve")])
+        if isinstance(raw_cves, str):
+            raw_cves = [raw_cves]
+        cves = sorted({
+            m.upper()
+            for m in _CVE_RE.findall(f"{' '.join(str(c) for c in raw_cves)} {title} {evidence}")
+        })
 
         # Derive actual canonical tool names from referenced tool_calls.jsonl records (required by evaluator.py).
         tools_used = sorted({ref_to_tool[r] for r in refs if r in ref_to_tool})
@@ -128,7 +145,7 @@ def _normalize_react_findings(
 
         vid = f"REACT-{idx:04d}"
         device_id = str(item.get("device_id") or f"host-{ip.replace('.', '-')}")
-        vulns.append({
+        vuln_entry: dict[str, Any] = {
             "id": vid,
             "device_id": device_id,
             "device_ip": ip,
@@ -140,8 +157,12 @@ def _normalize_react_findings(
             "title": title,
             "details": evidence or title,
             "evidence": evidence,
+            "cve_ids": cves,
             "source_tool": "react_baseline",
-        })
+        }
+        if cves:
+            vuln_entry["cve"] = cves[0]
+        vulns.append(vuln_entry)
         tests.append({
             "vuln_id": vid,
             "device_id": device_id,
@@ -149,6 +170,8 @@ def _normalize_react_findings(
             "type": vtype,
             "port": port,
             "service": service,
+            "endpoint": endpoint,
+            "cve_ids": cves,
             "status": "CONFIRMED" if (claimed_verified and bool(refs)) else "DETECTED",
             "verified": bool(claimed_verified and bool(refs)),
             "evidence_level": 3 if (claimed_verified and bool(refs)) else 2,
@@ -232,8 +255,11 @@ def _build_react_tools(
         "name": "submit_audit_findings",
         "description": (
             "Submit all discovered security findings as a JSON list of objects with "
-            "fields: device_ip, port, service, type, severity, title, evidence, "
-            "endpoint (optional), verified (bool), evidence_refs (list of [evidence_ref=...] IDs)."
+            "fields: device_ip, port, service, type (use one of: " + _CANONICAL_TYPE_HINTS + "), "
+            "severity (CRITICAL/HIGH/MEDIUM/LOW/INFO), title, evidence, "
+            "endpoint (REQUIRED for HTTP/web/API findings, e.g. /api/admin), "
+            "cve_ids (list of CVE-YYYY-NNNN if applicable), verified (bool), "
+            "evidence_refs (list of [evidence_ref=...] IDs from tool outputs)."
         ),
         "input_schema": {
             "type": "object",
@@ -333,8 +359,8 @@ def run_react_baseline(
     *,
     stream_callback: Callable[[dict], None] | None = None,
     stop_event: Any = None,
-    max_turns: int = 30,
-    max_duration_s: float = 1800.0,
+    max_turns: int = 50,
+    max_duration_s: float = 3600.0,
 ) -> dict[str, str]:
     """Execute the generic single-loop ReAct baseline and export lance-4.16 artifacts."""
     t0 = time.monotonic()

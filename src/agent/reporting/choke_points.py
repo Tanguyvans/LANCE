@@ -447,12 +447,16 @@ def _extract_attack_paths(intrusion: Mapping[str, Any]) -> tuple[list[dict[str, 
     maximal_ip_paths: list[list[str]] = []
 
     def _dfs(node: str, current: list[str], visited: set[str]) -> None:
+        if len(maximal_ip_paths) >= 256:
+            return
         neighbors = [nxt for nxt in adj.get(node, []) if nxt not in visited]
         if not neighbors:
             if len(current) >= 2:
                 maximal_ip_paths.append(list(current))
             return
         for nxt in neighbors:
+            if len(maximal_ip_paths) >= 256:
+                return
             visited.add(nxt)
             current.append(nxt)
             _dfs(nxt, current, visited)
