@@ -36,13 +36,8 @@ _REACT_TOOL_NAMES = (
     "ssh_audit",
     "ssh_exec",
     "try_credential",
-    "ftp_list",
-    "telnet_connect",
-    "redis_cmd",
-    "mysql_query",
     "modbus_scan",
     "mqtt_listen",
-    "mqtt_ws_listen",
 )
 
 _REACT_SYSTEM_PROMPT = (
@@ -367,6 +362,7 @@ def run_react_baseline(
     user_prompt = _build_user_prompt(pipeline)
     deadline = time.monotonic() + float(getattr(pipeline, "max_duration_s", None) or max_duration_s)
 
+    baseline_error: str | None = None
     if tracker is not None and hasattr(tracker, "start_phase"):
         tracker.start_phase("react_baseline")
     try:
@@ -376,16 +372,19 @@ def run_react_baseline(
                 user_message=user_prompt,
                 tools=tools,
                 max_turns=max_turns,
+                max_tokens=4096,
                 cost_tracker=tracker,
                 stream_callback=stream_callback,
                 required_tool="submit_audit_findings",
                 terminate_after_tool="submit_audit_findings",
+                force_tool_on_stall=True,
                 finalize_required_tool_on_stall=True,
                 stop_event=stop_event,
                 deadline=deadline,
             )
     except Exception as exc:
-        log.warning("ReAct baseline loop ended with error: %s", exc)
+        baseline_error = f"{type(exc).__name__}: {exc}"
+        log.warning("ReAct baseline loop ended with error: %s", baseline_error)
     finally:
         if tracker is not None and hasattr(tracker, "end_phase"):
             tracker.end_phase()
@@ -455,6 +454,7 @@ def run_react_baseline(
         "scenario_id": getattr(pipeline, "scenario_id", None),
         "total_tokens": total_tokens,
         "duration_s": duration_s,
+        **({"baseline_error": baseline_error} if baseline_error else {}),
     })
     meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 

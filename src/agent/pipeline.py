@@ -923,6 +923,16 @@ class Pipeline(
             except Exception as e:
                 log.warning("Run history ingestion failed (non-fatal): %s", e)
 
+        # Emit deterministic choke-point remediation plan and SARIF 2.1.0 report
+        # whenever verified exploitation artifacts exist (non-fatal).
+        if (self.run_dir / "04_exploitation.json").exists():
+            try:
+                from src.agent.reporting.choke_points import compute_choke_points, export_sarif_report
+                compute_choke_points(self.run_dir)
+                export_sarif_report(self.run_dir)
+            except Exception as exc:
+                log.warning("Choke-point / SARIF export failed (non-fatal): %s", exc)
+
         # Custom development scenarios have no repository GT.  Generate their
         # oracle only after every agent phase has finished, so python_exec and
         # deliverable tools can never read the answer key during the run.

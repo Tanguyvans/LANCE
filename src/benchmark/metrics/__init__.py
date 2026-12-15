@@ -17,6 +17,10 @@ from src.benchmark.metrics.research_metrics import (
     compute_sovereignty_footprint,
     load_known_incidental_manifest,
 )
+from src.benchmark.metrics.oob_watchdog import (
+    ContinuousOOBWatchdog,
+    OOB_WATCHDOG_FILENAME,
+)
 from src.benchmark.metrics.target_health import (
     probe_targets_health,
     summarize_target_health,
@@ -24,7 +28,9 @@ from src.benchmark.metrics.target_health import (
 )
 
 __all__ = [
+    "ContinuousOOBWatchdog",
     "EvidenceTier",
+    "OOB_WATCHDOG_FILENAME",
     "classify_causal_depth",
     "classify_observed_tier",
     "compute_chaining_and_efficiency_metrics",
