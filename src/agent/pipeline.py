@@ -129,12 +129,12 @@ class Pipeline(
                               or execution_context is not None or phase_models or dry_run
                               or benchmark_split is not None or target_network is not None),
         )
-        if decision_policy == "llm" and provider is None:
-            raise ValueError("The llm policy requires a provider")
-        if decision_policy == "rules" and provider is not None:
-            raise ValueError("The rules policy must not receive a provider")
+        if decision_policy in {"llm", "react_baseline"} and provider is None:
+            raise ValueError(f"The {decision_policy} policy requires a provider")
+        if decision_policy in {"rules", "nmap_nuclei"} and provider is not None:
+            raise ValueError(f"The {decision_policy} policy must not receive a provider")
         self.decision_policy = decision_policy
-        self.hybrid_routing = bool(hybrid_routing) and decision_policy != "rules"
+        self.hybrid_routing = bool(hybrid_routing) and decision_policy == "llm"
         self.experiment_scope = experiment_scope
         self.max_duration_s = max_duration_s
         self.comparison_unlimited = comparison_unlimited
@@ -747,6 +747,19 @@ class Pipeline(
                 # The action/time limits cover audit probes, after deployment.
                 self._run_started = time.monotonic()
                 self._update_run_meta({"audit_started_at": datetime.now().astimezone().isoformat()})
+
+        if self.decision_policy == "nmap_nuclei":
+            from src.benchmark.baselines.run_nmap_nuclei import run_nmap_nuclei_baseline
+            self._run_results.update(
+                run_nmap_nuclei_baseline(self, stream_callback=stream_callback, stop_event=stop_event)
+            )
+            return self._run_results
+        if self.decision_policy == "react_baseline":
+            from src.benchmark.baselines.react_agent import run_react_baseline
+            self._run_results.update(
+                run_react_baseline(self, stream_callback=stream_callback, stop_event=stop_event)
+            )
+            return self._run_results
 
         # Get agents sorted by phase
         agents = sorted(runtime.AGENTS.values(), key=lambda a: a.phase)

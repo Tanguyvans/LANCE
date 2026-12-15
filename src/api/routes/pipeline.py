@@ -156,7 +156,7 @@ class StartRequest(BaseModel):
             raise ValueError("Paramètres de comparaison inconnus.")
         return value
 
-    runner_kind: Literal["lance", "rules", "scripted", "comparison"] = "lance"
+    runner_kind: Literal["lance", "rules", "scripted", "comparison", "nmap_nuclei", "react_baseline"] = "lance"
     comparison_order: Literal["rules-first", "llm-first"] | None = None
     model: str | None = None
     provider: str | None = None
@@ -224,6 +224,22 @@ class StartRequest(BaseModel):
             return self
         if self.comparison_order is not None:
             raise ValueError("comparison_order est réservé aux comparaisons.")
+        if self.runner_kind == "nmap_nuclei":
+            if self.scenario_id is None and self.target_network is None:
+                raise ValueError("nmap_nuclei baseline requires a scenario_id or target_network")
+            if any(value is not None for value in (self.model, self.provider, self.script_id, self.phase_models, self.max_cost_usd)) or self.deploy_only or self.hybrid_routing:
+                raise ValueError("nmap_nuclei baseline does not accept a model, provider, hybrid_routing or deploy_only")
+            self.execution_profile = "full"
+            return self
+        if self.runner_kind == "react_baseline":
+            if self.scenario_id is None and self.target_network is None:
+                raise ValueError("react_baseline requires a scenario_id or target_network")
+            if not (self.model and self.provider):
+                raise ValueError("react_baseline requires an explicit provider and model")
+            if self.script_id is not None or self.deploy_only or self.hybrid_routing:
+                raise ValueError("react_baseline does not accept script_id, deploy_only or hybrid_routing")
+            self.execution_profile = "full"
+            return self
         if self.runner_kind == "rules":
             if self.scenario_id is None and self.architecture is None:
                 raise ValueError("Rules audits require a selected scenario or architecture")
@@ -417,7 +433,7 @@ def _pipeline_thread(req: StartRequest):
         if req.phase_models and req.phases and req.phases[0] in req.phase_models:
             default_model = req.phase_models[req.phases[0]]
 
-        if req.runner_kind == "rules":
+        if req.runner_kind in {"rules", "nmap_nuclei"}:
             provider = None
         elif req.deploy_only and not (req.provider and req.model):
             # Pipeline accepts a provider object during construction, while
@@ -686,7 +702,7 @@ def _launch_validated_request(
             _state["comparison_id"] = runner.id
             target, argument = _comparison_thread, runner
         else:
-            target = _pipeline_thread if req.runner_kind in {"lance", "rules"} else _simple_runner_thread
+            target = _pipeline_thread if req.runner_kind in {"lance", "rules", "nmap_nuclei", "react_baseline"} else _simple_runner_thread
             argument = req
         thread = threading.Thread(target=target, args=(argument,), daemon=True)
         thread.start()
@@ -718,7 +734,7 @@ def _drain_next_queued_run() -> None:
                 queued_req.enqueue_if_busy = False
                 profile_name = None
                 profile_policy = None
-                if queued_req.runner_kind in {"lance", "rules", "comparison"}:
+                if queued_req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline"}:
                     from src.agent.execution_profiles import resolve_execution_profile_for_model
                     resolution = resolve_execution_profile_for_model(
                         queued_req.execution_profile, queued_req.model

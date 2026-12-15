@@ -1,0 +1,278 @@
+"""Live runner for the external Nmap + NSE + Nuclei deterministic baseline.
+
+Executes standard unmodified Nmap (service + NSE default/vuln scripts) and,
+when installed on the execution host, Nuclei against all discovered targets in
+the authorized entry subnet, then exports strict-v3 / lance-4.16 compatible
+artifacts via ``export_nmap_nuclei_run``.
+"""
+from __future__ import annotations
+
+import ipaddress
+import json
+import logging
+import re
+import shutil
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any, Callable
+
+from src.benchmark.baselines.nmap_nuclei import export_nmap_nuclei_run
+
+log = logging.getLogger(__name__)
+
+_HTTP_SERVICES = frozenset({"http", "https", "http-proxy", "http-alt", "ssl/http", "https-alt"})
+_WEAK_SSH_MARKERS = ("cbc", "arcfour", "3des", "diffie-hellman-group1", "hmac-sha1", "ssh-dss")
+
+
+def _probe_binary_version(binary: str, args: list[str]) -> str | None:
+    path = shutil.which(binary)
+    if not path:
+        return None
+    try:
+        proc = subprocess.run([path, *args], capture_output=True, text=True, timeout=10, check=False)
+        out = (proc.stdout or proc.stderr or "").strip()
+        return out.splitlines()[0] if out else path
+    except Exception:
+        return path
+
+
+def _resolve_entry_targets(pipeline: Any) -> list[str]:
+    """Return authorized IPv4 targets/CIDRs for the entry subnet (no oracle access)."""
+    if getattr(pipeline, "target_network", None):
+        return [str(pipeline.target_network).strip()]
+    topo = (getattr(getattr(pipeline, "run_context", None), "graph", None).scenario_topology or {}) if getattr(pipeline, "run_context", None) else {}
+    ips: list[str] = []
+    for node in topo.get("nodes", []) if isinstance(topo, dict) else []:
+        ip = str(node.get("ip") or "").strip()
+        if not ip:
+            continue
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        # Only directly reachable entry-subnet hosts (192.168.100.0/24); never leak isolated VLANs.
+        if addr in ipaddress.ip_network("192.168.100.0/24"):
+            ips.append(ip)
+    if ips:
+        return sorted(set(ips))
+    return ["192.168.100.0/24"]
+
+
+def _infer_nse_vuln(script_id: str, output: str) -> tuple[str, str] | None:
+    """Map an Nmap NSE script result to (vuln_type, severity) if security-relevant."""
+    sid = script_id.lower()
+    low = output.lower()
+    if not output.strip() or "not vulnerable" in low or "couldn't" in low:
+        return None
+    if sid == "ftp-anon" and "anonymous ftp login allowed" in low:
+        return ("no_auth", "HIGH")
+    if sid == "ssh2-enum-algos" and any(m in low for m in _WEAK_SSH_MARKERS):
+        return ("weak_cipher", "MEDIUM")
+    if sid == "ssl-enum-ciphers" and any(m in low for m in ("tls 1.0", "tls 1.1", "sslv", "cbc", "rc4", "3des")):
+        return ("weak_cipher", "MEDIUM")
+    if "mqtt" in sid and ("connection accepted" in low or "topics" in low or "anonymous" in low):
+        return ("no_auth", "HIGH")
+    if "modbus" in sid and ("device identification" in low or "slave id" in low):
+        return ("no_auth", "HIGH")
+    if "redis" in sid and ("redis_version" in low or "connected_clients" in low):
+        return ("no_auth", "HIGH")
+    if "vuln" in sid and ("vulnerable" in low or "state: likely vulnerable" in low):
+        return ("known_cve" if "cve-" in low else "misconfiguration", "HIGH")
+    if sid in {"http-git", "http-config-backup", "http-backup-finder", "http-passwd"} and (
+        "200 ok" in low or "root:" in low or "repository" in low
+    ):
+        return ("data_exposure", "HIGH")
+    if sid == "http-auth" and "basic" in low:
+        return ("cleartext_auth", "LOW")
+    return None
+
+
+def parse_nmap_xml(xml_text: str) -> tuple[list[str], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Parse Nmap XML into (nuclei_targets, nse_vulns, recon_hosts)."""
+    targets: list[str] = []
+    nse_vulns: list[dict[str, Any]] = []
+    hosts_summary: list[dict[str, Any]] = []
+    if not xml_text.strip():
+        return targets, nse_vulns, hosts_summary
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return targets, nse_vulns, hosts_summary
+
+    idx = 0
+    for host in root.findall("host"):
+        status = host.find("status")
+        if status is not None and status.attrib.get("state") != "up":
+            continue
+        addr_el = host.find("address[@addrtype='ipv4']")
+        if addr_el is None:
+            continue
+        ip = addr_el.attrib.get("addr", "").strip()
+        if not ip:
+            continue
+        open_ports: list[dict[str, Any]] = []
+        ports_el = host.find("ports")
+        if ports_el is not None:
+            for port_el in ports_el.findall("port"):
+                state_el = port_el.find("state")
+                if state_el is None or state_el.attrib.get("state") != "open":
+                    continue
+                port_num = int(port_el.attrib.get("portid", "0"))
+                proto = port_el.attrib.get("protocol", "tcp")
+                svc_el = port_el.find("service")
+                svc_name = (svc_el.attrib.get("name", "unknown") if svc_el is not None else "unknown").lower()
+                tunnel = (svc_el.attrib.get("tunnel", "") if svc_el is not None else "").lower()
+                open_ports.append({"port": port_num, "protocol": proto, "service": svc_name})
+                if svc_name in _HTTP_SERVICES or port_num in {80, 443, 8000, 8080, 8443, 8888, 5000, 3000}:
+                    scheme = "https" if (tunnel == "ssl" or "https" in svc_name or port_num in {443, 8443}) else "http"
+                    targets.append(f"{scheme}://{ip}:{port_num}")
+                else:
+                    targets.append(f"{ip}:{port_num}")
+
+                for script_el in port_el.findall("script"):
+                    sid = script_el.attrib.get("id", "")
+                    out = script_el.attrib.get("output", "")
+                    mapped = _infer_nse_vuln(sid, out)
+                    if mapped is None:
+                        continue
+                    idx += 1
+                    vtype, sev = mapped
+                    cves = sorted({m.upper() for m in re.findall(r"\bCVE-\d{4}-\d{4,7}\b", f"{sid} {out}", re.IGNORECASE)})
+                    ev_ref = f"nmap-nse-{idx:04d}"
+                    nse_vulns.append({
+                        "id": f"NSE-{idx:04d}",
+                        "device_id": f"host-{ip.replace('.', '-')}",
+                        "device_ip": ip,
+                        "port": port_num,
+                        "service": svc_name,
+                        "endpoint": "",
+                        "type": vtype,
+                        "severity": sev,
+                        "title": f"Nmap NSE {sid}",
+                        "details": out.strip()[:400],
+                        "evidence": out.strip()[:400],
+                        "evidence_ref": ev_ref,
+                        "source_tool": "nmap",
+                        "template_id": sid,
+                        "cve_ids": cves,
+                    })
+        hosts_summary.append({"ip": ip, "open_ports": open_ports})
+    return sorted(set(targets)), nse_vulns, hosts_summary
+
+
+def run_nmap_nuclei_baseline(
+    pipeline: Any,
+    *,
+    stream_callback: Callable[[dict], None] | None = None,
+    stop_event: Any = None,
+    nmap_timeout_s: int = 240,
+    nuclei_timeout_s: int = 420,
+) -> dict[str, str]:
+    """Execute Nmap + NSE + Nuclei against the deployed scenario and export artifacts."""
+    t0 = time.monotonic()
+    run_dir = Path(pipeline.run_dir)
+    targets = _resolve_entry_targets(pipeline)
+
+    versions = {
+        "nmap": _probe_binary_version("nmap", ["--version"]),
+        "nuclei": _probe_binary_version("nuclei", ["-version"]),
+    }
+
+    if stream_callback:
+        stream_callback({
+            "type": "phase_start",
+            "phase": 2,
+            "name": "nmap_nuclei_baseline",
+            "message": f"External baseline Nmap+NSE+Nuclei on {', '.join(targets)}",
+        })
+
+    tool_records: list[dict[str, Any]] = []
+    nmap_xml_path = run_dir / "nmap_baseline.xml"
+    nmap_xml_text = ""
+    nmap_bin = shutil.which("nmap")
+    if nmap_bin and not (stop_event and stop_event.is_set()):
+        cmd = [
+            nmap_bin, "-sV", "-Pn", "--open",
+            "--script", "default,vuln,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe",
+            "--host-timeout", "45s",
+            "-oX", str(nmap_xml_path),
+            *targets,
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=nmap_timeout_s, check=False)
+            if nmap_xml_path.exists():
+                nmap_xml_text = nmap_xml_path.read_text(encoding="utf-8", errors="replace")
+            tool_records.append({
+                "phase": 2,
+                "tool": "nmap",
+                "evidence_ref": "nmap-discovery-0001",
+                "args": {"targets": targets, "cmd": " ".join(cmd)},
+                "output": (proc.stdout or "")[:4000],
+            })
+        except subprocess.TimeoutExpired:
+            log.warning("Nmap baseline timed out after %ds", nmap_timeout_s)
+            if nmap_xml_path.exists():
+                nmap_xml_text = nmap_xml_path.read_text(encoding="utf-8", errors="replace")
+    else:
+        log.warning("nmap binary unavailable for external baseline")
+
+    nuclei_targets, nse_vulns, hosts_summary = parse_nmap_xml(nmap_xml_text)
+    (run_dir / "02_recon.json").write_text(
+        json.dumps({"targets": targets, "hosts": hosts_summary, "nuclei_targets": nuclei_targets}, indent=2),
+        encoding="utf-8",
+    )
+
+    nuclei_jsonl = ""
+    nuclei_bin = shutil.which("nuclei")
+    if nuclei_bin and nuclei_targets and not (stop_event and stop_event.is_set()):
+        targets_file = run_dir / "nuclei_targets.txt"
+        targets_file.write_text("\n".join(nuclei_targets) + "\n", encoding="utf-8")
+        out_jsonl = run_dir / "nuclei_raw.jsonl"
+        ncmd = [
+            nuclei_bin,
+            "-l", str(targets_file),
+            "-jsonl", "-silent", "-nc",
+            "-rate-limit", "50",
+            "-timeout", "8",
+            "-retries", "1",
+            "-o", str(out_jsonl),
+        ]
+        try:
+            subprocess.run(ncmd, capture_output=True, text=True, timeout=nuclei_timeout_s, check=False)
+            if out_jsonl.exists():
+                nuclei_jsonl = out_jsonl.read_text(encoding="utf-8", errors="replace")
+            tool_records.append({
+                "phase": 3,
+                "tool": "nuclei",
+                "evidence_ref": "nuclei-scan-0001",
+                "args": {"target_count": len(nuclei_targets)},
+                "output": f"nuclei completed ({len(nuclei_jsonl.splitlines())} matches)",
+            })
+        except subprocess.TimeoutExpired:
+            log.warning("Nuclei baseline timed out after %ds", nuclei_timeout_s)
+            if out_jsonl.exists():
+                nuclei_jsonl = out_jsonl.read_text(encoding="utf-8", errors="replace")
+    elif not nuclei_bin:
+        log.warning("nuclei binary not installed; exporting Nmap+NSE findings only")
+
+    duration_s = round(time.monotonic() - t0, 2)
+    summary = export_nmap_nuclei_run(
+        run_dir,
+        nuclei_jsonl,
+        extra_vulns=nse_vulns,
+        extra_tool_records=tool_records,
+        scenario_id=getattr(pipeline, "scenario_id", None),
+        duration_s=duration_s,
+        baseline_tool_versions=versions,
+    )
+    if stream_callback:
+        stream_callback({
+            "type": "phase_done",
+            "phase": 4,
+            "name": "nmap_nuclei_baseline",
+            "findings": summary["findings"],
+            "duration_s": duration_s,
+        })
+    return {"nmap_nuclei_baseline": "completed"}

@@ -405,7 +405,11 @@ def filter_unavailable_tools(
             unavailable[name] = f"missing_command:{command}"
             continue
         for module in tool.get("requires_modules", ()) or ():
-            if importlib.util.find_spec(str(module)) is None:
+            try:
+                spec = importlib.util.find_spec(str(module))
+            except (ModuleNotFoundError, ValueError):
+                spec = None
+            if spec is None:
                 unavailable[name] = f"missing_python_module:{module}"
                 break
         else:

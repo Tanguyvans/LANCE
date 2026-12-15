@@ -124,19 +124,25 @@ def export_nmap_nuclei_run(
     out_dir: Path,
     nuclei_jsonl: str,
     *,
-    scenario_id: str | None = None,
+    extra_vulns: list[dict[str, Any]] | None = None,
+    extra_tool_records: list[dict[str, Any]] | None = None,
+    scenario_id: int | str | None = None,
     duration_s: float | None = None,
+    baseline_tool_versions: dict[str, str | None] | None = None,
 ) -> dict[str, Any]:
     """Write strict-v3 compatible LANCE run artifacts for a Nmap+Nuclei baseline run."""
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
     vulns = parse_nuclei_jsonl(nuclei_jsonl)
+    if extra_vulns:
+        vulns.extend(extra_vulns)
 
     tests: list[dict[str, Any]] = []
-    tool_records: list[dict[str, Any]] = []
+    tool_records: list[dict[str, Any]] = list(extra_tool_records or [])
     for idx, v in enumerate(vulns, start=1):
-        ev_ref = f"nuclei-{idx:04d}"
-        # No free self-grading: Nuclei matches are E1 (version/CVE) or E2 (header/config/HTTP),
+        source = str(v.get("source_tool") or "nuclei")
+        ev_ref = str(v.get("evidence_ref") or f"{source}-{idx:04d}")
+        # No free self-grading: Nuclei/NSE matches are E1 (version/CVE) or E2 (header/config/HTTP),
         # never automatically promoted to E3/CONFIRMED exploitation without active verification.
         is_version_only = v["type"] in {"known_cve", "version_leak"} or v["severity"] == "INFO"
         evidence_level = 1 if is_version_only else 2
@@ -147,22 +153,23 @@ def export_nmap_nuclei_run(
             "type": v["type"],
             "port": v["port"],
             "service": v["service"],
-            "cve_ids": v["cve_ids"],
+            "cve_ids": v.get("cve_ids", []),
             "status": "DETECTED",
             "verified": False,
             "evidence_level": evidence_level,
             "evidence": v["evidence"],
             "evidence_refs": [ev_ref],
-            "tools_used": ["nmap", "nuclei"],
+            "tools_used": ["nmap", "nuclei"] if source == "nuclei" else ["nmap"],
         })
-        tool_records.append({
-            "phase": 4,
-            "tool": "nuclei",
-            "vuln_id": v["id"],
-            "evidence_ref": ev_ref,
-            "args": {"target": f"{v['device_ip']}:{v['port']}", "template_id": v["template_id"]},
-            "output": json.dumps({"matched": v["evidence"], "severity": v["severity"]}, ensure_ascii=False),
-        })
+        if not any(r.get("evidence_ref") == ev_ref for r in tool_records):
+            tool_records.append({
+                "phase": 4,
+                "tool": source,
+                "vuln_id": v["id"],
+                "evidence_ref": ev_ref,
+                "args": {"target": f"{v['device_ip']}:{v['port']}", "template_id": v.get("template_id", source)},
+                "output": json.dumps({"matched": v["evidence"], "severity": v["severity"]}, ensure_ascii=False),
+            })
 
     confirmed_count = 0
     inconclusive_count = len(tests)
@@ -184,6 +191,7 @@ def export_nmap_nuclei_run(
                     "confirmed": confirmed_count,
                     "inconclusive": inconclusive_count,
                     "errors": 0,
+                    "execution_state": "executed",
                 },
                 "tests": tests,
             },
@@ -193,16 +201,20 @@ def export_nmap_nuclei_run(
         + "\n",
         encoding="utf-8",
     )
-    meta = {
+    meta_path = root / "run_meta.json"
+    existing_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    existing_meta.update({
         "pipeline_version": PIPELINE_VERSION,
         "metric_contract_version": METRIC_CONTRACT_VERSION,
         "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
         "provider": None,
         "model": "nmap+nuclei",
         "decision_policy": "external_baseline_nmap_nuclei",
-        "scenario_id": scenario_id,
+        "scenario_id": scenario_id if scenario_id is not None else existing_meta.get("scenario_id"),
         "total_tokens": 0,
         "duration_s": duration_s,
-    }
-    (root / "run_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    })
+    if baseline_tool_versions:
+        existing_meta["baseline_tool_versions"] = baseline_tool_versions
+    meta_path.write_text(json.dumps(existing_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"run_dir": str(root), "findings": len(vulns), "confirmed": confirmed_count}

@@ -535,10 +535,28 @@ def make_runner(
     execution_profile="auto", script_id=None, output_dir=None, **pipeline_kwargs,
 ):
     """Build one execution strategy; simple baselines require explicit scope."""
-    if kind in {"lance", "rules"}:
+    if kind in {"lance", "rules", "nmap_nuclei", "react_baseline"}:
         if script_id is not None:
             raise ValueError("script_id applies only to scripted runs")
-        if kind == "rules":
+        if kind == "nmap_nuclei":
+            if provider is not None or max_cost_usd is not None:
+                raise ValueError("nmap_nuclei baseline does not accept a model or cost budget")
+            if pipeline_kwargs.get("hybrid_routing"):
+                raise ValueError("nmap_nuclei baseline does not accept hybrid_routing")
+            pipeline_kwargs["decision_policy"] = "nmap_nuclei"
+            pipeline_kwargs["hybrid_routing"] = False
+            pipeline_kwargs["phases"] = [3, 4]
+            execution_profile = "full"
+        elif kind == "react_baseline":
+            if provider is None:
+                raise ValueError("react_baseline requires an explicit model provider")
+            if pipeline_kwargs.get("hybrid_routing"):
+                raise ValueError("react_baseline does not accept hybrid_routing")
+            pipeline_kwargs["decision_policy"] = "react_baseline"
+            pipeline_kwargs["hybrid_routing"] = False
+            pipeline_kwargs["phases"] = [2, 3, 4]
+            execution_profile = "full"
+        elif kind == "rules":
             if provider is not None or target_network is not None or max_cost_usd is not None:
                 raise ValueError("Rules audits require a scenario and no model or direct network")
             if pipeline_kwargs.get("hybrid_routing"):
