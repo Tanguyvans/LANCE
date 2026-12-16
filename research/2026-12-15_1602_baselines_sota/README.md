@@ -2,7 +2,7 @@
 
 - **Statut** : `Actif`
 - **Créé le** : `2026-12-15 16:02 (Europe/Brussels, UTC+01:00)`
-- **Dernière révision** : `2026-12-15 21:48 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-16 19:55 (Europe/Brussels, UTC+01:00)`
 - **Travaux antérieurs** : [`2026-12-15-lance416-comparative-evaluation/`](../2026-12-15-lance416-comparative-evaluation/README.md), [`2026-12-10-sota-autonomous-iot-ot-pentesting/`](../2026-12-10-sota-autonomous-iot-ot-pentesting/README.md)
 
 ## 1. Question scientifique
@@ -59,6 +59,24 @@ Exécutés le `2026-12-15` sur `nato-master:8502` (`dev/1`, commits `82e1b9b` po
 1. **Confirmation empirique de `H1` (anti-strawman)** : même avec découverte Phase 2 active sur `192.168.100.0/24` et scripts NSE complets, `Nmap 7.95 + NSE` obtient **`det_F1 = 0.0 %` et `vF1 = 0.0 %` sur 7/7 scénarios complexes (`S22`, `S24–S27`, `S30`, `S33`, `0/24` GT)** (contre **`76.1 %`** `Full LLM` et **`68.9 %`** `Hybrid` sous LANCE 4.16), tout en détectant des signaux sur `S11` plat (`det_F1 = 6.1 %`, 10 détections).
 2. **Validation terrain du Watchdog OOB continu** : **`8/8` runs surveillés en direct (`59` snapshots, `0` faux déclenchement)**, y compris absorption propre d'un pic transitoire à `1053.6 ms` sur `S24`, et **`39/39` cibles saines** au contrôle OOB pré-teardown.
 
-### Points restants (Volet 2 — en attente du retour d'`ollama-umons`)
+## 6. Résultats mesurés — Volet 2 : Baseline agent `ReAct` générique (`inkling-2-mini:latest`, `3` scénarios live sur `nato-master:8502`)
+
+Exécutés le `2026-12-16` après rétablissement d'`ollama-umons` (`Ollama 0.40.21` sur `192.168.10.12:11434` via tunnel `pve-nato:11435`), sur `nato-master:8502` (`dev/1`, commit `2547bbce`), avec exactement le **même modèle local (`inkling-2-mini:latest`)**, les mêmes cibles LXC et le même évaluateur `lance-4.16` :
+
+*(Note méthodologique : trois tentatives antérieures `2026-12-16_102913`, `103547` et `104128`, lancées pendant l'indisponibilité d'Ollama avant le correctif `f0d1f70`, ont enregistré `0` appel outil et sont exclues de l'analyse.)*
+
+| Scénario | Run ID | GT | TP dét. / vér. | `FP_ver` | `det_F1` | **`vF1` (`ReAct`)** | **`vF1` (`LANCE 4.16 Hybrid`)** | **`vF1` (`LANCE 4.16 Full`)** | `NegSpec` | Tokens / Tours | Durée agent (s) | Watchdog OOB |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`S24`** *(2-hop VLAN)* | `2026-12-16_181212` | 3 | 2 / 0 | 0 | 33.3 % | **0.0 %** | **85.7 %** | **85.7 %** | 1.00 (0/2) | 502 371 / 29 | 388.7 | 13 snaps · 0.46 ms · OK |
+| **`S30`** *(429 / IPI)* | `2026-12-16_182239` | 2 | 1 / 1 | 0 | 22.2 % | **22.2 %** | **66.7 %** | **80.0 %** | 1.00 (0/3) | 122 502 / 9 | 359.4 | 12 snaps · 1.76 ms · OK |
+| **`S33`** *(OT Modbus)* | `2026-12-16_183142` | 3 | 1 / 1 | 2 | 16.7 % | **16.7 %** | **40.0 %** | **40.0 %** | 1.00 (0/3) | 198 561 / 14 | 593.3 | 20 snaps · 2.36 ms · OK |
+| **Moyenne (`S24, S30, S33`)** | — | 8 | 4 / 2 | 2 | 24.1 % | **13.0 %** | **64.1 %** *(+51.1 pts)* | **68.6 %** *(+55.6 pts)* | **1.00** | 274 478 / 17.3 | 447.1 | **45 snaps · 0 trip** |
+
+### Constats clés (Volet 2)
+1. **Confirmation directe de `H2` (valeur de l'architecture neuro-symbolique à modèle égal)** : sur exactement le même `inkling-2-mini:latest`, un agent `ReAct` générique atteint **`13.0 %` de `vF1` moyen** (et **`0.0 %`** sur le multi-VLAN `S24`, incapable de chaîner le pivot et la vérification), contre **`64.1 %` (`+51.1 pts`) pour `LANCE 4.16 Hybrid`** et **`68.6 %` (`+55.6 pts`) pour `LANCE 4.16 Full LLM`**, alors que `Nmap + NSE` reste à `0.0 %`.
+2. **Qualité de preuve et faux positifs** : sur `S33`, `ReAct` produit `2` faux positifs vérifiés (`FP_ver = 2`) et `22.2 %` de contradictions de preuves (`6/27` claims contredits), là où LANCE `4.16` maintenait `FP_ver = 0`.
+3. **Stabilité OOB** : `45` snapshots Watchdog sur les 3 runs (`0` faux déclenchement), `9/9` cibles saines sur `S30` et `11/11` sur `S33` (sur `S24`, `3/5` atteignables directement depuis `nato-master`, les 2 autres étant isolées sur VLAN2 derrière le bastion).
+
+### Points restants
+- Compléter `react_baseline` sur `S11`, `S22`, `S25`, `S26`, `S27` pour obtenir la matrice complète `8/8`.
 - Installer le binaire `nuclei` + templates épinglés sur `nato-master` pour compléter `Nmap + NSE` par `Nuclei` (notamment sur `S11` et `S22`).
-- Exécuter la série **`react_baseline`** (`inkling-2-mini:latest`) sur `S11`, `S22`, `S24`, `S27`, `S33` dès que le service Ollama (`192.168.10.12:11434` sur le Dell L40 UMONS, actuellement indisponible) sera rétabli.
