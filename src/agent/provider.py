@@ -261,6 +261,14 @@ def _resolve_provider_cfg(provider: str) -> dict | None:
             return row
     except Exception:
         pass
+    if provider == "vllm-umons":
+        vllm_url = (os.environ.get("VLLM_UMONS_BASE_URL") or "").strip()
+        if vllm_url:
+            return {
+                "base_url": vllm_url,
+                "api_key_env": "VLLM_UMONS_API_KEY",
+                "default_model": os.environ.get("VLLM_UMONS_DEFAULT_MODEL", "default"),
+            }
     return OPENAI_PROVIDERS.get(provider)
 
 
@@ -273,7 +281,7 @@ def _request_timeout_for(provider: str) -> float:
     """
     if provider == "local-moe":
         return _LOCAL_MOE_API_TIMEOUT
-    if provider in ("ollama", "ollama-umons"):
+    if provider in ("ollama", "ollama-umons", "vllm-umons"):
         return _OLLAMA_UMONS_API_TIMEOUT
     return API_TIMEOUT
 

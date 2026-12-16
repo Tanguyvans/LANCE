@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import logging
 import os
+import time
+import urllib.error
+import urllib.request
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -104,7 +107,47 @@ _STATIC_KEY_ENV = {
     "glm": "GLM_API_KEY",
     "qwen": "DASHSCOPE_API_KEY",
     "local": "LOCAL_API_KEY",
+    "vllm-umons": "VLLM_UMONS_API_KEY",
 }
+
+_HEALTH_CACHE_TTL_S = 30.0
+_HEALTH_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def _probe_provider_health(
+    base_url: str,
+    *,
+    api_key: str | None = None,
+    timeout_s: float = 1.5,
+    force_refresh: bool = False,
+) -> dict:
+    """Fast cached reachability check against an OpenAI-compatible / Ollama / vLLM endpoint."""
+    url_norm = (base_url or "").strip().rstrip("/")
+    if not url_norm:
+        return {"reachable": False, "latency_ms": None, "error": "missing_base_url"}
+
+    now = time.monotonic()
+    cached = _HEALTH_CACHE.get(url_norm)
+    if not force_refresh and cached is not None and (now - cached[0]) < _HEALTH_CACHE_TTL_S:
+        return dict(cached[1])
+
+    probe_url = f"{url_norm}/models" if url_norm.endswith("/v1") else f"{url_norm}/v1/models"
+    headers = {"Accept": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(probe_url, headers=headers, method="GET")
+    t0 = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
+            ok = 200 <= int(getattr(resp, "status", 200)) < 300
+            result = {"reachable": ok, "latency_ms": latency_ms, "error": None if ok else f"http_{resp.status}"}
+    except Exception as exc:
+        latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
+        result = {"reachable": False, "latency_ms": latency_ms, "error": f"{type(exc).__name__}: {exc}"}
+
+    _HEALTH_CACHE[url_norm] = (now, result)
+    return dict(result)
 
 
 def _key_present(provider, key_env_map):
@@ -155,12 +198,13 @@ def _entry(slug, label, recommended, provider, subscription,
 
 
 @router.get("")
-def list_models(refresh: bool = False) -> dict:
+def list_models(refresh: bool = False, check_health: bool = False) -> dict:
     """Read the selector's registry on every request, including refresh.
 
     Retired adapters are excluded from launch choices and cannot execute.
     Their historical registry entries remain available through the
-    administration endpoint.
+    administration endpoint. Pass ``check_health=true`` to run a live 1.5s
+    reachability probe against each configured provider's ``base_url``.
     """
 
     # Preferred path: read curated models from the DB so they can be edited
@@ -177,12 +221,26 @@ def list_models(refresh: bool = False) -> dict:
         log.warning("Model registry unavailable; using static fallback: %s", exc)
         rows = []
 
-    # provider -> api_key_env, so a model is "available" when its key is set
+    # provider -> api_key_env & base_url, so availability can include live health
     try:
         from src.db.database import list_providers
-        key_env = {p["name"]: p.get("api_key_env") for p in list_providers()}
+        provider_rows = list_providers()
+        key_env = {p["name"]: p.get("api_key_env") for p in provider_rows}
+        base_urls = {p["name"]: p.get("base_url") for p in provider_rows}
     except Exception:
         key_env = {}
+        base_urls = {}
+
+    health_by_provider: dict[str, dict] = {}
+    if check_health:
+        for pname, burl in base_urls.items():
+            if not pname or pname in REMOVED_PROVIDERS or not burl:
+                continue
+            env_name = key_env.get(pname) or _STATIC_KEY_ENV.get(pname)
+            api_key = os.environ.get(env_name) if env_name else None
+            health_by_provider[pname] = _probe_provider_health(
+                burl, api_key=api_key, force_refresh=refresh,
+            )
 
     models: list[dict] = []
 
@@ -191,12 +249,15 @@ def list_models(refresh: bool = False) -> dict:
         provider = row.get("provider")
         if not provider or provider in REMOVED_PROVIDERS or not bool(row.get("enabled")):
             continue
+        avail = _key_present(provider, key_env)
+        if check_health and provider in health_by_provider:
+            avail = avail and bool(health_by_provider[provider].get("reachable"))
         models.append(_entry(
             row["slug"], row.get("label") or row["slug"],
             bool(row.get("recommended")), provider,
             bool(row.get("subscription")) or provider == "minimax",
             row.get("input_per_mtok"), row.get("output_per_mtok"),
-            key_present=_key_present(provider, key_env),
+            key_present=avail,
             description="",
             tool_capable=True,
         ))
@@ -215,10 +276,46 @@ def list_models(refresh: bool = False) -> dict:
             "available": model["available"], "model_count": 0,
         })
         status["model_count"] += 1
+        if check_health and model["provider"] in health_by_provider:
+            status["health"] = health_by_provider[model["provider"]]
     return {
         "models": models,
         "providers": providers,
     }
+
+
+@router.get("/health")
+def models_health(refresh: bool = False) -> dict:
+    """Probe live reachability of all configured providers (Ollama, vLLM, cloud)."""
+    try:
+        from src.db import database as db
+        db.init_db()
+        provider_rows = db.list_providers()
+    except Exception:
+        provider_rows = []
+
+    vllm_env_url = (os.environ.get("VLLM_UMONS_BASE_URL") or "").strip()
+    seen_names = {p.get("name") for p in provider_rows}
+    if vllm_env_url and "vllm-umons" not in seen_names:
+        provider_rows = [*provider_rows, {
+            "name": "vllm-umons",
+            "base_url": vllm_env_url,
+            "api_key_env": "VLLM_UMONS_API_KEY",
+        }]
+
+    results: dict[str, dict] = {}
+    for p in provider_rows:
+        pname = p.get("name")
+        burl = p.get("base_url")
+        if not pname or pname in REMOVED_PROVIDERS or not burl:
+            continue
+        env_name = p.get("api_key_env") or _STATIC_KEY_ENV.get(pname)
+        api_key = os.environ.get(env_name) if env_name else None
+        results[pname] = {
+            "base_url": burl,
+            **_probe_provider_health(burl, api_key=api_key, force_refresh=refresh),
+        }
+    return {"providers": results}
 
 
 @router.get("/registry")
