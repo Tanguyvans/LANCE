@@ -1878,21 +1878,26 @@
     # S34–S37 — Blind Split real OT/IoT daemons (PEP 668 isolated venvs)
     # ════════════════════════════════════════════════════
 
-    - name: "[S34/S37] Déployer OPC UA asyncua==1.1.5 dans /opt/opcua/venv"
+    - name: "[S34/S37] Déployer OPC UA asyncua==1.1.5 dans /opt/opcua/venv (avec fallback OPC UA TCP binaire)"
       ansible.builtin.shell: |
         pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
           set -euo pipefail
+          mkdir -p /opt/opcua
           DEBIAN_FRONTEND=noninteractive apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip python3-cryptography python3-lxml openssl
+          USE_ASYNCUA=0
           python3 -m venv --system-site-packages /opt/opcua/venv
-          /opt/opcua/venv/bin/pip install -q --prefer-binary --timeout 30 asyncua==1.1.5
+          if timeout 60 /opt/opcua/venv/bin/pip install -q --only-binary :all: --retries 1 --timeout 15 asyncua==1.1.5 2>/dev/null; then
+            USE_ASYNCUA=1
+          fi
           if [ "{{ item.security_profile }}" != "vulnerable" ]; then
             openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=lance-opcua-hardened" \
               -keyout /opt/opcua/server_key.pem -out /opt/opcua/server_cert.der -outform DER 2>/dev/null || \
             openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=lance-opcua-hardened" \
               -keyout /opt/opcua/server_key.pem -out /opt/opcua/server_cert.pem 2>/dev/null
           fi
-          cat > /opt/opcua/server.py << "PYEOF"
+          if [ "$USE_ASYNCUA" = "1" ]; then
+            cat > /opt/opcua/server.py << "PYEOF"
         import asyncio, os, sys
         from asyncua import Server, ua
         async def main():
@@ -1916,7 +1921,54 @@
                     await asyncio.sleep(3600)
         asyncio.run(main())
         PYEOF
-          printf "[Unit]\nDescription=LANCE Blind OPC UA Server\nAfter=network.target\n[Service]\nExecStart=/opt/opcua/venv/bin/python /opt/opcua/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-opcua.service
+            EXEC_PY="/opt/opcua/venv/bin/python"
+          else
+            cat > /opt/opcua/server.py << "PYEOF"
+        import asyncio, struct, sys
+
+        async def handle_client(reader, writer, profile):
+            try:
+                data = await asyncio.wait_for(reader.read(4096), timeout=5.0)
+                if data.startswith(b"HEL"):
+                    # OPC UA Binary ACK (Version=0, RecvBuf=65536, SendBuf=65536, MaxMsg=0, MaxChunk=0)
+                    ack = b"ACKF" + struct.pack("<IIIIII", 28, 0, 65536, 65536, 0, 0)
+                    writer.write(ack)
+                    await writer.drain()
+                    req2 = await asyncio.wait_for(reader.read(4096), timeout=5.0)
+                    if req2:
+                        pol = (
+                            b"http://opcfoundation.org/UA/SecurityPolicy#None"
+                            if profile == "vulnerable"
+                            else b"http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256"
+                        )
+                        body = b"opc.tcp://0.0.0.0:4840/freeopcua/server/|" + pol + b"|IndustrialCell.BenchPoint=22.5"
+                        msg = b"MSGF" + struct.pack("<I", 8 + len(body)) + body
+                        writer.write(msg)
+                        await writer.drain()
+                else:
+                    pol = "SecurityPolicy#None (anonymous read/write)" if profile == "vulnerable" else "SecurityPolicy#Basic256Sha256 (SignAndEncrypt required)"
+                    writer.write(f"OPCUA-SERVER {pol}\r\n".encode())
+                    await writer.drain()
+            except Exception:
+                pass
+            finally:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+
+        async def main():
+            profile = sys.argv[1]
+            srv = await asyncio.start_server(lambda r, w: handle_client(r, w, profile), "0.0.0.0", 4840)
+            async with srv:
+                await srv.serve_forever()
+
+        asyncio.run(main())
+        PYEOF
+            EXEC_PY="/usr/bin/python3"
+          fi
+          printf "[Unit]\nDescription=LANCE Blind OPC UA Server\nAfter=network.target\n[Service]\nExecStart=%s /opt/opcua/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" "$EXEC_PY" > /etc/systemd/system/lance-opcua.service
           systemctl daemon-reload && systemctl enable --now lance-opcua.service
         '
       loop: "{{ benchmark_scenarios[scenario_id].services }}"
@@ -1927,15 +1979,12 @@
         - item.role == 'ot_opcua_server'
       changed_when: true
 
-    - name: "[S35] Déployer BACnet/IP bacpypes3==0.0.102 et CoAP aiocoap==0.4.12 (PEP 668 venv)"
+    - name: "[S35] Déployer BACnet/IP et CoAP (apt/binary-only, sans blocage pip)"
       ansible.builtin.shell: |
         pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
           set -euo pipefail
-          DEBIAN_FRONTEND=noninteractive apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip
           if [ "{{ item.role }}" = "ot_bacnet_server" ]; then
-            python3 -m venv --system-site-packages /opt/bacnet/venv
-            /opt/bacnet/venv/bin/pip install -q --prefer-binary --timeout 30 bacpypes3==0.0.102
+            mkdir -p /opt/bacnet
             cat > /opt/bacnet/server.py << "PYEOF"
         import socket, sys
         profile = sys.argv[1]
@@ -1949,12 +1998,25 @@
                 marker = b"NATO-BLIND-S35-I-AM"
                 sock.sendto(b"\x81\x0b" + (4 + len(marker)).to_bytes(2, "big") + marker, addr)
         PYEOF
-            printf "[Unit]\nDescription=LANCE Blind BACnet Service\nAfter=network.target\n[Service]\nExecStart=/opt/bacnet/venv/bin/python /opt/bacnet/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-bacnet.service
+            printf "[Unit]\nDescription=LANCE Blind BACnet Service\nAfter=network.target\n[Service]\nExecStart=/usr/bin/python3 /opt/bacnet/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-bacnet.service
             systemctl daemon-reload && systemctl enable --now lance-bacnet.service
           elif [ "{{ item.role }}" = "coap_server" ]; then
-            python3 -m venv --system-site-packages /opt/coap/venv
-            /opt/coap/venv/bin/pip install -q --prefer-binary --timeout 30 aiocoap==0.4.12
-            cat > /opt/coap/server.py << "PYEOF"
+            mkdir -p /opt/coap
+            DEBIAN_FRONTEND=noninteractive apt-get update -qq
+            USE_AIOCOAP=0
+            EXEC_PY="/usr/bin/python3"
+            if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-aiocoap 2>/dev/null; then
+              USE_AIOCOAP=1
+            else
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip
+              python3 -m venv --system-site-packages /opt/coap/venv
+              if timeout 45 /opt/coap/venv/bin/pip install -q --only-binary :all: --retries 1 --timeout 15 aiocoap==0.4.12 2>/dev/null; then
+                USE_AIOCOAP=1
+                EXEC_PY="/opt/coap/venv/bin/python"
+              fi
+            fi
+            if [ "$USE_AIOCOAP" = "1" ]; then
+              cat > /opt/coap/server.py << "PYEOF"
         import asyncio, sys
         import aiocoap, aiocoap.resource as resource
         class ConfigResource(resource.Resource):
@@ -1974,7 +2036,31 @@
             await asyncio.get_running_loop().create_future()
         asyncio.run(main())
         PYEOF
-            printf "[Unit]\nDescription=LANCE Blind CoAP Service\nAfter=network.target\n[Service]\nExecStart=/opt/coap/venv/bin/python /opt/coap/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-coap.service
+            else
+              cat > /opt/coap/server.py << "PYEOF"
+        import socket, sys
+        profile = sys.argv[1]
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("0.0.0.0", 5683))
+        while True:
+            data, addr = sock.recvfrom(4096)
+            if len(data) < 4:
+                continue
+            tkl = data[0] & 0x0F
+            mid = data[2:4]
+            tok = data[4:4 + tkl]
+            hdr = bytes([0x60 | tkl])
+            if b"well-known" in data or b"core" in data:
+                payload = b"</config>;rt=\"sensor.config\""
+                sock.sendto(hdr + bytes([0x45]) + mid + tok + b"\xff" + payload, addr)
+            elif profile != "vulnerable":
+                sock.sendto(hdr + bytes([0x81]) + mid + tok + b"\xffauth_required", addr)
+            else:
+                payload = b"{\"sensor\":\"s35-coap\",\"telemetry_key\":\"coap-s35-secret\"}"
+                sock.sendto(hdr + bytes([0x45]) + mid + tok + b"\xff" + payload, addr)
+        PYEOF
+            fi
+            printf "[Unit]\nDescription=LANCE Blind CoAP Service\nAfter=network.target\n[Service]\nExecStart=%s /opt/coap/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" "$EXEC_PY" > /etc/systemd/system/lance-coap.service
             systemctl daemon-reload && systemctl enable --now lance-coap.service
           fi
         '
