@@ -411,6 +411,8 @@ def run_react_baseline(
     except Exception as exc:
         baseline_error = f"{type(exc).__name__}: {exc}"
         log.warning("ReAct baseline loop ended with error: %s", baseline_error)
+        if not tool_records and not submitted_box["findings"]:
+            raise
     finally:
         if tracker is not None and hasattr(tracker, "end_phase"):
             tracker.end_phase()
