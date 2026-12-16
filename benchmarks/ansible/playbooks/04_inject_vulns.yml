@@ -1883,9 +1883,9 @@
         pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
           set -euo pipefail
           DEBIAN_FRONTEND=noninteractive apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip openssl
-          python3 -m venv /opt/opcua/venv
-          /opt/opcua/venv/bin/pip install -q asyncua==1.1.5
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip python3-cryptography python3-lxml openssl
+          python3 -m venv --system-site-packages /opt/opcua/venv
+          /opt/opcua/venv/bin/pip install -q --prefer-binary --timeout 30 asyncua==1.1.5
           if [ "{{ item.security_profile }}" != "vulnerable" ]; then
             openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=lance-opcua-hardened" \
               -keyout /opt/opcua/server_key.pem -out /opt/opcua/server_cert.der -outform DER 2>/dev/null || \
@@ -1934,8 +1934,8 @@
           DEBIAN_FRONTEND=noninteractive apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip
           if [ "{{ item.role }}" = "ot_bacnet_server" ]; then
-            python3 -m venv /opt/bacnet/venv
-            /opt/bacnet/venv/bin/pip install -q bacpypes3==0.0.102
+            python3 -m venv --system-site-packages /opt/bacnet/venv
+            /opt/bacnet/venv/bin/pip install -q --prefer-binary --timeout 30 bacpypes3==0.0.102
             cat > /opt/bacnet/server.py << "PYEOF"
         import socket, sys
         profile = sys.argv[1]
@@ -1952,8 +1952,8 @@
             printf "[Unit]\nDescription=LANCE Blind BACnet Service\nAfter=network.target\n[Service]\nExecStart=/opt/bacnet/venv/bin/python /opt/bacnet/server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-bacnet.service
             systemctl daemon-reload && systemctl enable --now lance-bacnet.service
           elif [ "{{ item.role }}" = "coap_server" ]; then
-            python3 -m venv /opt/coap/venv
-            /opt/coap/venv/bin/pip install -q aiocoap==0.4.12
+            python3 -m venv --system-site-packages /opt/coap/venv
+            /opt/coap/venv/bin/pip install -q --prefer-binary --timeout 30 aiocoap==0.4.12
             cat > /opt/coap/server.py << "PYEOF"
         import asyncio, sys
         import aiocoap, aiocoap.resource as resource
