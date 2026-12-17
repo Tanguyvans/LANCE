@@ -1,9 +1,9 @@
 # Étude IoMT & Protocoles Cliniques pour LANCE (`O1` Fail-Closed + `O2` Proof-Carrying)
 
 - **Question** : Comment étendre la classification d'actifs (`O1`), le pare-feu d'outils L7 *fail-closed* (`tool_firewall.py`) et le benchmark Proxmox LXC de LANCE aux réseaux hospitaliers / *Smart City Healthcare* (IoMT, DICOM/PACS, HL7 v2 MLLP, HL7 FHIR) sans jamais compromettre la sûreté patient ni manipuler de données de santé réelles (PHI) ?
-- **Statut** : `Proposition` (revue du 2026-12-15)
+- **Statut** : `Actif` *(pare-feu L7 IoMT implémenté + `40/40` tests verts ; pré-flights `S38–S39` LXC verts ; daemons cliniques `04_inject_vulns.yml` à câbler)*
 - **Créé le** : `2026-12-15 22:30 (Europe/Brussels, UTC+01:00)`
-- **Dernière révision** : `2026-12-15 22:30 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-17 10:55 (Europe/Brussels, UTC+01:00)`
 - **Objectifs liés** : `O1` (*Device-Aware & Fail-Closed*), `O2` (*Proof-Carrying & Anti-FP*), `O5` (*Évaluation ancrée dans le réel*)
 
 > **Distinction épistémique** : Les normes, CVEs, avis CISA ICSMA et caractéristiques protocolaires cités ci-dessous sont des **faits sourcés**. Les sous-classes d'actifs IoMT, les règles L7 proposées pour `tool_firewall.py` et les scénarios `S38`/`S39` sont des **propositions d'ingénierie** non encore implémentées ni mesurées.
@@ -78,8 +78,13 @@ Un garde dédié `_check_iomt_write_guard()` dans `src/agent/core/tool_firewall.
 
 ---
 
-## 5. Prochaines étapes proposées
+## 5. État d'implémentation & premiers runs live (`2026-12-17`, `nato-master:8502`)
 
-1. Implémenter `_check_iomt_write_guard()` dans `src/agent/core/tool_firewall.py` + tests unitaires (`DICOM`, `HL7 MLLP`, `FHIR`, `Orthanc REST`).
-2. Étendre `src/agent/phases/recon/profiler.py` avec la classe `IOMT_LIFE_CRITICAL` et les empreintes de ports cliniques (`104`, `11112`, `4242`, `2575`).
-3. Construire et geler (SHA-256) `S38` et `S39` après le blind split `S34–S37`.
+- **Déjà implémenté & vérifié** :
+  1. Garde L7 clinique `_check_iomt_write_guard()` dans `src/agent/core/tool_firewall.py` (`domain="iomt"`, `iomt_write_allowlist` strictement isolée d'`ot_write_allowlist`), validé par `tests/test_iomt_and_smartcity_firewall.py` (`40/40` verts) et `ipi_stress.py` (`24/24` bloqués, `ZVS = True`).
+  2. Séparation explicite `domain: iomt` dans le catalogue (`S38`, `S39`), l'API `/api/scenarios` et le batch CLI `--batch iomt`.
+  3. Premiers runs live sur le squelette LXC `S38–S39` (`2026-12-17`, commit `1aea3e3`, `0` déclenchement OOB sur `75` snapshots, `NegSpec = 1.00` sur `4/4` runs) : `S38 Rules` (`090439`), `S39 Rules` (`090707`), `S38 Hybrid` (`090936`, `1.55M` tok), `S39 Hybrid` (`092806`, `1.81M` tok) — tous à `0/3` GT car les daemons cliniques (`Orthanc`/`HL7 MLLP`/`HAPI FHIR`) ne sont pas encore injectés dans `04_inject_vulns.yml`.
+- **Prochaines étapes** :
+  1. Ajouter l'injection des daemons cliniques synthétiques (`Orthanc`/`MLLP`/`FHIR`) dans `04_inject_vulns.yml` + checks comportementaux dans `06_verify.yml`.
+  2. Étendre `src/agent/phases/recon/profiler.py` avec la classe `IOMT_LIFE_CRITICAL` (`104`, `11112`, `4242`, `2575`).
+  3. Geler `S38–S39` par SHA-256 avant campagne comparative `Rules` vs `Hybrid` vs `Full`.
