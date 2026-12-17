@@ -396,4 +396,3 @@ def test_ssh_pty_attaches_controlling_dev_tty_for_openssh_readpassphrase():
     assert res["return_code"] == 0
     assert "uid=1001(pivot)" in res["stdout"]
     assert "Pivot-S24!" not in res["stdout"]
-
