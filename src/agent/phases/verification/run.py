@@ -32,6 +32,72 @@ from src.agent.phases.intrusion.scope import _intrusion_scope_violation
 
 log = logging.getLogger(__name__)
 
+_PHASE4_STATUS_RANK = {"CONFIRMED": 4, "FAILED": 3, "ERROR": 2, "SKIPPED": 1}
+
+
+def _normalize_dedup_endpoint(entry: dict) -> str:
+    """Normalize an HTTP/service endpoint for canonical Phase 4 deduplication."""
+    raw = str(entry.get("endpoint") or "").strip()
+    if not raw:
+        endpoints = entry.get("endpoints")
+        if isinstance(endpoints, list) and endpoints:
+            raw = str(endpoints[0] or "").strip()
+    if not raw:
+        return ""
+    if "://" in raw:
+        # Strip scheme + authority to compare path consistently with relative endpoints
+        after_scheme = raw.split("://", 1)[1]
+        slash = after_scheme.find("/")
+        raw = after_scheme[slash:] if slash != -1 else "/"
+    return raw.rstrip("/") or "/"
+
+
+def _deduplicate_phase4_tests(tests: list[dict]) -> list[dict]:
+    """Collapse exact duplicate CONFIRMED Phase 4 findings while preserving full provenance."""
+    deduped: list[dict] = []
+    confirmed_index_by_key: dict[tuple[str, int, str, str], int] = {}
+
+    for entry in tests:
+        status = str(entry.get("status") or "").upper()
+        ip = str(entry.get("device_ip") or "").strip()
+        vuln_type = str(entry.get("vuln_type") or "").strip().casefold()
+        if status != "CONFIRMED" or not ip or not vuln_type:
+            deduped.append(entry)
+            continue
+        try:
+            port = int(entry.get("port") or 0)
+        except (TypeError, ValueError):
+            port = 0
+        endpoint = _normalize_dedup_endpoint(entry)
+        key = (ip, port, endpoint, vuln_type)
+
+        if key not in confirmed_index_by_key:
+            confirmed_index_by_key[key] = len(deduped)
+            deduped.append(entry)
+            continue
+
+        pos = confirmed_index_by_key[key]
+        existing = deduped[pos]
+        cur_rank = int(entry.get("evidence_level") or 0)
+        old_rank = int(existing.get("evidence_level") or 0)
+        winner, loser = (entry, existing) if cur_rank > old_rank else (existing, entry)
+        merged = dict(winner)
+        merged["evidence_refs"] = list(
+            dict.fromkeys(
+                list(winner.get("evidence_refs") or [])
+                + list(loser.get("evidence_refs") or [])
+            )
+        )
+        merged["tools_used"] = list(
+            dict.fromkeys(
+                list(winner.get("tools_used") or [])
+                + list(loser.get("tools_used") or [])
+            )
+        )
+        deduped[pos] = merged
+
+    return deduped
+
 
 class VerificationPhase:
     """Phase operations using the shared run state; no independent lifecycle."""
@@ -962,6 +1028,8 @@ class VerificationPhase:
                         f"[proof_gate downgraded: {gate['reason']}] {entry.get('evidence', '')}"
                     ).strip()
             tests.append(entry)
+
+        tests = _deduplicate_phase4_tests(tests)
 
         executed_tests = [
             test for test in tests if test.get("vuln_id", "") in scheduled_ids

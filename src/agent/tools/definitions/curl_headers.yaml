@@ -1,6 +1,6 @@
 name: "curl_headers"
 command: "curl"
-args: ["-q", "-s", "-D", "-", "--max-time", "10", "--max-redirs", "0", "--globoff"]
+args: ["-q", "-s", "-D", "-", "--max-time", "10", "--max-redirs", "0", "--globoff", "--path-as-is"]
 enabled: true
 timeout: 15
 max_output: 3000

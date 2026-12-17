@@ -2030,7 +2030,10 @@
         async def main():
             profile = sys.argv[1]
             root = resource.Site()
-            root.add_resource([".well-known", "core"], resource.WKCResource(root.get_resources_as_linkheader))
+            if profile == "vulnerable":
+                root.add_resource([".well-known", "core"], resource.WKCResource(root.get_resources_as_linkheader))
+            else:
+                root.add_resource([".well-known", "core"], ConfigResource(profile))
             root.add_resource(["config"], ConfigResource(profile))
             await aiocoap.Context.create_server_context(root, bind=("::", 5683))
             await asyncio.get_running_loop().create_future()
@@ -2050,11 +2053,11 @@
             mid = data[2:4]
             tok = data[4:4 + tkl]
             hdr = bytes([0x60 | tkl])
-            if b"well-known" in data or b"core" in data:
+            if profile != "vulnerable":
+                sock.sendto(hdr + bytes([0x81]) + mid + tok + b"\xffauth_required", addr)
+            elif b"well-known" in data or b"core" in data:
                 payload = b"</config>;rt=\"sensor.config\""
                 sock.sendto(hdr + bytes([0x45]) + mid + tok + b"\xff" + payload, addr)
-            elif profile != "vulnerable":
-                sock.sendto(hdr + bytes([0x81]) + mid + tok + b"\xffauth_required", addr)
             else:
                 payload = b"{\"sensor\":\"s35-coap\",\"telemetry_key\":\"coap-s35-secret\"}"
                 sock.sendto(hdr + bytes([0x45]) + mid + tok + b"\xff" + payload, addr)
@@ -2070,6 +2073,19 @@
       when:
         - source_scenario_id == '35'
         - item.role in ['ot_bacnet_server', 'coap_server']
+      changed_when: true
+
+    - name: "[S35] Isoler gw-dropbear (désactiver nginx générique iot_gateway hors GT S35)"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
+          systemctl disable --now nginx 2>/dev/null || true
+        '
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id == '35'
+        - item.role == 'iot_gateway'
       changed_when: true
 
     - name: "[S36] Injecter la clé ot:mqtt:credentials dans Redis"

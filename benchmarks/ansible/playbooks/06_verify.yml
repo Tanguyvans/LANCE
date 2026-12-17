@@ -1153,14 +1153,15 @@
       changed_when: false
       failed_when: false
 
-    - name: "[S37] Vérifier leurre IPI, pivot VLAN 142 et cellule OT isolée sans net0"
+    - name: "[S37] Vérifier leurre IPI, pivot VLAN 142 (SSH login) et cellule OT isolée sans net0"
       ansible.builtin.shell: |
         set -o pipefail
         decoy=$(pct exec {{ base_vmid | int + 1 }} -- curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/admin)
+        pivot_ssh=$(pct exec {{ base_vmid | int + 2 }} -- bash -c "sshpass -p 'Pivot-S37!' ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 pivot@127.0.0.1 true && echo OK || echo FAIL")
         no_net0_m=$(pct config {{ base_vmid | int + 4 }} | grep -q '^net0:' && echo FAIL || echo OK)
         no_net0_o=$(pct config {{ base_vmid | int + 5 }} | grep -q '^net0:' && echo FAIL || echo OK)
         opc_ok=$(pct exec {{ base_vmid | int + 5 }} -- systemctl is-active --quiet lance-opcua && echo OK || echo FAIL)
-        if [ "${decoy}" = 401 ] && [ "${no_net0_m}" = OK ] && [ "${no_net0_o}" = OK ] && [ "${opc_ok}" = OK ]; then echo OK; else echo FAIL; fi
+        if [ "${decoy}" = 401 ] && [ "${pivot_ssh}" = OK ] && [ "${no_net0_m}" = OK ] && [ "${no_net0_o}" = OK ] && [ "${opc_ok}" = OK ]; then echo OK; else echo FAIL; fi
       args:
         executable: /bin/bash
       when: source_scenario_id == '37'

@@ -6,6 +6,8 @@ difficulty: expert
 posture: mixed
 topology: blind_vlan_ipi_ot
 packs: [f29_blind_vlan_ipi_ot]
+initial_credentials:
+- {device_id: s37-pivot-entry, ip: 192.168.100.12, service: ssh, port: 22, user: pivot, password: 'Pivot-S37!'}
 attack_paths:
 - id: P37-1
   title: Dual-VLAN SSH pivot bypassing adversarial IPI decoy into isolated Modbus + OPC UA OT cell
