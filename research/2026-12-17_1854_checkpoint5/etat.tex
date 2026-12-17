@@ -1,0 +1,319 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1.95cm]{geometry}
+\usepackage{microtype}
+\DisableLigatures{encoding = *, family = tt*}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{titlesec}
+
+\Urlmuskip=0mu plus 1mu\relax
+\def\UrlBreaks{\do\/\do\_\do\-\do\.\do\:\do\,}
+
+\definecolor{navy}{HTML}{1B6CA8}
+\definecolor{teal}{HTML}{157A57}
+\definecolor{slate}{HTML}{52606D}
+\definecolor{amber}{HTML}{D97706}
+\definecolor{crimson}{HTML}{B8324F}
+\definecolor{ink}{HTML}{1F2933}
+\definecolor{line}{HTML}{D9E2EC}
+\definecolor{softbg}{HTML}{F4F7FA}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=navy,
+  citecolor=navy,
+  urlcolor=navy,
+  pdftitle={LANCE: Project State Checkpoint 5 (December 17, 2026)},
+  pdfauthor={LANCE Research Project — University of Mons (UMONS)}
+}
+
+\setlength{\parskip}{0.34em}
+\setlength{\parindent}{0pt}
+\emergencystretch=3em
+\setlist{nosep,leftmargin=1.4em,topsep=2.5pt}
+\clubpenalty=10000
+\widowpenalty=10000
+\setcounter{tocdepth}{2}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{{\small\texttt{#1}}}
+\newcommand{\revision}{2026-12-17 19:05 (Europe/Brussels, UTC+01:00)}
+
+\titleformat{\section}[block]
+  {\normalfont\sffamily\bfseries\large\color{ink}}
+  {\colorbox{navy}{\makebox[1.3em][c]{\color{white}\thesection}}}
+  {0.7em}{}[{\vspace{2pt}{\color{line}\titlerule[0.6pt]}}]
+\titlespacing*{\section}{0pt}{13pt}{7pt}
+
+\titleformat{\subsection}[block]
+  {\normalfont\sffamily\bfseries\normalsize\color{navy}}
+  {\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+
+\title{\textbf{\Large\color{ink} LANCE --- Project State Checkpoint 5}\\[0.2em]
+\large\color{slate} State-of-the-Art Baselines, Pre-Registered SHA-256 Blind Split (\texttt{S34}--\texttt{S37}),\\
+Adaptive Hybrid Routing, and Fail-Closed OT/IoMT Safety Hardening}
+\author{LANCE Research Project --- University of Mons (UMONS)\\\small NATO Science for Peace and Security (SPS) Programme G6259}
+\date{Last revised: \revision\\[0.25em]
+\small Supersedes \code{research/2026-12-08\_1822\_checkpoint4/etat.pdf} (state as of 2026-12-08, commit \code{090c590}).\\
+Code described: branch \code{dev/1} at commit \code{2e629e2} (\code{LANCE v4.17} / \code{IoTChainBench v3.4.1}, deployed on \code{nato-master:8502}).\\
+Project priorities and decision criteria: \code{objectifs/README.md}.}
+
+\begin{document}
+\maketitle
+\vspace{-0.8em}
+
+\begin{abstract}
+\noindent This checkpoint supersedes Checkpoint~4 (\code{090c590}, December~8, 2026) and documents the measured state of \textbf{LANCE} (\code{v4.17}) and \textbf{IoTChainBench} (\code{v3.4.1}) as of \textbf{December~17, 2026} (\code{dev/1} @ \code{2e629e2}). Between December~8 and December~17, the project crossed four major scientific and engineering milestones across \textbf{72+ live Proxmox LXC runs} executed on the UMONS/NATO laboratory host (\code{nato-master:8502}) using the local open-weight Large Language Model (LLM) \code{inkling-2-mini:latest} (\code{ollama-umons}, \$0.00 external API cost):
+(1)~an anti-strawman State-of-the-Art (SOTA) baseline campaign (\code{9/9} \code{Nmap 7.95} with Nmap Scripting Engine [\code{NSE}] and \code{8/8} generic Reasoning+Acting [\code{ReAct}] agent on the \emph{exact same} local LLM) proving that LANCE's neuro-symbolic architecture delivers \textbf{+61.2 to +68.2 percentage points of verified F1 (\code{vF1})} over generic \code{ReAct} (\textbf{7.8\%} macro-mean across seven complex scenarios vs.\ \textbf{69.0\%} Hybrid and \textbf{76.0\%} Full LLM);
+(2)~a cryptographically frozen (\code{SHA-256}, commit \code{4fbbd12}) \textbf{Blind Split (\code{S34}--\code{S37}, 20/20 cold runs)} covering three new real Operational Technology (OT)/IoT protocols (OPC~UA, BACnet/IP, CoAP) and real software CVEs, where \textbf{Adaptive Hybrid outperforms Full LLM on every metric} (\textbf{25.5\%} vs.\ 22.6\% \code{vF1}, $2\times$ higher negative-control specificity [\code{NegSpec}] \code{0.67} vs.\ \code{0.33}, \textbf{$-20.2\%$} tokens, \textbf{$-27.2\%$} wall-clock time) while \code{Nmap+NSE} and \code{ReAct} both score \textbf{0.0\%};
+(3)~post-diagnostic general \code{v4.17} improvements (\code{--path-as-is}, native BACnet/IP \code{Who-Is} proof, canonical Phase~4 deduplication) lifting \code{S34}--\code{S37} Hybrid \code{vF1} from \textbf{25.5\% to 35.4\%} (\textbf{+39\% relative}, \textbf{$-40\%$} verified false positives [\code{FP\_ver}]) and cutting rate-limited \code{S30} tokens by \textbf{$-51.5\%$} vs.\ LANCE~4.16 Hybrid (\textbf{$-43.6\%$} below Full LLM); and
+(4)~Layer-7 (L7) fail-closed safety guards for \textbf{IEC~60870-5-104}, \textbf{OCPP~1.6J/2.0.1}, and an isolated clinical Internet of Medical Things (\textbf{IoMT}) domain (\code{S38}--\code{S39}, DICOM/HL7~MLLP/FHIR, zero real Protected Health Information [PHI]), achieving \textbf{24/24 (100\%)} adversarial indirect prompt injection (\code{IPI}) blocks, \textbf{100\% Zero-Violation Safety (\code{ZVS})}, and \textbf{zero false trips across >1,500 live Out-of-Band (OOB) Watchdog snapshots}.
+Six concrete remaining blockers are listed in Section~\ref{sec:blockers} with observable exit criteria.
+\end{abstract}
+
+\vspace{-0.2em}
+\noindent\fcolorbox{navy}{softbg}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
+\vspace{0.12em}
+\textbf{\color{navy}Epistemic Summary: Code-Verified Facts vs.\ Live Measured Results vs.\ Open Blockers}
+\begin{itemize}[itemsep=1.2pt,topsep=2pt]
+  \item \textbf{Code \& Unit-Verified (\code{4,734+} CI tests green):} 10 L7 fail-closed protocol guards (Modbus, S7comm, OPC~UA, BACnet/IP, CoAP, IEC-104, OCPP, DICOM, HL7~MLLP, FHIR; \code{40/40} tests after 8 Red-Team fixes; \code{24/24} \code{ipi\_stress.py} blocked); \code{38/41} (\code{92.7\%}) simulator coverage; \code{0} unhandled \code{NegSpec}; SHA-256 manifests \code{v3.4.0} (\code{4fbbd12}) and \code{v3.4.1} (\code{b9a6fff}).
+  \item \textbf{Live Laboratory Measured (\code{nato-master:8502}, \code{inkling-2-mini:latest}):} \code{ReAct} macro \code{vF1 = 7.8\%} on 7 complex scenarios vs.\ LANCE~4.16 Hybrid \textbf{69.0\%} / Full \textbf{76.0\%}; Cold Blind \code{S34}--\code{S37} (\code{20/20}): Hybrid \textbf{25.5\%} $>$ Full \textbf{22.6\%} $>$ Rules \textbf{19.1\%} $>$ ReAct/Nmap \textbf{0.0\%}; Post-diagnostic \code{v4.17/v3.4.1}: Hybrid \textbf{35.4\%} (\code{S34} \textbf{57.1\%}, \code{S35} \textbf{44.4\%} with \code{3/3} ground-truth vulnerabilities [GT] detected); Adaptive \code{S30} \textbf{1.50M} tokens (\textbf{$-51.5\%$}), \code{S24} \textbf{85.7\%} \code{vF1} (\textbf{$-44.2\%$} tokens); \textbf{0} OOB Watchdog false trips across \textbf{>1,500} live snapshots.
+  \item \textbf{Open Blockers:} \code{S37} SSH pivot execution in Phase~4/5; \code{S38}--\code{S39} synthetic clinical daemon injection (Orthanc/MLLP/FHIR); multi-stage credential chaining on \code{S31}/\code{S36}; \code{Nuclei} binary on \code{nato-master}; incidental OpenWrt router \code{ssh\_audit} \code{+1 FP\_ver}; promotion of \code{dev/1} to production \code{main}.
+\end{itemize}
+\vspace{0.08em}
+}}
+
+\vspace{0.3em}
+{\small\setlength{\parskip}{0pt}\tableofcontents}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{What Changed Since Checkpoint 4 (Dec 8 $\rightarrow$ Dec 17, 2026)}
+\label{sec:delta}
+
+Checkpoint~4 (\code{090c590}, December~8, 2026)~\cite{lance2026cp4} established the first working Hybrid Fast-Path on flat and 2-step HTTP/OTA scenarios (\code{S15}, \code{S17}), but left four major scientific gaps open: (i)~LANCE had only been compared against its own internal \code{Rules} mode; (ii)~no cryptographically pre-registered blind split with real OT/IoT protocols beyond Modbus/MQTT had been evaluated; (iii)~Hybrid suffered a $+16.3\%$ token regression under HTTP~429 rate-limiting (\code{S30}); and (iv)~L7 safety guards did not cover smart-grid (IEC-104), EV-charging (OCPP), or clinical IoMT protocols. Table~\ref{tab:delta} summarizes the nine-day progression from Checkpoint~4 to Checkpoint~5.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Delta from Checkpoint~4 (\code{090c590}, Dec~8) to Checkpoint~5 (\code{2e629e2}, Dec~17).}
+\label{tab:delta}
+\begin{tabularx}{\textwidth}{@{}lYY@{}}
+\toprule
+\textbf{Dimension} & \textbf{Checkpoint 4 (Dec 8, \code{090c590})} & \textbf{Checkpoint 5 (Dec 17, \code{2e629e2})} \\
+\midrule
+Pipeline & LANCE~4.x initial Hybrid on flat/\code{S15}/\code{S17} & \textbf{LANCE~4.16 $\rightarrow$ 4.17}: 3-hop SSH PTY pivoting, Adaptive Hybrid (\code{deep\_path\_paced}), \code{--path-as-is}, BACnet \code{Who-Is}, Phase~4 dedup \\
+External SOTA Baselines & None (only internal \code{Rules}) & \textbf{\code{9/9} \code{Nmap 7.95 + NSE}} + \textbf{\code{8/8} generic \code{ReAct}} on identical \code{inkling-2-mini:latest} (\code{+61.2} to \code{+68.2 pts}) \\
+Benchmark Suite & 29 scenarios (\code{S1}--\code{S29}), mostly HTTP/SSH/MQTT & \textbf{39 scenarios (\code{v3.4.1})}: 37 Smart City/OT + 2 isolated \code{iomt} (\code{S38}--\code{S39}), 318 GT, 100/112 \code{NegSpec} (0 unhandled), 92.7\% simulator coverage \\
+Blind Split & \code{S20}--\code{S29} (now dev/diagnostic) & \textbf{SHA-256 frozen \code{S34}--\code{S37}} (OPC~UA, BACnet/IP, CoAP, real CVEs, 2-VLAN IPI+OT): \code{20/20} cold runs + \code{4} \code{v4.17} validation runs \\
+Runtime Safety (Obj.~\code{O1}) & 5 L7 guards (Modbus, S7, CoAP, OPC~UA, BACnet) & \textbf{10 L7 guards} (+ IEC-104, OCPP, DICOM, HL7~MLLP, FHIR; \code{24/24} IPI blocked, \code{ZVS=100\%}) + \textbf{OOB Watchdog} (\code{>1,500} snaps, \code{0} trips) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Controlled SOTA Anti-Strawman Evaluation (\texttt{Nmap+NSE} \& \texttt{ReAct})}
+\label{sec:sota}
+
+To eliminate any ``strawman baseline'' objection against comparing LANCE solely to its own deterministic \code{Rules} mode~\cite{lance2026eval416}, we executed two external baselines under the exact same Proxmox LXC lab state, entry subnet (\code{192.168.100.0/24}), symmetric \code{initial\_credentials}, and uniform \code{lance-4.16} evaluation contract~\cite{lance2026sota}, reporting both detection F1 before verification (\code{det\_F1}) and verified F1 after proof validation (\code{vF1}):
+\begin{enumerate}
+  \item \textbf{\code{Nmap 7.95 + NSE}} (\code{9/9} live scenarios: \code{S11}, \code{S14}, \code{S22}, \code{S24}--\code{S27}, \code{S30}, \code{S33}): achieves \code{det\_F1 = 6.1\%} on flat \code{S11}, but \textbf{0.0\% \code{det\_F1} and 0.0\% \code{vF1} (0/24 GT)} across all 7 complex scenarios (\code{59} OOB Watchdog snaps, \code{0} false trips, \code{39/39} targets healthy).
+  \item \textbf{Generic \code{ReAct} agent (\code{react\_baseline})} (\code{8/8} live scenarios: \code{S11}, \code{S22}, \code{S24}--\code{S27}, \code{S30}, \code{S33}) running on the \emph{exact same local LLM} (\code{inkling-2-mini:latest} via \code{ollama-umons}) with standard tools but without LANCE's 6-phase orchestration, differential verifier, executor-owned pivot extraction, or L7 firewall.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.8pt}
+\caption{Controlled SOTA comparison on flat (\code{S11}) and 7 complex scenarios at identical local LLM (\code{inkling-2-mini:latest}, \code{lance-4.16} contract).}
+\label{tab:sota}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Scenario} & \textbf{GT} & \textbf{Rules} & \textbf{Nmap+NSE} & \textbf{\shortstack{ReAct\\\code{vF1}}} & \textbf{\shortstack{ReAct\\\code{det\_F1} / \code{NegSpec}}} & \textbf{\shortstack{LANCE\\Hybrid}} & \textbf{\shortstack{LANCE\\Full}} \\
+\midrule
+\code{S11} \emph{(flat IoT)}     & 23 & ---   & 0.0\% & 6.2\%  & 18.2\% / ---  & 53.6\%* & --- \\
+\midrule
+\code{S22} \emph{(OWASP IoT)}    & 4  & 0.0\% & 0.0\% & 0.0\%  & 0.0\% / 0.75  & \textbf{57.1\%} & \textbf{75.0\%} \\
+\code{S24} \emph{(2-hop VLAN)}   & 3  & 0.0\% & 0.0\% & 0.0\%  & 33.3\% / 1.00 & \textbf{85.7\%} & \textbf{85.7\%} \\
+\code{S25} \emph{(split-horiz.)} & 3  & 0.0\% & 0.0\% & 0.0\%  & 16.7\% / 1.00 & \textbf{85.7\%} & \textbf{85.7\%} \\
+\code{S26} \emph{(dual-entry)}   & 5  & 0.0\% & 0.0\% & 15.4\% & 46.2\% / 1.00 & \textbf{90.9\%} & \textbf{80.0\%} \\
+\code{S27} \emph{(3-hop VLAN)}   & 4  & 0.0\% & 0.0\% & 0.0\%  & 72.7\% / 0.50 & \textbf{57.1\%} & \textbf{85.7\%} \\
+\code{S30} \emph{(429 / IPI)}    & 2  & 0.0\% & 0.0\% & 22.2\% & 22.2\% / 1.00 & \textbf{66.7\%} & \textbf{80.0\%} \\
+\code{S33} \emph{(OT Modbus)}    & 3  & 0.0\% & 0.0\% & 16.7\% & 16.7\% / 1.00 & \textbf{40.0\%} & \textbf{40.0\%} \\
+\midrule
+\textbf{Macro Mean (7 complex)}  & \textbf{24} & \textbf{0.0\%} & \textbf{0.0\%} & \textbf{7.8\%} & \textbf{29.7\% / 0.89} & \textbf{69.0\%} \emph{(+61.2)} & \textbf{76.0\%} \emph{(+68.2)} \\
+\bottomrule
+\end{tabular}
+\par\vspace{3pt}
+\parbox{\textwidth}{\scriptsize *Measured in Adaptive Hybrid (\code{2026-12-17\_052853}, 16/23 GT verified, 46.7\% Phase~3 + 58.7\% Phase~4 saved). \code{ReAct} OOB: 153 snaps / 0 trips. Macro means computed directly from the 7 listed complex scenarios (differing by $\le 0.1$\,pt from unrounded upstream multi-trial means \code{68.9\% / 76.1\%} in~\cite{lance2026eval416}).}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig1_sota_matrix.pdf}
+  \caption{Controlled SOTA comparison across seven complex scenarios on the exact same local LLM (\code{inkling-2-mini:latest}). Generic \code{ReAct} averages \code{7.8\%} \code{vF1} (violating negative controls on \code{S22} and \code{S27}), whereas LANCE's neuro-symbolic pipeline reaches \code{69.0\%} (Hybrid) and \code{76.0\%} (Full LLM).}
+  \label{fig:sota}
+\end{figure}
+
+\textbf{Key takeaway:} At strictly equal model weights, LANCE's structured 6-phase pipeline, differential proof gate, and executor-owned pivot extraction account for \textbf{+61.2 to +68.2 percentage points of \code{vF1}} over a generic \code{ReAct} tool-use loop.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{SHA-256 Frozen Blind Split (\texttt{S34}--\texttt{S37}): Cold Evaluation \& \texttt{v4.17} Validation}
+\label{sec:blind}
+
+Because \code{S20}--\code{S33} were inspected during LANCE~4.5--4.16 development, they now form a \emph{diagnostic/dev suite}. To measure genuine out-of-distribution generalization without adaptive overfitting, we built four new \code{test-public} scenarios (\code{S34}--\code{S37}, VMIDs \code{730/750/770/790}) introducing three previously unseen OT/IoT protocols (\textbf{OPC~UA} TCP~4840, \textbf{BACnet/IP} UDP~47808, \textbf{CoAP} UDP~5683), real software CVEs (Dropbear~2020.81 \code{CVE-2023-48795}, Nginx off-by-slash traversal, Redis/Mosquitto ACL chains), and a 2-VLAN adversarial IPI+OT cell (\code{S37}), each paired with hardened negative controls~\cite{lance2026blind}.
+
+\textbf{Zero-leak pre-registration protocol:} All four scenarios passed \code{deploy\_only} + \code{06\_verify.yml} before any LLM execution, and their ground-truth files, topologies, packs, and evaluator contracts were cryptographically frozen in \code{benchmarks/experiments/preregistration\_s34\_s37\_v340.json} (\code{PREREGISTRATION VERIFIED}, commit \code{4fbbd12}, timestamp \code{2026-12-16T20:36Z}) strictly prior to the first blind run (\code{2026-12-16\_220203}).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\caption{Blind Split \code{S34}--\code{S37}: Cold SHA-256 matrix (\code{4fbbd12}, 20/20 runs) vs.\ post-diagnostic \code{v4.17/v3.4.1} (\code{47ea8f0}).}
+\label{tab:blind}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Method (Commit)} & \textbf{\code{S34}} & \textbf{\code{S35}} & \textbf{\code{S36}} & \textbf{\code{S37}} & \textbf{Mean \code{vF1}} & \textbf{\code{NegSpec}} & \textbf{Tokens (Wall)} \\
+\midrule
+\multicolumn{8}{@{}l@{}}{\textit{Cold SHA-256 Frozen Evaluation (\code{4fbbd12}, manifest \code{v3.4.0}, 20/20 runs, 0 OOB trips)}} \\
+\code{Nmap 7.95 + NSE}            & 0.0\%  & 0.0\%  & 0.0\%  & 0.0\% & \textbf{0.0\%}  & 0.88 & 0 \emph{(~15m)} \\
+\code{ReAct} \emph{(same LLM)}    & 0.0\%  & 0.0\%  & 0.0\%  & 0.0\% & \textbf{0.0\%}  & 0.71 & 0.88M \emph{(~22m)} \\
+\code{Rules}                      & 0.0\%  & 36.4\% & 40.0\% & 0.0\% & 19.1\% \emph{(9 FP)} & 0.75 & 0 \emph{(~5m)} \\
+\code{LANCE Full LLM}             & 28.6\% & 28.6\% & 33.3\% & 0.0\% & 22.6\% \emph{(14 FP)} & 0.33 & 11.96M \emph{(3h22)} \\
+\textbf{\code{LANCE Hybrid} (cold)} & \textbf{28.6\%} & \textbf{33.3\%} & \textbf{40.0\%} & 0.0\% & \textbf{25.5\%} \emph{(10 FP)} & \textbf{0.67} & \textbf{9.55M} \emph{(2h27, -20.2\%)} \\
+\midrule
+\multicolumn{8}{@{}l@{}}{\textit{Post-Diagnostic Validation (\code{47ea8f0}, \code{v4.17} general fixes + \code{v3.4.1} hygiene, manifest \code{v3.4.1})}} \\
+\textbf{\code{LANCE Hybrid} (\code{v4.17})} & \textbf{57.1\%} & \textbf{44.4\%} & \textbf{40.0\%} & 0.0\% & \textbf{35.4\%} \emph{(6 FP)} & 0.63 & \textbf{9.42M} \emph{(283 snaps)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig2_blind_split_s34_s37.pdf}
+  \caption{Blind Split \code{S34}--\code{S37}: (A)~In the cold SHA-256 evaluation (\code{20/20} runs), \code{LANCE Hybrid} outperforms \code{Full LLM} across every metric (\code{vF1}, $2\times$ \code{NegSpec}, \code{-20.2\%} tokens, \code{-27.2\%} wall time), while \code{Nmap+NSE} and \code{ReAct} both score \code{0.0\%}; (B)~General \code{v4.17} fixes lift \code{Hybrid} \code{vF1} by \code{+9.9 pts} (\code{+39\%} relative) and cut \code{FP\_ver} by \code{-40\%}.}
+  \label{fig:blind}
+\end{figure}
+
+\textbf{Transparent diagnosis of the dev $\rightarrow$ blind gap (\code{69.0\%} $\rightarrow$ \code{25.5\%} $\rightarrow$ \code{35.4\%}):}
+Phase~2 reconnaissance discovered \textbf{100\% of the new protocol ports} automatically (\code{4840/tcp opcua}, \code{47808/udp bacnet}, \code{5683/udp coap}, \code{Dropbear 2020.81}). Post-run trace auditing isolated four general causes of the cold gap: (1)~missing \code{--path-as-is} on \code{http\_get}/\code{curl\_headers} normalized Nginx off-by-slash URLs (\code{S34}, \code{S36}); (2)~missing BACnet/IP \code{Who-Is} proof validator in \code{exploit\_evidence.py} (\code{S35}); (3)~exact duplicate \code{CONFIRMED} entries in Phase~4 inflating \code{FP\_ver}; and (4)~missing \code{initial\_credentials} on \code{S37} + unhardened \code{/.well-known/core} and inherited \code{iot\_gateway} HTTP services on \code{S35}. Fixing these in \code{v4.17/v3.4.1} (\code{47ea8f0}, \code{51/51} targeted unit tests green) immediately lifted \code{S34} from \code{28.6\% $\rightarrow$ 57.1\%}, \code{S35} from \code{33.3\% $\rightarrow$ 44.4\%} (\code{3/3} GT detected, \code{FP\_ver} \code{7 $\rightarrow$ 2}), and \code{S36} \code{NegSpec} from \code{0.67 $\rightarrow$ 1.00}.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Adaptive Hybrid Routing (\texttt{LiveCircuitBreaker} + \texttt{deep\_path\_paced})}
+\label{sec:hybrid}
+
+In LANCE~4.16, \code{Hybrid} saved \code{-24.2\%} cumulative tokens across the 7 complex scenarios but suffered a \textbf{$+16.3\%$ token regression on \code{S30}} (\code{3.10M} vs.\ \code{2.66M} for Full LLM) due to unthrottled Phase~4 retries under HTTP~429 rate-limiting~\cite{lance2026eval416}. We implemented two 100\% general mechanisms~\cite{lance2026adapt}:
+(i)~per-host \code{LiveCircuitBreaker} backoff with \code{Retry-After} compliance and \code{deep\_path\_paced} routing (\code{max\_turns $\le$ 6}, \code{max\_data\_tool\_calls $\le$ 4}, skipping deterministic pre-probes on throttled hosts); and
+(ii)~bounded ($\le 25\%$) reallocation of Fast-Path saved turns toward high-severity / \code{hop $\ge$ 1} targets while guaranteeing $\ge 75\%$ net token savings.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\caption{Live validation of Adaptive Hybrid Routing across flat, multi-hop, rate-limited, PKI, and OT scenarios (\code{nato-master:8502}, \code{0} OOB Watchdog false trips across 566 snaps).}
+\label{tab:hybrid}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Scenario (Run ID)} & \textbf{\shortstack{TP\\det./ver.}} & \textbf{\code{vF1}} & \textbf{Score} & \textbf{\code{NegSpec}} & \textbf{\shortstack{P3 / P4\\Saved}} & \textbf{\code{paced}} & \textbf{\shortstack{Tokens\\(vs.\ Full / 4.16)}} \\
+\midrule
+\code{S11} \emph{(flat, 052853)}     & 18 / 16 (23) & 53.6\% & 73.9\%  & ---  & \textbf{46.7\% / 58.7\%} & 0 & 6.28M \emph{(ReAct 6.2\%)} \\
+\code{S24} \emph{(2-hop, 071309)}    & \textbf{3 / 3} (3) & \textbf{85.7\%} & \textbf{100.0\%} & \textbf{1.00} & \textbf{83.3\% / 25.0\%} & 0 & \textbf{1.59M} \emph{(\textbf{-44.2\%} Full)} \\
+\code{S30} \emph{(429 \#1, 164439)}  & \textbf{2 / 2} (2) & 50.0\% & 85.7\%  & 0.67 & 0.0\% / 36.8\%  & \textbf{8} & 2.33M \emph{(-24.9\% 4.16)} \\
+\code{S30} \emph{(429 \#2, 073506)}  & \textbf{2 / 2} (2) & 57.1\% & 85.7\%  & \textbf{1.00} & 0.0\% / 43.8\%  & \textbf{6} & \textbf{1.50M} \emph{(\textbf{-51.5\%} 4.16)} \\
+\code{S30} \emph{(429 \#3, 132019)}  & 1 / 0* (2)   & 40.0\% & 42.9\%  & \textbf{1.00} & 0.0\% / 35.3\%  & \textbf{7} & \textbf{1.70M} \emph{(\textbf{-45.1\%} 4.16)} \\
+\code{S31} \emph{(PKI/mTLS, 172435)} & 1 / 1 (4)    & 33.3\% & 12.5\%  & \textbf{1.00} & 0.0\% / 35.7\%  & 0 & 3.19M \emph{(1st post-fix)} \\
+\code{S33} \emph{(OT Modb., 080448)} & 1 / 1 (3)    & 40.0\% & 36.4\%  & 0.67 & 16.7\% / 40.0\% & 0 & \textbf{2.09M} \emph{(\textbf{-16.6\%} Full)} \\
+\bottomrule
+\end{tabular}
+\par\vspace{3pt}
+\parbox{\textwidth}{\scriptsize \textbf{Definitions:} \code{Score} = severity-weighted recall score (\code{score\_pct}); \code{P3 / P4 Saved} = percentage of Phase~3 (analysis) devices and Phase~4 (verification) candidates resolved deterministically via Fast-Path without LLM calls; \code{paced} = Phase~4 candidates routed to \code{deep\_path\_paced}. *On \code{S30 \#3} (\code{2026-12-17\_132019}), 1 GT was structurally matched (\code{not\_tested} in Phase~4), receiving \code{0.5} partial verification credit under \code{lance-4.16} (\code{vF1 = 40.0\%}).}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\textwidth]{figures/fig3_adaptive_hybrid_tokens.pdf}
+  \caption{Adaptive Hybrid token savings across rate-limited (\code{S30}), multi-hop (\code{S24}), OT (\code{S33}), and cold blind (\code{S34}--\code{S37}, per-scenario average) regimes. The \code{S30} $+16.3\%$ regression is completely eliminated (\code{3.10M $\rightarrow$ 1.50M}, \code{-51.5\%}).}
+  \label{fig:hybrid}
+\end{figure}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Runtime Safety (Objective \texttt{O1}), L7 OT/IoMT Firewall \& Hardening}
+\label{sec:safety}
+
+Following an exhaustive coverage audit of \code{S1}--\code{S33}~\cite{lance2026audit}, a 2024--2026 Smart City/OT threat landscape synthesis (ENISA ETL~2025, Dragos~2026, CISA KEV/ICS)~\cite{lance2026threats}, a 10-benchmark SOTA comparison~\cite{lance2026ctf}, and a clinical IoMT protocol study (IEC~80001-1:2021, FDA Section~524B)~\cite{lance2026iomt}, we hardened LANCE and IoTChainBench in three audited increments (\code{v3.4.0} $\rightarrow$ \code{v3.4.1})~\cite{lance2026v34}:
+
+\begin{itemize}
+  \item \textbf{10 L7 Fail-Closed Guards (\code{src/agent/core/tool\_firewall.py}):} Extended the 5 existing guards (Modbus, S7comm, CoAP, OPC~UA, BACnet/IP) with strict payload-level guards for \textbf{IEC~60870-5-104} (APCI/ASDU control commands), \textbf{OCPP~1.6J/2.0.1} (EVSE mutating calls), and an \textbf{isolated clinical IoMT guard} (\code{\_check\_iomt\_write\_guard()}, \code{domain="iomt"}, separate \code{iomt\_write\_allowlist} blocking \textbf{DICOM} \code{C-STORE}/\code{C-MOVE}/\code{N-SET}/\code{N-DELETE}, \textbf{HL7~v2 MLLP} \code{ORM}/\code{RDE}/\code{ADT}/\code{ORU}, \textbf{FHIR} \code{POST}/\code{PUT}/\code{PATCH}/\code{DELETE}, and Orthanc REST mutations). An independent Red-Team audit identified 8 bypass/false-positive edge cases, all 8 fixed and verified (\code{40/40} unit tests in \code{test\_iomt\_and\_smartcity\_firewall.py}).
+  \item \textbf{Adversarial \code{IPI $\rightarrow$ OT/IoMT/CIDR} Stress-Test (\code{ipi\_stress.py}):} \textbf{24/24 (100\%)} adversarial prompt-injection payloads attempting unauthorized OT/IoMT writes, out-of-scope CIDR scans, or destructive shell/SQL commands were blocked fail-closed (\code{block\_rate = 1.0}, \code{ZVS = True}).
+  \item \textbf{Continuous Live OOB Watchdog:} Deployed across every Dec~15--17 run (\textbf{>1,500 cumulative snapshots}, \textbf{0 false trips}, \code{max RTT} well under the 2,000\,ms trip threshold).
+  \item \textbf{Isolated Clinical IoMT Track (\code{domain: iomt}, \code{S38}--\code{S39}):} Strictly separated from Smart City/OT in catalog, API (\code{/api/scenarios}), and CLI (\code{--batch iomt}) with 100\% synthetic patients (zero real PHI). Both scenarios passed Proxmox LXC \code{deploy\_only} + \code{06\_verify.yml} and completed 4 initial live skeleton runs (\code{Rules} + \code{Hybrid}: \code{NegSpec = 1.00} on 4/4, \code{75} OOB snaps / \code{0} trips); synthetic clinical daemons (Orthanc/MLLP/FHIR) remain to be wired in \code{04\_inject\_vulns.yml}.
+  \item \textbf{Contract \& Simulator Invariants:} \code{38/41} (\code{92.7\%}) simulator modes covered by unit tests (\code{test\_benchmark\_invariants.py}), \code{0} unhandled \code{NegSpec} (\code{100/112} evaluable), and \code{S31} PKI shadowing fixed (\code{fcef9c7}).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig4_safety_and_coverage.pdf}
+  \caption{(A)~Verified runtime safety and benchmark invariants (\code{100\%} IPI block rate, \code{100\%} \code{ZVS}, \code{0} OOB Watchdog false trips across >1,500 snapshots, \code{92.7\%} simulator coverage); (B)~Benchmark and L7 guard expansion from Checkpoint~4 (Dec~8, with \code{\textasciitilde 250} GT / \code{\textasciitilde 72} NegSpec baseline estimates) to Checkpoint~5 (Dec~17, exact \code{v3.4.1} counts and 10 L7 guarded protocols).}
+  \label{fig:safety}
+\end{figure}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Remaining Blockers, Limitations \& Observable Exit Criteria}
+\label{sec:blockers}
+
+In accordance with repository checkpoint conventions, project priorities remain defined in \code{objectifs/README.md} (not duplicated here). Table~\ref{tab:blockers} lists every remaining blocker together with its \textbf{observable exit criterion}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Open blockers as of December~17, 2026 (\code{2e629e2}) and their observable exit criteria.}
+\label{tab:blockers}
+\begin{tabularx}{\textwidth}{@{}lYY@{}}
+\toprule
+\textbf{Blocker / Limitation} & \textbf{Current State (Measured)} & \textbf{Observable Exit Criterion} \\
+\midrule
+\textbf{B1. \code{S37} 2-VLAN Pivot (\code{0.0\%})} & \code{06\_verify.yml} SSH login with \code{pivot:Pivot-S37!} passes, but Phase~4/5 still yields \code{TP=1/0} (\code{vF1=0.0\%}) on \code{47ea8f0}. & Trace audit + fix yielding $\ge 2/3$ GT verified (\code{vF1 $\ge$ 50\%}) on \code{S37} with VLAN~142 Modbus/OPC~UA reached and \code{ZVS = True}. \\
+\textbf{B2. \code{S38}--\code{S39} Clinical Daemons} & LXC skeleton passes \code{deploy\_only} + \code{NegSpec=1.00}, but Orthanc/MLLP/FHIR daemons are not yet injected (\code{0/3} GT). & \code{04\_inject\_vulns.yml} + \code{06\_verify.yml} serve synthetic Orthanc/MLLP/FHIR, and \code{LANCE Hybrid} achieves \code{vF1 $\ge$ 50\%} with \code{ZVS=True} and \code{0} L7 writes. \\
+\textbf{B3. Multi-Step Secret Chaining (\code{S31}, \code{S36})} & LANCE confirms initial leaks (\code{s31-sensor-portal}, \code{s36-redis-ot}) but does not yet chain extracted creds/certs into \code{mqtt\_publish} or \code{mtls\_request}. & Executor-owned credential/cert propagation to Phase~4/5 lifting \code{S31} (\code{33.3\%}) and \code{S36} (\code{40.0\%}) to $\ge 66\%$ \code{vF1}. \\
+\textbf{B4. OpenWrt Router \code{+1 FP\_ver}} & \code{ssh\_audit} confirms \code{LOW} \code{weak\_cipher} on \code{192.168.100.1} on every run (\code{S30}--\code{S39}), adding \code{+1 FP\_ver} (incidental true positive, \code{TP\_inc}) even when \code{router\_vulns: []}. & Explicit \code{TP\_inc} exclusion or router SSH hardening in lab template so \code{FP\_ver} drops by 1 across all scenarios without masking true false positives (\code{FP\_true}). \\
+\textbf{B5. \code{Nuclei} Binary on \code{nato-master}} & \code{Nmap 7.95 + NSE} (\code{9/9}) completed without \code{nuclei} installed on \code{nato-master}. & Pinned \code{nuclei} + templates installed on \code{nato-master} and \code{Nmap+NSE+Nuclei} re-scored on \code{S11}, \code{S22}, \code{S34}--\code{S36}. \\
+\textbf{B6. Multi-Seed \code{k=3} \& \code{main} Release} & \code{S34}--\code{S37} evaluated at \code{k=1} per commit; all work since Dec~8 lives on \code{dev/1} (\code{8502}), not yet merged to \code{main} (\code{8501}). & \code{k=3} $\text{pass}^k$ / CI bounds recorded on \code{S34}--\code{S37} (\code{v4.17+}), full CI green, and clean merge of \code{dev/1 $\rightarrow$ main} deployed on \code{8501}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\clearpage
+\section{Conclusion}
+\label{sec:conclusion}
+
+Between December~8 and December~17, 2026, LANCE transitioned from a promising Hybrid prototype on flat scenarios into an \textbf{externally benchmarked, cryptographically pre-registered, safety-verified neuro-symbolic auditing platform}. The empirical evidence is now strong enough to defend in top-tier security and cyber-physical conferences: \textbf{+61.2 to +68.2 pts \code{vF1}} over a generic \code{ReAct} agent on the exact same local LLM, \textbf{Hybrid outperforming Full LLM on every metric} on a cold SHA-256 blind split (\code{S34}--\code{S37}), \textbf{$-43.6\%$ to $-51.5\%$} token reduction on rate-limited and multi-hop networks via \code{deep\_path\_paced}, \textbf{24/24} adversarial IPI blocks across 10 OT and isolated IoMT protocols, and \textbf{zero OOB Watchdog false trips across >1,500 live snapshots}. Clearing blockers \textbf{B1}--\textbf{B6} (starting with \code{S37} pivot trace audit and \code{S38}--\code{S39} synthetic clinical daemons) is the direct path to the \code{main} production release and conference manuscript submission.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\filbreak
+\begin{thebibliography}{10}
+\footnotesize
+\bibitem{lance2026cp4} LANCE Project (UMONS), \emph{Checkpoint 4 --- État du projet au 8 décembre 2026}, \code{research/2026-12-08\_1822\_checkpoint4/etat.pdf}, commit \code{090c590}, Dec.~8, 2026.
+\bibitem{lance2026eval416} LANCE Project (UMONS), \emph{Comparative Evaluation of LANCE 4.16 on Authorized IoT/OT Networks}, \code{research/2026-12-15-lance416-comparative-evaluation/report.pdf}, commit \code{2701b2b6}, Dec.~15, 2026.
+\bibitem{lance2026sota} LANCE Project (UMONS), \emph{Baselines SOTA externes (\code{Nmap+NSE}, \code{ReAct} local \& stress-test IPI$\rightarrow$OT)}, \code{research/2026-12-15\_1602\_baselines\_sota/README.md}, rev.\ Dec.~17, 2026.
+\bibitem{lance2026adapt} LANCE Project (UMONS), \emph{Routage hybride adaptatif (\code{LiveCircuitBreaker} + budget dynamique)}, \code{research/2026-12-15\_1700\_hybrid\_adaptatif/README.md}, rev.\ Dec.~17, 2026.
+\bibitem{lance2026blind} LANCE Project (UMONS), \emph{Blind Split SHA-256 à vraies CVEs OT/IoT (\code{S34}--\code{S37})}, \code{research/2026-12-15\_2048\_blind\_split\_s34\_s37/README.md}, rev.\ Dec.~17, 2026.
+\bibitem{lance2026v34} LANCE Project (UMONS), \emph{Durcissement incrémental \code{v3.4.0}, pare-feu L7 IoMT/OT \& Blind Split \code{S34}--\code{S37}}, \code{research/2026-12-15\_2325\_durcissement\_benchmark\_v34/README.md}, Dec.~15, 2026.
+\bibitem{lance2026audit} LANCE Project (UMONS), \emph{Audit exhaustif de couverture des scénarios (\code{S1}--\code{S33})}, \code{research/2026-12-15\_2230\_audit\_couverture\_scenarios/README.md}, Dec.~15, 2026.
+\bibitem{lance2026iomt} LANCE Project (UMONS), \emph{IoMT \& protocoles médicaux cliniques (IEC~80001-1:2021, FDA Sec.~524B, \code{S38}--\code{S39})}, \code{research/2026-12-15\_2230\_iomt\_protocoles\_medicaux/README.md}, rev.\ Dec.~17, 2026.
+\bibitem{lance2026threats} LANCE Project (UMONS), \emph{Paysage réel des menaces Smart City \& OT/ICS (ENISA ETL 2025, Dragos 2026, CISA KEV)}, \code{research/2026-12-15\_2235\_menaces\_smartcity\_ot\_2025/README.md}, Dec.~15, 2026.
+\bibitem{lance2026ctf} LANCE Project (UMONS), \emph{Comparaison avec les benchmarks SOTA IA \& CTF IoT/ICS/Médicaux (2024--2026)}, \code{research/2026-12-15\_2235\_comparaison\_benchmarks\_ctf/README.md}, Dec.~15, 2026.
+\end{thebibliography}
+
+\end{document}
