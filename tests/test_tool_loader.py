@@ -114,7 +114,7 @@ class TestBuildSubprocessFunction:
         fn = build_subprocess_function(data)
         fn(url="http://192.168.88.1")
         cmd = mock_run.call_args[0][0]
-        assert cmd == ["curl", "-q", "-s", "-D", "-", "--max-time", "10", "--max-redirs", "0", "--globoff", "http://192.168.88.1"]
+        assert cmd == ["curl", "-q", "-s", "-D", "-", "--max-time", "10", "--max-redirs", "0", "--globoff", "--path-as-is", "http://192.168.88.1"]
 
     @patch("src.agent.tools.recon_tools._run")
     def test_mqtt_flags_and_defaults(self, mock_run):
