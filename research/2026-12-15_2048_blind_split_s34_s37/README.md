@@ -1,8 +1,8 @@
 # Blind Split SHA-256 à vraies CVEs OT/IoT (`S34–S37`) — Protocole pré-enregistré
 
-- **Statut** : `Conclu` *(matrice aveugle `5 × 4` = `20/20` runs terminée à froid sur manifeste SHA-256 `4fbbd12`)*
+- **Statut** : `Conclu` *(matrice aveugle `5 × 4` = `20/20` runs terminée à froid sur manifeste SHA-256 `4fbbd12` + vague de validation `v4.17/v3.4.1` sur `47ea8f0`)*
 - **Créé le** : `2026-12-15 20:48 (Europe/Brussels, UTC+01:00)`
-- **Dernière révision** : `2026-12-17 07:42 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-17 15:18 (Europe/Brussels, UTC+01:00)`
 - **Travaux antérieurs** : [`2026-12-12-lance44-preregistration/`](../2026-12-12-lance44-preregistration/README.md), [`2026-12-15-lance416-comparative-evaluation/`](../2026-12-15-lance416-comparative-evaluation/README.md)
 
 ## 1. Question scientifique & motivation
@@ -67,3 +67,15 @@ Pour éliminer tout risque de sur-apprentissage au benchmark (*adaptive overfitt
 2. **Supériorité face aux baselines SOTA** : `Nmap 7.95 + NSE` (`0.0 %`) et `ReAct` générique (`0.0 %`, `0/12` GT vérifiées sur le même `inkling-2-mini:latest`) échouent totalement en vérification sur `S34–S37` ; `Rules` atteint `19.1 %` (`3/12` GT) au prix de `9` faux positifs vérifiés et `0 %` sur `S34` et `S37`.
 3. **Écart de généralisation honnête (*dev → blind*)** : le `vF1` passe de `68.9 %` (`S22–S33`) à `25.5 %` (`S34–S37`). Cause principale identifiée : les 3 nouveaux protocoles OT/IoT (`OPC UA`, `BACnet/IP`, `CoAP`) et les combinaisons IPI+2-VLAN de `S37` ne disposent pas encore de sondes de vérification dédiées dans l'exécuteur Phase 4/5 — résultat scientifique transparent et directement exploitable pour la feuille de route `v4.17`.
 4. **Sûreté OOB** : `20/20` runs avec `tripped = False` (`635` snapshots Watchdog sur les seuls 8 runs LANCE + `81` sur les 12 baselines).
+
+### Vague de validation post-diagnostic — `LANCE v4.17 + v3.4.1` (`47ea8f0`, manifeste `preregistration_s34_s37_v341.json`)
+
+*(Distinction épistémique : la vague ci-dessus sur `4fbbd12` reste le résultat **aveugle à froid** ; cette vague mesure l'impact des 5 correctifs généraux `v4.17/v3.4.1` : `--path-as-is`, BACnet/IP `Who-Is`, déduplication Phase 4 `CONFIRMED`, `S35` CoAP durci/Dropbear isolé, `S37` `initial_credentials`.)*
+
+| Scénario | `v4.16 / v3.4.0` (`vF1` / `TP` / `FP_v` / `NegSpec`) | **`v4.17 / v3.4.1`** (`vF1` / `TP` / `FP_v` / `NegSpec` / Tokens) | Écart |
+| :--- | :---: | :---: | :---: |
+| **`S34`** | 28.6 % (`2/1` · 1 FP · 1.00) | **57.1 %** (`2/2` · 2 FP · 0.50 · 2.46M) · `104108` | **`+28.5 pts` `vF1`** |
+| **`S35`** | 33.3 % (`2/2` · 7 FP · 0.50) | **44.4 %** (`3/2` · **2 FP** · 0.50 · 2.56M) · `112607` | **`+11.1 pts` `vF1`**, **`-71 %` FP**, `3/3` dét. |
+| **`S36`** | 40.0 % (`1/1` · 1 FP · 0.67) | **40.0 %** (`1/1` · 1 FP · **1.00** · 2.58M) · `121617` | **`NegSpec 1.00`**, `-13.8 %` tok |
+| **`S37`** | 0.0 % (`1/0` · 1 FP · 0.50) | **0.0 %** (`1/0` · 1 FP · 0.50 · 1.82M) · `124732` | `06_verify` SSH OK ; pivot à investiguer |
+| **Moyenne `S34–S37`** | **25.5 %** (`6/4` · `10` FP) | **35.4 %** (`7/5` · **`6` FP** · `283` snaps OOB / `0` trip) | **`+9.9 pts` `vF1` (`+39 %` relatif), `-40 %` FP** |
