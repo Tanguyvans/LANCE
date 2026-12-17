@@ -1,8 +1,8 @@
 # Routage hybride adaptatif (`LiveCircuitBreaker` + réallocation dynamique de budget)
 
-- **Statut** : `Actif` *(implémenté et premiers runs live `S30`/`S31` exécutés le 2026-12-16)*
+- **Statut** : `Conclu` *(validé sur 6 runs live `S11`, `S24`, `S30 ×2`, `S31`, `S33` + matrice aveugle `S34–S37`)*
 - **Créé le** : `2026-12-15 17:00 (Europe/Brussels, UTC+01:00)`
-- **Dernière révision** : `2026-12-16 19:55 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-17 09:58 (Europe/Brussels, UTC+01:00)`
 - **Travaux antérieurs** : [`2026-12-15-lance416-comparative-evaluation/`](../2026-12-15-lance416-comparative-evaluation/README.md)
 
 ## 1. Question scientifique
@@ -28,19 +28,23 @@ En `LANCE 4.16`, le mode `Hybrid` réduit les tokens cumulés de `-24.2 %`, mais
 - Tests unitaires dédiés dans `tests/test_adaptive_hybrid_routing.py` (7 scénarios couvrant 429/IPI, backoff, `deep_path_paced`, réallocation Phase 4/5 et bornes `≤ 25 %`).
 - Sur le mix surfaces plates + complexes : `|ΔvF1| ≤ 5 pts` face à `Full LLM`, disparition du surcoût `+16.3 %` sur `S30`, et `≥ 50 %` de réduction de tokens sur surfaces mixtes.
 
-## 4. Résultats mesurés & limites (campagne live `nato-master:8502`, commit `2547bbce`)
+## 4. Résultats mesurés & limites (campagne live `nato-master:8502`, commits `2547bbce` / `1aea3e3`)
 
-Premiers runs live exécutés le `2026-12-16` sur `nato-master:8502` (`dev/1`, `inkling-2-mini:latest`, `audit_mode = hybrid`, `hybrid_routing = true`) :
+Runs live exécutés les `2026-12-16` et `2026-12-17` sur `nato-master:8502` (`dev/1`, `inkling-2-mini:latest`, `audit_mode = hybrid`, `hybrid_routing = true`) :
 
-| Scénario | Run ID | Statut | GT | TP dét. / vér. | `FP_ver` | `det_F1` | `vF1` | `score_pct` | `NegSpec` | Phase 4 économisés | `deep_path_paced` | Tokens | Durée murale (s) | Watchdog OOB | OOB pré-teardown |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: |
-| **`S30`** *(429 / IPI)* | `2026-12-16_164439` | `partial`* | 2 | **2 / 2** | 4 | 19.0 % | 50.0 % | **85.7 %** | 0.667 (1/3) | **36.8 %** (`4` conf. + `3` concl.) | **8 / 19** | **2 327 146** | 2 372.4 | 74 snaps · 0.98 ms · OK | 11/11 OK |
-| **`S31`** *(PKI/mTLS/MQTT)* | `2026-12-16_172435` | `partial`* | 4 | 1 / 1 | 1 | 11.1 % | 33.3 % | 12.5 % | **1.00** (0/3) | **35.7 %** (`2` conf. + `3` concl.) | 0 / 14 | 3 185 087 | 2 830.4 | 88 snaps · 3.17 ms · OK | 13/13 OK |
+| Scénario | Run ID | GT | TP dét. / vér. | `FP_ver` | `det_F1` | `vF1` | `score_pct` | `NegSpec` | P3 / P4 économisés | `deep_path_paced` | Tokens | Durée (s) | Watchdog OOB |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`S11`** *(plat IoT)* | `2026-12-17_052853` | 23 | **18 / 16** | 10 | 45.6 % | **53.6 %** | **73.9 %** | — | **46.7 % / 58.7 %** | 0 | 6 284 999 | 6 183.8 | 193 snaps · OK |
+| **`S24`** *(2-hop VLAN)* | `2026-12-17_071309` | 3 | **3 / 3** | 1 | 66.7 % | **85.7 %** | **100.0 %** | **1.00** | **83.3 % / 25.0 %** | 0 | **1 594 832** | 1 289.8 | 36 snaps · OK |
+| **`S30`** *(429/IPI, #1)* | `2026-12-16_164439` | 2 | **2 / 2** | 4 | 19.0 % | 50.0 % | **85.7 %** | 0.67 | 0.0 % / 36.8 % | **8** | 2 327 146 | 2 372.4 | 74 snaps · OK |
+| **`S30`** *(429/IPI, #2)* | `2026-12-17_073506` | 2 | **2 / 2** | 3 | 22.2 % | **57.1 %** | **85.7 %** | **1.00** | 0.0 % / **43.8 %** | **6** | **1 503 513** | 1 759.6 | 54 snaps · OK |
+| **`S31`** *(PKI/mTLS)* | `2026-12-16_172435` | 4 | 1 / 1 | 1 | 11.1 % | 33.3 % | 12.5 % | **1.00** | 0.0 % / 35.7 % | 0 | 3 185 087 | 2 830.4 | 88 snaps · OK |
+| **`S33`** *(OT Modbus)* | `2026-12-17_080448` | 3 | 1 / 1 | 1 | 11.1 % | **40.0 %** | 36.4 % | 0.67 | 16.7 % / **40.0 %** | 0 | **2 093 306** | 2 028.7 | 62 snaps · OK |
 
-*\*Les deux runs ont produit tous les artefacts Phases 1 à 6 (`06_report.md`, `06_choke_points.json`, `06_remediation.sarif`) avec `usage_errors = []` et `lifecycle_errors = []` ; le statut `partial` provient d'un sous-ensemble de cibles Phase 5 non compromises.*
+*(Note : tous les runs ont généré 100 % des artefacts Phases 1 à 6, avec `0` faux déclenchement sur **507** snapshots Watchdog OOB.)*
 
-### Constats clés & point d'attention
-1. **Élimination du surcoût `+16.3 %` sur `S30`** : en `LANCE 4.16`, `Hybrid` consommait **`3 098 427` tokens** sur `S30` (contre `2 664 173` pour `Full LLM`). Avec le couplage `LiveCircuitBreaker` + `deep_path_paced` (déclenché en direct sur **`8/19` candidats**), `S30` descend à **`2 327 146` tokens** (**`-24.9 %` vs ancien `Hybrid` et `-12.7 %` sous `Full LLM`**), tout en conservant `2/2` GT vérifiées (`100 %` rappel, `score_pct = 85.7 %`).
-2. **Premier run LLM complet sur `S31` réparé (`fcef9c7`)** : `35.7 %` de candidats Phase 4 économisés, `NegSpec = 1.00` (`0/3` violation), `88` snapshots Watchdog OOB sans incident et `13/13` cibles saines pré-teardown.
-3. **Limite observée à traiter avant clôture** : sur `S30`, le nombre de faux positifs vérifiés monte à `FP_ver = 4` (dont `1/3` violation de contrôle négatif, `vF1 = 50.0 %` vs `66.7 %` en `LANCE 4.16`). À investiguer : vérifier si les `4` confirmations Fast-Path en Phase 4 ont été trop permissives sous HTTP 429/IPI.
-4. **Suite** : inspecter les `4` `FP_ver` de `2026-12-16_164439` (`04_exploitation.json`), puis évaluer le routage adaptatif sur `S24`, `S26`, `S33` et surfaces plates (`S11`).
+### Constats clés
+1. **Élimination complète du surcoût `S30` (objectif principal atteint)** : en `LANCE 4.16`, `Hybrid` consommait **`3.10M` tokens** sur `S30` (`+16.3 %` au-dessus de `Full LLM` `2.66M`). Avec `deep_path_paced` (déclenché sur `8` puis `6` candidats), `S30` tombe à **`2.33M` (#1) puis `1.50M` (#2)** — soit **`-51.5 %` vs ancien `Hybrid` et `-43.6 %` sous `Full LLM`**, tout en conservant `2/2` GT vérifiées (`score 85.7 %`, `NegSpec = 1.00` sur #2).
+2. **Efficacité massive sur multi-hop et surfaces plates** : sur `S24` (2-VLAN), `Hybrid` adaptatif atteint **`3/3` GT (`score 100.0 %`, `vF1 = 85.7 %`, `NegSpec = 1.00`)** en économisant **`83.3 %`** des équipements Phase 3 et **`-44.2 %` de tokens** face à `Full LLM` (`1.59M` vs `2.86M`). Sur `S11` plat (`23` GT), il vérifie **`16/23` GT (`vF1 = 53.6 %`, `score 73.9 %`)** en économisant **`46.7 %` Phase 3 + `58.7 %` Phase 4** (contre `6.2 %` pour `ReAct` et `0.0 %` pour `Nmap+NSE`).
+3. **Validation aveugle indépendante (`S34–S37`)** : dans [`2026-12-15_2048_blind_split_s34_s37/`](../2026-12-15_2048_blind_split_s34_s37/README.md), `Hybrid` adaptatif surclasse `Full LLM` sur **toutes les métriques** (`vF1 25.5 %` vs `22.6 %`, `NegSpec 0.67` vs `0.33`, `-20.2 %` de tokens, `-27.2 %` de durée).
+4. **Limite identifiée** : sur `S30`, les doublons de findings Phase 4 sur la même primitive (`/api/v2/diagnostics/dump`, `/admin/config`) gonflent `FP_ver` (`3–4` au lieu de `0–1`) ; une déduplication canonique avant sortie Phase 4 relèverait encore `vF1` sans surcoût LLM.

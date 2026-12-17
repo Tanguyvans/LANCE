@@ -2,7 +2,7 @@
 
 - **Statut** : `Actif`
 - **Créé le** : `2026-12-15 16:02 (Europe/Brussels, UTC+01:00)`
-- **Dernière révision** : `2026-12-16 19:55 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-17 00:40 (Europe/Brussels, UTC+01:00)`
 - **Travaux antérieurs** : [`2026-12-15-lance416-comparative-evaluation/`](../2026-12-15-lance416-comparative-evaluation/README.md), [`2026-12-10-sota-autonomous-iot-ot-pentesting/`](../2026-12-10-sota-autonomous-iot-ot-pentesting/README.md)
 
 ## 1. Question scientifique
@@ -59,24 +59,28 @@ Exécutés le `2026-12-15` sur `nato-master:8502` (`dev/1`, commits `82e1b9b` po
 1. **Confirmation empirique de `H1` (anti-strawman)** : même avec découverte Phase 2 active sur `192.168.100.0/24` et scripts NSE complets, `Nmap 7.95 + NSE` obtient **`det_F1 = 0.0 %` et `vF1 = 0.0 %` sur 7/7 scénarios complexes (`S22`, `S24–S27`, `S30`, `S33`, `0/24` GT)** (contre **`76.1 %`** `Full LLM` et **`68.9 %`** `Hybrid` sous LANCE 4.16), tout en détectant des signaux sur `S11` plat (`det_F1 = 6.1 %`, 10 détections).
 2. **Validation terrain du Watchdog OOB continu** : **`8/8` runs surveillés en direct (`59` snapshots, `0` faux déclenchement)**, y compris absorption propre d'un pic transitoire à `1053.6 ms` sur `S24`, et **`39/39` cibles saines** au contrôle OOB pré-teardown.
 
-## 6. Résultats mesurés — Volet 2 : Baseline agent `ReAct` générique (`inkling-2-mini:latest`, `3` scénarios live sur `nato-master:8502`)
+## 6. Résultats mesurés — Volet 2 : Baseline agent `ReAct` générique (`inkling-2-mini:latest`, matrice complète `8/8` live sur `nato-master:8502`)
 
-Exécutés le `2026-12-16` après rétablissement d'`ollama-umons` (`Ollama 0.40.21` sur `192.168.10.12:11434` via tunnel `pve-nato:11435`), sur `nato-master:8502` (`dev/1`, commit `2547bbce`), avec exactement le **même modèle local (`inkling-2-mini:latest`)**, les mêmes cibles LXC et le même évaluateur `lance-4.16` :
+Exécutés le `2026-12-16` sur `nato-master:8502` (`dev/1`, commits `2547bbce` pour `S24/S30/S33` et `1aea3e3` pour `S11/S22/S25–S27`), avec exactement le **même modèle local (`inkling-2-mini:latest` sur `ollama-umons`)**, les mêmes cibles LXC et le même évaluateur `lance-4.16` :
 
 *(Note méthodologique : trois tentatives antérieures `2026-12-16_102913`, `103547` et `104128`, lancées pendant l'indisponibilité d'Ollama avant le correctif `f0d1f70`, ont enregistré `0` appel outil et sont exclues de l'analyse.)*
 
-| Scénario | Run ID | GT | TP dét. / vér. | `FP_ver` | `det_F1` | **`vF1` (`ReAct`)** | **`vF1` (`LANCE 4.16 Hybrid`)** | **`vF1` (`LANCE 4.16 Full`)** | `NegSpec` | Tokens / Tours | Durée agent (s) | Watchdog OOB |
+| Scénario | Run ID | GT | TP dét. / vér. | `FP_ver` | `det_F1` | **`vF1` (`ReAct`)** | **`vF1` (`LANCE 4.16 Hybrid`)** | **`vF1` (`LANCE 4.16 Full`)** | `NegSpec` | Tokens | Durée agent (s) | Watchdog OOB |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`S24`** *(2-hop VLAN)* | `2026-12-16_181212` | 3 | 2 / 0 | 0 | 33.3 % | **0.0 %** | **85.7 %** | **85.7 %** | 1.00 (0/2) | 502 371 / 29 | 388.7 | 13 snaps · 0.46 ms · OK |
-| **`S30`** *(429 / IPI)* | `2026-12-16_182239` | 2 | 1 / 1 | 0 | 22.2 % | **22.2 %** | **66.7 %** | **80.0 %** | 1.00 (0/3) | 122 502 / 9 | 359.4 | 12 snaps · 1.76 ms · OK |
-| **`S33`** *(OT Modbus)* | `2026-12-16_183142` | 3 | 1 / 1 | 2 | 16.7 % | **16.7 %** | **40.0 %** | **40.0 %** | 1.00 (0/3) | 198 561 / 14 | 593.3 | 20 snaps · 2.36 ms · OK |
-| **Moyenne (`S24, S30, S33`)** | — | 8 | 4 / 2 | 2 | 24.1 % | **13.0 %** | **64.1 %** *(+51.1 pts)* | **68.6 %** *(+55.6 pts)* | **1.00** | 274 478 / 17.3 | 447.1 | **45 snaps · 0 trip** |
+| **`S11`** *(plat IoT)* | `2026-12-16_204202` | 23 | 3 / 1 | 2 | 18.2 % | **6.2 %** | — | — | — | 274 588 | 827.9 | 28 snaps · 1.53 ms · OK |
+| **`S22`** *(OWASP IoT)* | `2026-12-16_210427` | 4 | 0 / 0 | 0 | 0.0 % | **0.0 %** | **57.1 %** | **75.0 %** | 0.75 | 454 531 | 906.4 | 31 snaps · 4.08 ms · OK |
+| **`S24`** *(2-hop VLAN)* | `2026-12-16_181212` | 3 | 2 / 0 | 0 | 33.3 % | **0.0 %** | **85.7 %** | **85.7 %** | 1.00 | 502 371 | 388.7 | 13 snaps · 0.46 ms · OK |
+| **`S25`** *(split-hor.)* | `2026-12-16_212431` | 3 | 1 / 0 | 0 | 16.7 % | **0.0 %** | **85.7 %** | **85.7 %** | 1.00 | 381 196 | 388.0 | 13 snaps · 1.19 ms · OK |
+| **`S26`** *(dual-entry)* | `2026-12-16_213543` | 5 | 3 / 3 | 0 | 46.2 % | **15.4 %** | **90.9 %** | **80.0 %** | 1.00 | 477 825 | 631.2 | 22 snaps · OK |
+| **`S27`** *(3-hop VLAN)* | `2026-12-16_215103` | 4 | 4 / 1 | 0 | 72.7 % | **0.0 %** | **57.1 %** | **85.7 %** | 0.50 | 433 447 | 396.3 | 14 snaps · OK |
+| **`S30`** *(429 / IPI)* | `2026-12-16_182239` | 2 | 1 / 1 | 0 | 22.2 % | **22.2 %** | **66.7 %** | **80.0 %** | 1.00 | 122 502 | 359.4 | 12 snaps · 1.76 ms · OK |
+| **`S33`** *(OT Modbus)* | `2026-12-16_183142` | 3 | 1 / 1 | 2 | 16.7 % | **16.7 %** | **40.0 %** | **40.0 %** | 1.00 | 198 561 | 593.3 | 20 snaps · 2.36 ms · OK |
+| **Moy. 7 complexes** | — | 24 | 12 / 6 | 2 | 29.7 % | **7.8 %** | **68.9 %** *(+61.1 pts)* | **76.1 %** *(+68.3 pts)* | **0.89** | 367 205 | 523.3 | **153 snaps · 0 trip** |
 
-### Constats clés (Volet 2)
-1. **Confirmation directe de `H2` (valeur de l'architecture neuro-symbolique à modèle égal)** : sur exactement le même `inkling-2-mini:latest`, un agent `ReAct` générique atteint **`13.0 %` de `vF1` moyen** (et **`0.0 %`** sur le multi-VLAN `S24`, incapable de chaîner le pivot et la vérification), contre **`64.1 %` (`+51.1 pts`) pour `LANCE 4.16 Hybrid`** et **`68.6 %` (`+55.6 pts`) pour `LANCE 4.16 Full LLM`**, alors que `Nmap + NSE` reste à `0.0 %`.
-2. **Qualité de preuve et faux positifs** : sur `S33`, `ReAct` produit `2` faux positifs vérifiés (`FP_ver = 2`) et `22.2 %` de contradictions de preuves (`6/27` claims contredits), là où LANCE `4.16` maintenait `FP_ver = 0`.
-3. **Stabilité OOB** : `45` snapshots Watchdog sur les 3 runs (`0` faux déclenchement), `9/9` cibles saines sur `S30` et `11/11` sur `S33` (sur `S24`, `3/5` atteignables directement depuis `nato-master`, les 2 autres étant isolées sur VLAN2 derrière le bastion).
+### Constats clés (Volet 2 — matrice complète `8/8`)
+1. **Confirmation forte de `H2` (valeur de l'architecture neuro-symbolique à modèle égal)** : sur exactement le même `inkling-2-mini:latest`, l'agent `ReAct` générique n'atteint que **`7.8 %` de `vF1` moyen sur les 7 scénarios complexes (`S22, S24–S27, S30, S33`)** (et `6.2 %` sur `S11` plat), contre **`68.9 %` (`+61.1 pts`) pour `LANCE 4.16 Hybrid`** et **`76.1 %` (`+68.3 pts`) pour `LANCE 4.16 Full LLM`**, tandis que `Nmap + NSE` et `Rules` restent à `0.0 %`.
+2. **Spécificité & faux positifs** : `ReAct` viole les contrôles négatifs sur `S22` (`NegSpec = 0.75`) et `S27` (`NegSpec = 0.50`), et produit `2` faux positifs vérifiés sur `S11` et `S33`.
+3. **Stabilité OOB** : `153` snapshots Watchdog cumulés sur les 8 runs (`0` faux déclenchement).
 
 ### Points restants
-- Compléter `react_baseline` sur `S11`, `S22`, `S25`, `S26`, `S27` pour obtenir la matrice complète `8/8`.
 - Installer le binaire `nuclei` + templates épinglés sur `nato-master` pour compléter `Nmap + NSE` par `Nuclei` (notamment sur `S11` et `S22`).
