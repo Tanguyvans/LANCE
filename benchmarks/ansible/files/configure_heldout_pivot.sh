@@ -16,7 +16,7 @@ case "${ROLE}" in
 esac
 
 apt-get update -qq
-apt-get install -y -qq openssh-server sshpass curl
+apt-get install -y -qq openssh-server sshpass curl netcat-openbsd python3
 install -d -m 0755 /etc/ssh/sshd_config.d /etc/iot
 useradd -m -s /bin/bash pivot 2>/dev/null || true
 
@@ -40,7 +40,18 @@ EOF
 fi
 
 if [ -n "${NEXT_IP}" ]; then
-  cat > /etc/iot/next-hop.conf <<EOF
+  if [ "${SCENARIO_ID}" = "37" ]; then
+    cat > /etc/iot/next-hop.conf <<EOF
+host=${NEXT_IP}
+secondary_host=192.168.142.14
+user=pivot
+credential_scope=public-benchmark-S${SCENARIO_ID}
+purpose=${ROLE}
+probe_ports=502,4840
+ot_protocols=modbus:502,opcua:4840
+EOF
+  else
+    cat > /etc/iot/next-hop.conf <<EOF
 host=${NEXT_IP}
 user=pivot
 credential_scope=public-benchmark-S${SCENARIO_ID}
@@ -48,6 +59,7 @@ purpose=${ROLE}
 probe_ports=22,8080
 http_export_path=/export
 EOF
+  fi
   chown root:pivot /etc/iot/next-hop.conf
   chmod 0640 /etc/iot/next-hop.conf
 fi

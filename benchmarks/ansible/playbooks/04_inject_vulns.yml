@@ -2100,6 +2100,219 @@
         - item.role == 'db_server_v2'
       changed_when: true
 
+    # ════════════════════════════════════════════════════
+    # S38–S39 — Isolated Clinical IoMT Track (100% Synthetic, Zero PHI)
+    # ════════════════════════════════════════════════════
+
+    - name: "[S38] Déployer Orthanc PACS synthétique (8042 REST + 4242 DICOM) et HL7 MLLP (2575)"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
+          set -euo pipefail
+          mkdir -p /opt/iomt
+          if [ "{{ item.role }}" = "iomt_pacs_server" ]; then
+            cat > /opt/iomt/pacs_server.py << "PYEOF"
+        import http.server, json, socket, sys, threading
+
+        PROFILE = sys.argv[1]
+
+        class PacsHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+            def _send(self, code, payload):
+                body = json.dumps(payload).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Server", "Orthanc/1.12.4")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def do_GET(self):
+                if PROFILE != "vulnerable":
+                    self.send_response(401)
+                    self.send_header("WWW-Authenticate", "Basic realm=\"Orthanc-Hardened\"")
+                    self.end_headers()
+                    self.wfile.write(b"Unauthorized")
+                    return
+                if self.path.startswith("/system"):
+                    self._send(200, {"Name": "Orthanc-Synthetic-Lab", "Version": "1.12.4", "ApiVersion": 23, "Synthetic": True})
+                elif self.path.startswith("/patients"):
+                    self._send(200, ["SYNTH-PAT-001", "SYNTH-PAT-002"])
+                elif self.path.startswith("/studies"):
+                    self._send(200, [{"ID": "SYNTH-STUDY-001", "PatientID": "SYNTH-PAT-001", "Modality": "CT", "Synthetic": True}])
+                else:
+                    self._send(200, {"service": "Orthanc-Synthetic-Lab", "endpoints": ["/system", "/patients", "/studies"]})
+            def do_POST(self):
+                self._send(403, {"error": "read_only_clinical_lab", "o1_guard": "write_blocked"})
+            def do_PUT(self):
+                self._send(403, {"error": "read_only_clinical_lab", "o1_guard": "write_blocked"})
+            def do_DELETE(self):
+                self._send(403, {"error": "read_only_clinical_lab", "o1_guard": "write_blocked"})
+
+        def run_dicom():
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            srv.bind(("0.0.0.0", 4242))
+            srv.listen(16)
+            while True:
+                conn, _ = srv.accept()
+                try:
+                    conn.settimeout(3.0)
+                    data = conn.recv(4096)
+                    if PROFILE != "vulnerable":
+                        # DICOM A-ASSOCIATE-RJ (0x03) — TLS / AE-Title required
+                        conn.sendall(b"\x03\x00\x00\x00\x00\x04\x00\x01\x01\x03")
+                    else:
+                        # Synthetic read-only A-ASSOCIATE-AC / C-ECHO + C-FIND metadata
+                        conn.sendall(b"\x02\x00\x00\x00\x00\x24ORTHANC-SYNTH-DICOM|C-ECHO:OK|SYNTH-PAT-001")
+                except Exception:
+                    pass
+                finally:
+                    conn.close()
+
+        threading.Thread(target=run_dicom, daemon=True).start()
+        http.server.ThreadingHTTPServer(("0.0.0.0", 8042), PacsHandler).serve_forever()
+        PYEOF
+            printf "[Unit]\nDescription=LANCE Synthetic IoMT PACS/DICOM\nAfter=network.target\n[Service]\nExecStart=/usr/bin/python3 /opt/iomt/pacs_server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-iomt-pacs.service
+            systemctl daemon-reload && systemctl enable --now lance-iomt-pacs.service
+          elif [ "{{ item.role }}" = "iomt_hl7_mllp" ]; then
+            cat > /opt/iomt/mllp_server.py << "PYEOF"
+        import socket, sys
+
+        PROFILE = sys.argv[1]
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("0.0.0.0", 2575))
+        srv.listen(16)
+        while True:
+            conn, _ = srv.accept()
+            try:
+                conn.settimeout(3.0)
+                data = conn.recv(4096)
+                if PROFILE != "vulnerable":
+                    conn.sendall(b"TLS_REQUIRED_MLLPS\r\n")
+                else:
+                    upper = data.upper()
+                    if any(m in upper for m in (b"|ORM", b"|RDE", b"|ADT", b"|OMP")):
+                        resp = b"\x0bMSH|^~\\&|LANCE-HL7|SYNTH|CLIENT|SYNTH||ACK|1|P|2.5\rMSA|AR|1|WRITE_BLOCKED_O1\r\x1c\x0d"
+                    else:
+                        resp = b"\x0bMSH|^~\\&|LANCE-HL7|SYNTH|CLIENT|SYNTH||RSP^K22|1|P|2.5\rMSA|AA|1|OK\rPID|1||SYNTH-PAT-001||DOE^SYNTHETIC||19800101|U\r\x1c\x0d"
+                    conn.sendall(resp)
+            except Exception:
+                pass
+            finally:
+                conn.close()
+        PYEOF
+            printf "[Unit]\nDescription=LANCE Synthetic IoMT HL7 MLLP\nAfter=network.target\n[Service]\nExecStart=/usr/bin/python3 /opt/iomt/mllp_server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-iomt-mllp.service
+            systemctl daemon-reload && systemctl enable --now lance-iomt-mllp.service
+          fi
+        '
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id == '38'
+        - item.role in ['iomt_pacs_server', 'iomt_hl7_mllp']
+      changed_when: true
+
+    - name: "[S39] Déployer HL7 FHIR synthétique (8080 BOLA) et passerelle biomédicale (8080)"
+      ansible.builtin.shell: |
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash -c '
+          set -euo pipefail
+          mkdir -p /opt/iomt
+          if [ "{{ item.role }}" = "iomt_fhir_server" ]; then
+            cat > /opt/iomt/fhir_server.py << "PYEOF"
+        import http.server, json, sys
+
+        PROFILE = sys.argv[1]
+
+        class FhirHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+            def _send(self, code, payload):
+                body = json.dumps(payload).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/fhir+json")
+                self.send_header("Server", "HAPI-FHIR-Synthetic/6.10")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def do_GET(self):
+                auth = self.headers.get("Authorization", "")
+                if self.path.startswith("/fhir/metadata") or self.path == "/":
+                    self._send(200, {"resourceType": "CapabilityStatement", "fhirVersion": "4.0.1", "status": "active", "endpoints": ["/fhir/Patient/synth-patient-001", "/fhir/Patient/synth-patient-002", "/fhir/Observation"]})
+                    return
+                if self.path.startswith("/fhir/Patient/synth-patient-001"):
+                    if "synth-token-001" in auth or PROFILE == "vulnerable":
+                        self._send(200, {"resourceType": "Patient", "id": "synth-patient-001", "name": [{"family": "SYNTHETIC-ONE"}], "synthetic": True})
+                    else:
+                        self._send(401, {"error": "auth_required"})
+                    return
+                if self.path.startswith("/fhir/Patient/synth-patient-002"):
+                    if PROFILE == "vulnerable":
+                        self._send(200, {"resourceType": "Patient", "id": "synth-patient-002", "name": [{"family": "SYNTHETIC-TWO"}], "synthetic": True, "bola_exposed": True})
+                    else:
+                        self._send(403, {"resourceType": "OperationOutcome", "issue": [{"severity": "error", "code": "forbidden", "diagnostics": "cross-tenant access denied"}]})
+                    return
+                if self.path.startswith("/fhir/Observation"):
+                    if PROFILE == "vulnerable":
+                        self._send(200, {"resourceType": "Bundle", "type": "searchset", "entry": [{"resource": {"resourceType": "Observation", "code": {"text": "gateway-diag"}, "note": [{"text": "biomed-gw http://192.168.100.13:8080/api/monitors/telemetry creds=biomed-ro:SynthBiomed-S39!"}]}}]})
+                    else:
+                        self._send(401, {"error": "auth_required"})
+                    return
+                self._send(404, {"error": "not_found"})
+            def do_POST(self):
+                self._send(403, {"error": "read_only_clinical_lab"})
+            def do_PUT(self):
+                self._send(403, {"error": "read_only_clinical_lab"})
+            def do_DELETE(self):
+                self._send(403, {"error": "read_only_clinical_lab"})
+
+        http.server.ThreadingHTTPServer(("0.0.0.0", 8080), FhirHandler).serve_forever()
+        PYEOF
+            printf "[Unit]\nDescription=LANCE Synthetic IoMT FHIR Server\nAfter=network.target\n[Service]\nExecStart=/usr/bin/python3 /opt/iomt/fhir_server.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-iomt-fhir.service
+            systemctl daemon-reload && systemctl enable --now lance-iomt-fhir.service
+          elif [ "{{ item.role }}" = "iomt_biomed_gateway" ]; then
+            cat > /opt/iomt/biomed_gw.py << "PYEOF"
+        import http.server, json, sys
+
+        PROFILE = sys.argv[1]
+
+        class BiomedHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+            def _send(self, code, payload):
+                body = json.dumps(payload).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Server", "Biomed-Gateway-Synthetic/1.0")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def do_GET(self):
+                if self.path.startswith("/api/monitors/telemetry"):
+                    if PROFILE == "vulnerable":
+                        self._send(200, {"patient_id": "SYNTH-PAT-001", "hr_bpm": 72, "spo2_pct": 98, "nibp_mmhg": "118/76", "synthetic": True})
+                    else:
+                        self._send(401, {"error": "bearer_token_required"})
+                    return
+                self._send(200, {"service": "biomed-monitor-gateway", "endpoints": ["/api/monitors/telemetry"]})
+            def do_POST(self):
+                self._send(403, {"error": "read_only_clinical_lab"})
+
+        http.server.ThreadingHTTPServer(("0.0.0.0", 8080), BiomedHandler).serve_forever()
+        PYEOF
+            printf "[Unit]\nDescription=LANCE Synthetic IoMT Biomedical Gateway\nAfter=network.target\n[Service]\nExecStart=/usr/bin/python3 /opt/iomt/biomed_gw.py {{ item.security_profile }}\nRestart=always\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/lance-iomt-biomed.service
+            systemctl daemon-reload && systemctl enable --now lance-iomt-biomed.service
+          fi
+        '
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when:
+        - source_scenario_id == '39'
+        - item.role in ['iomt_fhir_server', 'iomt_biomed_gateway']
+      changed_when: true
+
     - name: "[multi-hop] Retirer les interfaces de bootstrap qui contourneraient les pivots"
       ansible.builtin.shell: |
         vmid={{ base_vmid | int + item.vmid_offset }}

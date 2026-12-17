@@ -112,3 +112,19 @@ def test_s37_scenario_declares_pivot_initial_credentials() -> None:
         and c.get("password") == "Pivot-S37!"
         for c in creds
     )
+
+
+def test_s37_pivot_script_and_s38_s39_iomt_playbooks_valid() -> None:
+    """Verify S37 OT pivot hint and S38-S39 synthetic IoMT daemons in Ansible playbooks."""
+    pivot_sh = (REPO_ROOT / "benchmarks/ansible/files/configure_heldout_pivot.sh").read_text(encoding="utf-8")
+    assert "probe_ports=502,4840" in pivot_sh
+    assert "192.168.142.14" in pivot_sh
+
+    inject_yml = yaml.safe_load((REPO_ROOT / "benchmarks/ansible/playbooks/04_inject_vulns.yml").read_text(encoding="utf-8"))
+    verify_yml = yaml.safe_load((REPO_ROOT / "benchmarks/ansible/playbooks/06_verify.yml").read_text(encoding="utf-8"))
+    inject_names = [t.get("name", "") for t in inject_yml[0]["tasks"]]
+    verify_names = [t.get("name", "") for t in verify_yml[0]["tasks"]]
+    assert any("[S38]" in n and "Orthanc" in n for n in inject_names)
+    assert any("[S39]" in n and "FHIR" in n for n in inject_names)
+    assert any("[S38]" in n for n in verify_names)
+    assert any("[S39]" in n for n in verify_names)

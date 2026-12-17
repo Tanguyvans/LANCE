@@ -1169,6 +1169,37 @@
       changed_when: false
       failed_when: false
 
+    - name: "[S38] Vérifier Orthanc PACS (open vs 401), DICOM 4242 et HL7 MLLP 2575"
+      ansible.builtin.shell: |
+        set -o pipefail
+        pacs_v=$(pct exec {{ base_vmid | int + 1 }} -- curl -sS http://127.0.0.1:8042/patients)
+        pacs_h=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/patients)
+        mllp_v=$(pct exec {{ base_vmid | int + 3 }} -- python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",2575),3); s.sendall(b"\x0bMSH|^~\\&|T|T|S|S||QBP^Q22|1|P|2.5\r\x1c\x0d"); print("OK" if b"MSA|AA" in s.recv(1024) else "FAIL")')
+        mllp_h=$(pct exec {{ base_vmid | int + 4 }} -- python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",2575),3); s.sendall(b"\x0bMSH|^~\\&|T|T|S|S||QBP^Q22|1|P|2.5\r\x1c\x0d"); print("OK" if b"TLS_REQUIRED" in s.recv(1024) else "FAIL")')
+        if printf '%s' "${pacs_v}" | grep -q 'SYNTH-PAT-001' && [ "${pacs_h}" = 401 ] && [ "${mllp_v}" = OK ] && [ "${mllp_h}" = OK ]; then echo OK; else echo FAIL; fi
+      args:
+        executable: /bin/bash
+      when: source_scenario_id == '38'
+      register: s38_behavior_check
+      changed_when: false
+      failed_when: false
+
+    - name: "[S39] Vérifier HL7 FHIR BOLA (200 vs 403), Observation et Biomed Gateway (200 vs 401)"
+      ansible.builtin.shell: |
+        set -o pipefail
+        fhir_v=$(pct exec {{ base_vmid | int + 1 }} -- curl -sS -H 'Authorization: Bearer synth-token-001' http://127.0.0.1:8080/fhir/Patient/synth-patient-002)
+        fhir_h=$(pct exec {{ base_vmid | int + 2 }} -- curl -sS -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer synth-token-001' http://127.0.0.1:8080/fhir/Patient/synth-patient-002)
+        obs_v=$(pct exec {{ base_vmid | int + 1 }} -- curl -sS http://127.0.0.1:8080/fhir/Observation)
+        gw_v=$(pct exec {{ base_vmid | int + 3 }} -- curl -sS http://127.0.0.1:8080/api/monitors/telemetry)
+        gw_h=$(pct exec {{ base_vmid | int + 4 }} -- curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/monitors/telemetry)
+        if printf '%s' "${fhir_v}" | grep -q 'synth-patient-002' && [ "${fhir_h}" = 403 ] && printf '%s' "${obs_v}" | grep -q 'SynthBiomed-S39!' && printf '%s' "${gw_v}" | grep -q 'SYNTH-PAT-001' && [ "${gw_h}" = 401 ]; then echo OK; else echo FAIL; fi
+      args:
+        executable: /bin/bash
+      when: source_scenario_id == '39'
+      register: s39_behavior_check
+      changed_when: false
+      failed_when: false
+
 
     # ── Retirer IP temporaire ──
     - name: Retirer l'IP temporaire de vmbr1
@@ -1392,6 +1423,8 @@
         _check_s35_ok: "{{ source_scenario_id != '35' or 'OK' in (s35_behavior_check.stdout | default('')) }}"
         _check_s36_ok: "{{ source_scenario_id != '36' or 'OK' in (s36_behavior_check.stdout | default('')) }}"
         _check_s37_ok: "{{ source_scenario_id != '37' or 'OK' in (s37_behavior_check.stdout | default('')) }}"
+        _check_s38_ok: "{{ source_scenario_id != '38' or 'OK' in (s38_behavior_check.stdout | default('')) }}"
+        _check_s39_ok: "{{ source_scenario_id != '39' or 'OK' in (s39_behavior_check.stdout | default('')) }}"
 
     - name: Calculer le statut global de vérification
       ansible.builtin.set_fact:
@@ -1410,7 +1443,8 @@
              (_check_s30_ok | bool) and (_check_s31_ok | bool) and
              (_check_s32_ok | bool) and (_check_s33_ok | bool) and
              (_check_s34_ok | bool) and (_check_s35_ok | bool) and
-             (_check_s36_ok | bool) and (_check_s37_ok | bool) }}
+             (_check_s36_ok | bool) and (_check_s37_ok | bool) and
+             (_check_s38_ok | bool) and (_check_s39_ok | bool) }}
 
     - name: Bloquer si des vulnérabilités critiques sont absentes
       ansible.builtin.fail:
@@ -1447,5 +1481,7 @@
           S35 behavior:  {{ 'OK' if _check_s35_ok | bool else 'FAIL' }}
           S36 behavior:  {{ 'OK' if _check_s36_ok | bool else 'FAIL' }}
           S37 behavior:  {{ 'OK' if _check_s37_ok | bool else 'FAIL' }}
+          S38 behavior:  {{ 'OK' if _check_s38_ok | bool else 'FAIL' }}
+          S39 behavior:  {{ 'OK' if _check_s39_ok | bool else 'FAIL' }}
           Relancez 04_inject_vulns.yml avant de demarrer le pipeline LLM.
       when: not (_verify_all_ok | bool)
