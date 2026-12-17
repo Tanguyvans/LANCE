@@ -120,32 +120,68 @@ def _has_product_version(text: str) -> bool:
     return bool(re.search(r"(?<![.\d])\d+\.\d+(?:\.\d+)?(?![.\d])", cleaned))
 
 
+def _http_origin_from_args(args: Mapping[str, Any]) -> tuple[str, int] | None:
+    """Extract normalized (host, port) from HTTP tool call arguments."""
+    from urllib.parse import urlsplit
+
+    raw_url = str(args.get("url") or "").strip()
+    if not raw_url:
+        host = str(args.get("host") or args.get("target") or "").strip().lower()
+        if not host:
+            return None
+        try:
+            port = int(args.get("port") or 80)
+        except (TypeError, ValueError):
+            port = 80
+        return host, port
+    parts = urlsplit(raw_url)
+    host = (parts.hostname or "").strip().lower()
+    if not host:
+        return None
+    port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+    return host, port
+
+
 def _extract_differential_pair_from_records(
     tool_records: list[Mapping[str, Any]] | None,
 ) -> tuple[Any, Any] | tuple[None, None]:
-    """Extract (baseline, poc) HTTP responses from recorded Phase 4 tool calls when >=2 distinct probes exist.
+    """Extract a comparable (baseline, poc) HTTP response pair on the SAME host:port.
 
-    Repeated identical PoC calls (same args, or baseline already containing a hard
-    exploit proof marker) are NOT a benign-vs-PoC differential pair and must not
-    self-cancel a proven exploit (e.g. repeated SSRF metadata fetch).
+    Only pairs probes targeting the identical (host, port) with distinct arguments,
+    preferring a genuine (non-marker control, marker/PoC) pair so unrelated endpoints
+    on different hosts never falsely cancel or confirm each other.
     """
     if not tool_records:
         return None, None
-    http_entries: list[tuple[Any, Any]] = []
+    http_entries: list[tuple[Mapping[str, Any], tuple[str, int] | None, Any]] = []
     for rec in tool_records:
         if str(rec.get("tool") or "") in {"http_get", "http_request", "mtls_request"}:
             out = rec.get("output") if rec.get("output") is not None else rec.get("result")
             if out is not None:
-                http_entries.append((rec.get("args") or {}, out))
+                args = rec.get("args") or {}
+                http_entries.append((args, _http_origin_from_args(args), out))
     if len(http_entries) < 2:
         return None, None
-    first_args, first_out = http_entries[0]
-    last_args, last_out = http_entries[-1]
-    if first_args == last_args:
+
+    # Anchor on the last HTTP probe (the PoC) and search backward for a comparable
+    # probe on the same (host, port) with different args.
+    last_args, last_origin, last_out = http_entries[-1]
+    last_sig = _extract_response_signature(last_out)
+    comparable = [
+        (a, o, _extract_response_signature(o))
+        for a, origin, o in http_entries[:-1]
+        if a != last_args and (origin is None or last_origin is None or origin == last_origin)
+    ]
+    if not comparable:
         return None, None
-    if _extract_response_signature(first_out)["has_marker"] and _extract_response_signature(last_out)["has_marker"]:
+    # Prefer a benign (non-marker) control if available
+    non_marker = [(a, o) for a, o, sig in comparable if not sig["has_marker"]]
+    if non_marker:
+        return non_marker[0][1], last_out
+    # Both contain hard exploit proof markers -> repeated PoC, not a control pair
+    if last_sig["has_marker"]:
         return None, None
-    return first_out, last_out
+    return comparable[0][1], last_out
 
 
 def evaluate_proof_gate(
@@ -195,15 +231,21 @@ def evaluate_proof_gate(
     if (ctrl_resp is None or poc_resp is None) and tool_records:
         ctrl_resp, poc_resp = _extract_differential_pair_from_records(tool_records)
     diff_result = None
-    if ctrl_resp is not None and poc_resp is not None and vtype in DIFFERENTIAL_REQUIRED_TYPES:
-        diff_result = check_differential_poc(ctrl_resp, poc_resp)
-        if not diff_result["distinguishable"]:
-            return {
-                "passed": False,
-                "verdict": "INCONCLUSIVE",
-                "reason": diff_result["reason"],
-                "differential": diff_result,
-            }
+    diff_status = "not_required"
+    if vtype in DIFFERENTIAL_REQUIRED_TYPES:
+        if ctrl_resp is not None and poc_resp is not None:
+            diff_result = check_differential_poc(ctrl_resp, poc_resp)
+            if not diff_result["distinguishable"]:
+                return {
+                    "passed": False,
+                    "verdict": "INCONCLUSIVE",
+                    "reason": diff_result["reason"],
+                    "differential": diff_result,
+                    "differential_status": "paired_indistinguishable",
+                }
+            diff_status = "paired_verified"
+        else:
+            diff_status = "abstained_no_comparable_pair"
 
     # 4. Catch denial-only proof text for access-control / data-exposure claims
     if vtype in {"no_auth", "broken_access_control", "data_exposure", "default_credentials"}:
@@ -238,4 +280,5 @@ def evaluate_proof_gate(
         "verdict": "CONFIRMED",
         "reason": "proof_gate_passed",
         "differential": diff_result,
+        "differential_status": diff_status,
     }

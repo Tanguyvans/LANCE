@@ -45,6 +45,20 @@ _SENSITIVE_TEXT_RE = re.compile(
     r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|"
     r"\b(?:password|db_pass|api_key|secret_key|private_key)\s*[:=]\s*\S+"
 )
+_PIVOTED_IPV4_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+_OT_FAILURE_RE = re.compile(
+    r"(?i)connection refused|connection timed out|no route to host|"
+    r"network is unreachable|timed out|traceback \(most recent call last\)|"
+    r"errno\s+(?:111|110|113)\b"
+)
+_MODBUS_POSITIVE_RE = re.compile(
+    r"(?i)(?:registers?\s*[:=\[]|00010000|mbap|modbus.*(?:open|succeeded|read|response|ok)|"
+    r"502/tcp\s+open|port\s+502\b.*(?:succeeded|open))"
+)
+_OPCUA_NONE_POSITIVE_RE = re.compile(
+    r"(?i)(?:SecurityPolicy#None|ACKF|opc\.tcp://[^\s]+.*NoSecurity|anonymous\s+read)"
+)
+_OPCUA_HARDENED_RE = re.compile(r"(?i)SecurityPolicy#Basic256Sha256|SignAndEncrypt\s+required")
 
 
 def _valid_ipv4(value: object) -> str | None:
@@ -281,11 +295,67 @@ def extract_pivot_observations_from_record(
                     "origin_ip": hop_src,
                 })
 
-    # 3. Direct hop-0 SSH execution record (no nested SSH/curl): kept disjoint
+    # 2b. Pivoted read-only OT probes (Modbus TCP 502 & OPC UA TCP 4840) via ssh_exec
+    ot_targets: list[tuple[str, str, int]] = []
+    if (evidence_ref or not require_runner_provenance) and not _OT_FAILURE_RE.search(stdout):
+        hop_src = ssh_hops[-1][1] if ssh_hops else origin_ip
+        cmd_ips = [
+            ip for ip in (_valid_ipv4(m) for m in _PIVOTED_IPV4_RE.findall(command))
+            if ip and ip != origin_ip and ip != hop_src and not ip.startswith(("127.", "0."))
+        ]
+        for target_ip in dict.fromkeys(cmd_ips):
+            if re.search(r"\b502\b", command) and _MODBUS_POSITIVE_RE.search(stdout):
+                ot_targets.append((target_ip, "modbus", 502))
+            if (
+                re.search(r"\b4840\b", command)
+                and _OPCUA_NONE_POSITIVE_RE.search(stdout)
+                and not _OPCUA_HARDENED_RE.search(stdout)
+            ):
+                ot_targets.append((target_ip, "opcua", 4840))
+        for target_ip, proto, port in ot_targets:
+            vtype = "no_auth" if proto == "modbus" else "weak_cipher"
+            sev = "CRITICAL" if proto == "modbus" else "HIGH"
+            accesses.append({
+                "device_ip": target_ip,
+                "origin_ip": hop_src,
+                "service": proto,
+                "port": port,
+                "evidence_ref": evidence_ref,
+            })
+            edges.append({
+                "source_ip": hop_src,
+                "target_ip": target_ip,
+                "protocol": proto,
+                "evidence_ref": evidence_ref,
+            })
+            findings.append({
+                "device_ip": target_ip,
+                "type": vtype,
+                "vuln_type": vtype,
+                "severity": sev,
+                "service": proto,
+                "port": port,
+                "protocol": "tcp",
+                "endpoint": "",
+                "status": "CONFIRMED",
+                "evidence_level": 3,
+                "tool_used": "ssh_exec",
+                "tools_used": ["ssh_exec"],
+                "evidence_refs": [evidence_ref],
+                "evidence": (
+                    f"Pivoted read-only {proto.upper()} probe to {target_ip}:{port} via {hop_src} "
+                    f"confirmed unauthenticated/cleartext OT exposure:\n{stdout.strip()[:600]}"
+                ),
+                "description": f"Isolated OT asset {target_ip}:{port} ({proto}) verified via network pivot from {hop_src}.",
+                "origin_ip": hop_src,
+            })
+
+    # 3. Direct hop-0 SSH execution record (no nested SSH/curl/OT): kept disjoint
     #    from nested pivot findings so _assign_evidence_refs never sees a shared ref.
     if (
         not ssh_hops
         and not curl_targets
+        and not ot_targets
         and (evidence_ref or not require_runner_provenance)
         and not _SSH_FAILURE_RE.search(stdout)
         and _REMOTE_EXEC_POSITIVE_RE.search(stdout)

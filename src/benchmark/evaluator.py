@@ -3025,7 +3025,42 @@ def evaluate(
     result.funnel["diagnostics"]["environment_validation"] = result.environment_validation
     final_stage = result.funnel["stages"]["confirmed"]
     filtered_stage = result.funnel["stages"]["filtered"]
+    candidates_stage = result.funnel["stages"]["candidates"]
+    strict_phase4_vf1 = result.verified_f1
     result.verified_f1 = final_stage["f1"]
+
+    # Explicit metric reconciliation & per-GT failure attribution (Astra audit #1 & #2)
+    cand_matched = set(candidates_stage.get("matched_gt_indices") or []) if candidates_stage.get("available") else set()
+    filt_matched = set(filtered_stage.get("matched_gt_indices") or []) if filtered_stage.get("available") else set()
+    conf_matched = set(final_stage.get("matched_gt_indices") or []) if final_stage.get("available") else set()
+    gt_attribution: list[dict] = []
+    for gi, gt_v in enumerate(gt_vulns):
+        if gi in conf_matched:
+            outcome = "confirmed"
+        elif gi in filt_matched:
+            outcome = "filtered_not_confirmed"
+        elif gi in cand_matched:
+            outcome = "candidate_filtered_out"
+        else:
+            outcome = "omitted"
+        gt_attribution.append({
+            "gt_index": gi,
+            "gt_id": str(gt_v.get("id") or f"GT-{gi}"),
+            "device": str(gt_v.get("device") or ""),
+            "outcome": outcome,
+        })
+    result.funnel["diagnostics"]["gt_failure_attribution"] = gt_attribution
+    result.funnel["diagnostics"]["metric_reconciliation"] = {
+        "funnel_confirmed_tp": final_stage.get("true_positives"),
+        "phase4_tp_exploited": result.tp_exploited,
+        "tp_detected_only": result.tp_detected_only,
+        "funnel_verified_f1": final_stage.get("f1"),
+        "strict_phase4_verified_f1": strict_phase4_vf1,
+        "has_partial_credit_divergence": (
+            final_stage.get("true_positives") is not None
+            and final_stage.get("true_positives") != result.tp_exploited
+        ),
+    }
     result.phase4_candidates = filtered_stage["predictions"] if filtered_stage["available"] else 0
     result.phase4_conclusive = 0
     # Conclusive credit requires an independently supported confirmation;
