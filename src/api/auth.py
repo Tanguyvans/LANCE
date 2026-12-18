@@ -118,6 +118,15 @@ def require_admin_auth(request: Request) -> None:
         _unauthorized()
 
 
+def is_request_authenticated(request: Request) -> bool:
+    """Return True if ``request`` carries valid admin auth (Bearer or session cookie)."""
+    try:
+        require_admin_auth(request)
+        return True
+    except HTTPException:
+        return False
+
+
 def _launch_auth_required() -> bool:
     """Whether scenario launches must be authenticated (default: no)."""
     return (os.environ.get("LANCE_REQUIRE_LAUNCH_AUTH", "") or "").strip().lower() in {

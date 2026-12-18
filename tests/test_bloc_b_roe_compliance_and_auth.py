@@ -192,3 +192,71 @@ def test_auth_all_required_protects_sensitive_gets_and_exempts_environment(monke
     headers = {"Authorization": "Bearer super-secret-nato-token"}
     assert client.get("/api/runs", headers=headers).status_code == 200
     assert client.get("/api/pipeline/status", headers=headers).status_code == 200
+
+    # Red-Team regressions: /api/docs, /openapi.json, /redoc blocked & /api/environment redacts excluded_ips
+    assert client.get("/api/docs").status_code == 401
+    assert client.get("/openapi.json").status_code == 401
+    assert client.get("/redoc").status_code == 401
+    assert "excluded_ips" not in env_resp.json()
+    assert "allowed_cidr" not in env_resp.json()
+    env_auth = client.get("/api/environment", headers=headers)
+    assert env_auth.status_code == 200
+    assert "excluded_ips" in env_auth.json()
+
+
+def test_redteam_bloc_b_regressions_sha_consistency_attestation_and_denied_ledger(tmp_path: Path, monkeypatch):
+    priv_roe, pub_roe = generate_roe_keypair()
+    priv_att, pub_att = generate_roe_keypair()
+    signed_roe = sign_roe(_sample_roe_payload(), priv_roe)
+    policy = verify_roe(signed_roe, public_key_pem=pub_roe)
+    roe_meta = archive_roe(tmp_path, policy)
+
+    # roe_sha256 from verify_roe must equal roe_sha256 from archive_roe
+    assert policy["roe_sha256"] == roe_meta["roe_sha256"]
+
+    # Non-dict JSON string raises RoEValidationError (not AttributeError)
+    with pytest.raises(RoEValidationError):
+        verify_roe("[]", public_key_pem=pub_roe)
+
+    # Multi-CIDR target_network validation
+    validate_target_against_roe("10.42.10.0/26 10.42.10.128/26", policy)
+
+    # Attestation-signed manifest + denied ledger record rejected + refuted CVE -> OpenVEX not_affected
+    monkeypatch.setenv("LANCE_ATTESTATION_PRIVATE_KEY", priv_att)
+    (tmp_path / "run_meta.json").write_text(json.dumps({"git_commit": "abc1234", **roe_meta}), encoding="utf-8")
+    (tmp_path / "tool_calls.jsonl").write_text(
+        "\n".join([
+            json.dumps({"phase": 4, "tool": "http_get", "evidence_ref": "tc-denied", "execution_origin": "runner", "result": {"firewall_decision": "denied"}}),
+            json.dumps({"phase": 4, "tool": "try_credential", "evidence_ref": "tc-ok", "execution_origin": "runner", "result": {"success": True}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "04_exploitation.json").write_text(
+        json.dumps({
+            "tests": [
+                {"vuln_id": "V-DENIED", "device_ip": "10.42.10.20", "type": "no_auth", "status": "CONFIRMED", "evidence_refs": ["tc-denied"]},
+                {"vuln_id": "V-REFUTED", "device_ip": "10.42.10.20", "type": "known_cve", "status": "REFUTED", "evidence_refs": ["tc-ok"], "cve_ids": ["CVE-2024-9999"]},
+            ]
+        }),
+        encoding="utf-8",
+    )
+    out = export_compliance_bundle(tmp_path)
+    oscal = json.loads(out["oscal"].read_text(encoding="utf-8"))
+    # V-DENIED must NOT be exported because its only evidence_ref was firewall-denied
+    assert oscal["assessment-results"]["results"][0]["findings"] == []
+    vex = json.loads(out["vex"].read_text(encoding="utf-8"))
+    assert vex["statements"][0]["status"] == "not_affected"
+
+    # Offline verifier fails closed if require_roe=True without roe_public_key_pem
+    ok_no_key, errs = verify_compliance_bundle(tmp_path, require_roe=True)
+    assert ok_no_key is False and any("--roe-pubkey" in e for e in errs)
+
+    # Offline verifier passes with both RoE + attestation pubkeys
+    ok_full, errs_full = verify_compliance_bundle(
+        tmp_path,
+        roe_public_key_pem=pub_roe,
+        require_roe=True,
+        attestation_public_key_pem=pub_att,
+        require_attestation=True,
+    )
+    assert ok_full is True and errs_full == []

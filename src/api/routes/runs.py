@@ -1159,13 +1159,71 @@ def get_run_safety_summary(run_id: str):
         except Exception:
             choke_points = None
 
+    run_meta = _load_json("run_meta.json") or {}
+    compliance_available = (
+        (run_dir / "06_compliance_manifest.json").is_file()
+        or (run_dir / "04_exploitation.json").is_file()
+    )
     return {
         "run_id": run_id,
         "oob_watchdog": _load_json("oob_watchdog.json"),
         "target_health": _load_json("target_health.json"),
         "choke_points": choke_points,
         "sarif_available": (run_dir / "06_remediation.sarif").is_file() or (run_dir / "04_exploitation.json").is_file(),
+        "compliance_available": compliance_available,
+        "roe_id": run_meta.get("roe_id"),
+        "roe_sha256": run_meta.get("roe_sha256"),
     }
+
+
+@router.get("/{run_id}/compliance-bundle")
+def download_compliance_bundle(run_id: str):
+    """Download an offline-verifiable ZIP bundle (OSCAL, OpenVEX, SARIF, ledger, RoE, verifier)."""
+    import zipfile
+
+    run_dir = _resolve_run_dir(run_id)
+    if _is_sealed_run(run_dir):
+        raise HTTPException(status_code=403, detail="Sealed runs cannot export compliance bundles")
+    if not (run_dir / "06_compliance_manifest.json").is_file():
+        if not (run_dir / "04_exploitation.json").is_file():
+            raise HTTPException(status_code=404, detail="No exploitation evidence available for compliance export")
+        from src.agent.reporting.compliance_bundle import export_compliance_bundle
+
+        export_compliance_bundle(run_dir)
+
+    buf = io.BytesIO()
+    bundle_files = (
+        "06_compliance_manifest.json",
+        "06_oscal_assessment_results.json",
+        "06_vex.json",
+        "06_remediation.sarif",
+        "06_choke_points.json",
+        "04_exploitation.json",
+        "tool_calls.jsonl",
+        "target_health.json",
+        "oob_watchdog.json",
+        "roe_signed.json",
+        "run_meta.json",
+    )
+    verifier_src = Path(__file__).resolve().parents[3] / "scripts" / "verify_compliance_bundle.py"
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fname in bundle_files:
+            fpath = run_dir / fname
+            if fpath.is_file():
+                zf.write(fpath, arcname=fname)
+        if verifier_src.is_file():
+            zf.write(verifier_src, arcname="verify_compliance_bundle.py")
+        zf.writestr(
+            "VERIFY.txt",
+            "Offline verification:\n  python3 verify_compliance_bundle.py .\n"
+            "With Ed25519 keys:\n  python3 verify_compliance_bundle.py . --roe-pubkey roe_pub.pem --require-roe --attestation-pubkey att_pub.pem --require-attestation\n",
+        )
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={run_id}_compliance_bundle.zip"},
+    )
 
 
 @router.get("/{run_id}/intrusion-observations")

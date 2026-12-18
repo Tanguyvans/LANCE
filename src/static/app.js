@@ -3467,11 +3467,19 @@ async function viewRun(runId) {
           : '';
         return `<div class="detail-row"><span class="detail-key">#${idx + 1} ${escapeHtml(label)}</span><span class="detail-val">${escapeHtml(String(pathsCount))} chemin(s)${std ? ` · <span style="color:var(--muted)">${escapeHtml(std)}</span>` : ''}</span></div>${action}`;
       }).join('');
-      const sarifBtn = safetySummary.sarif_available
-        ? `<div style="margin-top:8px"><button class="btn-secondary" style="font-size:11px;padding:4px 9px" onclick="window.location.href='/api/runs/${eRunId}/sarif'">Télécharger SARIF 2.1.0</button></div>`
+      const actionBtns = [];
+      if (safetySummary.sarif_available) {
+        actionBtns.push(`<button class="btn-secondary" style="font-size:11px;padding:4px 9px" onclick="window.location.href='/api/runs/${eRunId}/sarif'">Télécharger SARIF 2.1.0</button>`);
+      }
+      if (safetySummary.compliance_available) {
+        actionBtns.push(`<button class="btn-secondary" style="font-size:11px;padding:4px 9px;margin-left:6px" onclick="window.location.href='/api/runs/${eRunId}/compliance-bundle'">Pack Conformité (OSCAL/VEX)</button>`);
+      }
+      const roeRow = safetySummary.roe_id
+        ? `<div class="detail-row"><span class="detail-key">RoE signée</span><span class="detail-val">${escapeHtml(safetySummary.roe_id)}</span></div>`
         : '';
-      if (!rows.length && !cpHtml && !sarifBtn) return '';
-      return `<div class="detail-section"><h3>Sécurité OT &amp; Remédiation</h3>${rows.join('')}${cpHtml}${sarifBtn}</div>`;
+      const sarifBtn = actionBtns.length ? `<div style="margin-top:8px">${actionBtns.join('')}</div>` : '';
+      if (!rows.length && !cpHtml && !roeRow && !sarifBtn) return '';
+      return `<div class="detail-section"><h3>Sécurité OT &amp; Remédiation</h3>${roeRow}${rows.join('')}${cpHtml}${sarifBtn}</div>`;
     })()}
   `;
 

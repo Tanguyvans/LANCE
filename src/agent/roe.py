@@ -46,6 +46,81 @@ def _parse_utc(ts: str, field: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _archived_doc_bytes(doc: Mapping[str, Any]) -> bytes:
+    """Canonical archived representation used consistently for roe_sha256."""
+    return (json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def sign_json_manifest(
+    manifest: Mapping[str, Any],
+    private_key_pem: str | bytes,
+    *,
+    key_id: str | None = None,
+) -> dict[str, Any]:
+    """Attach a detached Ed25519 ``manifest_signature`` to a compliance manifest."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    pem_bytes = private_key_pem.encode("utf-8") if isinstance(private_key_pem, str) else private_key_pem
+    try:
+        priv = serialization.load_pem_private_key(pem_bytes, password=None)
+    except Exception as exc:
+        raise RoEValidationError(f"Invalid Ed25519 private key PEM: {exc}") from exc
+    if not isinstance(priv, Ed25519PrivateKey):
+        raise RoEValidationError("Attestation key must be an Ed25519 private key.")
+
+    doc = {k: v for k, v in manifest.items() if k != "manifest_signature"}
+    canonical = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    sig_bytes = priv.sign(canonical)
+    pub_der = priv.public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    derived_key_id = key_id or f"ed25519:sha256:{hashlib.sha256(pub_der).hexdigest()[:16]}"
+    doc["manifest_signature"] = {
+        "algorithm": "Ed25519",
+        "key_id": derived_key_id,
+        "value_b64": base64.b64encode(sig_bytes).decode("ascii"),
+    }
+    return doc
+
+
+def verify_json_manifest_signature(
+    manifest: Mapping[str, Any],
+    public_key_pem: str | bytes,
+) -> None:
+    """Verify the Ed25519 ``manifest_signature`` block of a compliance manifest."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    sig_block = manifest.get("manifest_signature")
+    if not isinstance(sig_block, Mapping) or sig_block.get("algorithm") != "Ed25519":
+        raise RoEValidationError("Missing or non-Ed25519 manifest_signature block.")
+    raw_b64 = str(sig_block.get("value_b64") or "").strip()
+    if not raw_b64:
+        raise RoEValidationError("Missing manifest_signature.value_b64.")
+    try:
+        sig_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception as exc:
+        raise RoEValidationError("Invalid base64 in manifest_signature.value_b64.") from exc
+
+    pem_bytes = public_key_pem.encode("utf-8") if isinstance(public_key_pem, str) else public_key_pem
+    try:
+        pub = serialization.load_pem_public_key(pem_bytes)
+    except Exception as exc:
+        raise RoEValidationError(f"Invalid Ed25519 public key PEM: {exc}") from exc
+    if not isinstance(pub, Ed25519PublicKey):
+        raise RoEValidationError("Attestation public key must be an Ed25519 key.")
+
+    payload = {k: v for k, v in manifest.items() if k != "manifest_signature"}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    try:
+        pub.verify(sig_bytes, canonical)
+    except InvalidSignature as exc:
+        raise RoEValidationError("Ed25519 compliance manifest signature verification failed.") from exc
+
+
 def generate_roe_keypair() -> tuple[str, str]:
     """Generate an Ed25519 (private_pem, public_pem) keypair for signing/verifying RoEs."""
     from cryptography.hazmat.primitives import serialization
@@ -75,7 +150,10 @@ def sign_roe(
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     pem_bytes = private_key_pem.encode("utf-8") if isinstance(private_key_pem, str) else private_key_pem
-    priv = serialization.load_pem_private_key(pem_bytes, password=None)
+    try:
+        priv = serialization.load_pem_private_key(pem_bytes, password=None)
+    except Exception as exc:
+        raise RoEValidationError(f"Invalid Ed25519 private key PEM: {exc}") from exc
     if not isinstance(priv, Ed25519PrivateKey):
         raise RoEValidationError("Private key must be an Ed25519 key.")
 
@@ -122,9 +200,12 @@ def verify_roe(
 
     if isinstance(roe_doc, str):
         try:
-            doc = json.loads(roe_doc)
+            parsed = json.loads(roe_doc)
         except ValueError as exc:
             raise RoEValidationError("RoE document is not valid JSON.") from exc
+        if not isinstance(parsed, Mapping):
+            raise RoEValidationError("RoE JSON document must be an object.")
+        doc = dict(parsed)
     elif isinstance(roe_doc, Mapping):
         doc = dict(roe_doc)
     else:
@@ -150,7 +231,10 @@ def verify_roe(
         raise RoEValidationError("No Ed25519 public key configured (LANCE_ROE_PUBLIC_KEY / LANCE_ROE_PUBLIC_KEY_FILE).")
 
     pem_bytes = key_pem.encode("utf-8") if isinstance(key_pem, str) else key_pem
-    pub = serialization.load_pem_public_key(pem_bytes)
+    try:
+        pub = serialization.load_pem_public_key(pem_bytes)
+    except Exception as exc:
+        raise RoEValidationError(f"Invalid Ed25519 public key PEM: {exc}") from exc
     if not isinstance(pub, Ed25519PublicKey):
         raise RoEValidationError("Configured public key is not an Ed25519 key.")
 
@@ -209,36 +293,35 @@ def verify_roe(
         "allowed_cidrs": allowed_cidrs,
         "excluded_ips": excluded_ips,
         "forbidden_tools": forbidden_tools,
-        "roe_sha256": hashlib.sha256(
-            json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        ).hexdigest(),
+        "roe_sha256": hashlib.sha256(_archived_doc_bytes(doc)).hexdigest(),
         "document": doc,
     }
 
 
 def validate_target_against_roe(target_network: str | None, roe_policy: Mapping[str, Any]) -> None:
-    """Ensure ``target_network`` is a strict subset of ``roe_policy['allowed_cidrs']``."""
+    """Ensure every CIDR in ``target_network`` is a subset of ``roe_policy['allowed_cidrs']``."""
     raw = str(target_network or "").strip()
     if not raw:
         return
-    try:
-        target_net = ipaddress.ip_network(raw, strict=False)
-    except ValueError as exc:
-        raise RoEValidationError(f"Invalid target_network {raw!r} for RoE check.") from exc
     allowed_nets = [ipaddress.ip_network(c, strict=False) for c in (roe_policy.get("allowed_cidrs") or [])]
-    if not any(target_net.version == net.version and target_net.subnet_of(net) for net in allowed_nets):
-        raise RoEValidationError(
-            f"Target network {target_net} is outside signed RoE allowed_cidrs {roe_policy.get('allowed_cidrs')}."
-        )
+    for token in raw.replace(",", " ").split():
+        try:
+            target_net = ipaddress.ip_network(token.strip(), strict=False)
+        except ValueError as exc:
+            raise RoEValidationError(f"Invalid target_network {token!r} for RoE check.") from exc
+        if not any(target_net.version == net.version and target_net.subnet_of(net) for net in allowed_nets):
+            raise RoEValidationError(
+                f"Target network {target_net} is outside signed RoE allowed_cidrs {roe_policy.get('allowed_cidrs')}."
+            )
 
 
 def archive_roe(run_dir: Path, roe_policy: Mapping[str, Any]) -> dict[str, Any]:
     """Write ``roe_signed.json`` into ``run_dir`` and return run_meta fields."""
     doc = roe_policy.get("document") if isinstance(roe_policy.get("document"), Mapping) else roe_policy
-    serialized = json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    raw_bytes = _archived_doc_bytes(doc)
     out_path = Path(run_dir) / ROE_FILENAME
-    out_path.write_text(serialized, encoding="utf-8")
-    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    out_path.write_bytes(raw_bytes)
+    digest = hashlib.sha256(raw_bytes).hexdigest()
     return {
         "roe_id": roe_policy.get("roe_id"),
         "roe_sha256": digest,

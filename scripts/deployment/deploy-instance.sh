@@ -57,24 +57,31 @@ install -d -m 0700 "$shared"
 # Same persistent file as every API/CLI process. Never unlink this file.
 exec 9>>"$shared/lab.lock"
 flock -x 9
+_status_auth_header=()
+if [[ -f "$target/.env" ]]; then
+  _adm_tok="$(grep -E '^LANCE_ADMIN_TOKEN=' "$target/.env" | tail -n1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+  if [[ -n "$_adm_tok" ]]; then
+    _status_auth_header=(-H "Authorization: Bearer $_adm_tok")
+  fi
+fi
 if [[ "$slot" != main ]]; then
   # A legacy stable process cannot participate in mutual exclusion. When the
   # stable instance is not deployed yet, there is nothing to exclude: a
   # rebuilt container must be able to bring up its development instances
   # before main exists. Once main answers, the check is mandatory.
-  if curl -fsS --max-time 10 http://127.0.0.1:8501/api/environment >/dev/null 2>&1; then
-    curl -fsS --max-time 10 http://127.0.0.1:8501/api/environment |
-      python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["instance"] == "main" and d["lab_lock_enabled"], "Update main before enabling development"'
+  if curl -fsS --max-time 10 "${_status_auth_header[@]}" http://127.0.0.1:8501/api/environment >/dev/null 2>&1; then
+    curl -fsS --max-time 10 "${_status_auth_header[@]}" http://127.0.0.1:8501/api/environment |
+      python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("instance") == "main" and d.get("lab_lock_enabled"), "Update main before enabling development"'
   else
     echo 'Stable instance 8501 not deployed: development instance starts without lab exclusion' >&2
   fi
 elif systemctl is-active --quiet "$service"; then
   # Bootstrap check also protects an old service which predates the lock.
-  curl -fsS --max-time 10 http://127.0.0.1:8501/api/pipeline/status |
+  curl -fsS --max-time 10 "${_status_auth_header[@]}" http://127.0.0.1:8501/api/pipeline/status |
     python3 -c 'import json,sys; d=json.load(sys.stdin); assert not (d["running"] or d.get("teardown_running")), "Stable instance is busy; retry after completion"'
 fi
 if systemctl is-active --quiet "$service"; then
-  curl -fsS --max-time 10 "http://127.0.0.1:$port/api/pipeline/status" |
+  curl -fsS --max-time 10 "${_status_auth_header[@]}" "http://127.0.0.1:$port/api/pipeline/status" |
     python3 -c 'import json,sys; d=json.load(sys.stdin); assert not (d["running"] or d.get("teardown_running")), "Instance has active or queued work; retry after completion"'
 fi
 # No application code or dependencies are changed under a running service.

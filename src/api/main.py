@@ -4,8 +4,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Request
-from src.api.auth import _auth_all_required, _launch_auth_required, require_mutation_auth
+from fastapi import Depends, FastAPI, HTTPException, Request
+from src.api.auth import (
+    _auth_all_required,
+    _launch_auth_required,
+    is_request_authenticated,
+    require_admin_auth,
+    require_mutation_auth,
+)
 from src.benchmark.metric_contract import LANCE_VERSION
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -73,6 +79,19 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 @app.middleware("http")
+async def auth_all_docs_guard(request: Request, call_next) -> Response:
+    """Enforce LANCE_REQUIRE_AUTH_ALL=1 on FastAPI built-in docs (/api/docs, /openapi.json, /redoc)."""
+    if _auth_all_required() and request.url.path in {"/api/docs", "/openapi.json", "/redoc"}:
+        try:
+            require_admin_auth(request)
+        except HTTPException as exc:
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def cache_control(request: Request, call_next) -> Response:
     response = await call_next(request)
     path = request.url.path
@@ -102,11 +121,22 @@ def get_app_mode() -> str:
 
 
 @app.get("/api/environment")
-def environment():
+def environment(request: Request = None):
     """Deployment identity, active UI/API mode, optional admin scope ceilings, and lab lock."""
     from src.agent.network_scope import env_allowed_cidr, env_excluded_ips
 
     mode = get_app_mode()
+    auth_all = _auth_all_required()
+    roe_required = (os.environ.get("LANCE_REQUIRE_SIGNED_ROE", "") or "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    if auth_all and (request is None or not is_request_authenticated(request)):
+        return {
+            "mode": mode,
+            "launch_auth_required": True,
+            "auth_all_required": True,
+            "roe_required": roe_required,
+        }
     try:
         allowed_net = env_allowed_cidr()
         allowed_cidr = str(allowed_net) if allowed_net is not None else None
@@ -125,5 +155,6 @@ def environment():
         "allowed_cidr": allowed_cidr,
         "excluded_ips": excluded_ips,
         "launch_auth_required": _launch_auth_required(),
-        "auth_all_required": _auth_all_required(),
+        "auth_all_required": auth_all,
+        "roe_required": roe_required,
     }

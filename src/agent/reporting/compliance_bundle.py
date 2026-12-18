@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,9 +41,16 @@ _CRA_ANNEX_I_MAP: dict[str, list[str]] = {
     "ssrf": ["EU CRA Annex I Part I (2)(j) (Limit attack surfaces and external interfaces)"],
     "data_exposure": ["EU CRA Annex I Part I (2)(e) (Confidentiality of sensitive data)"],
     "misconfiguration": ["EU CRA Annex I Part I (2)(b) (Secure-by-default configuration)"],
+    "missing_header": ["EU CRA Annex I Part I (2)(b) (Secure-by-default HTTP hardening)"],
+    "info_disclosure": ["EU CRA Annex I Part I (2)(e) (Minimise unintended information exposure)"],
+    "terrapin": ["EU CRA Annex I Part I (2)(e) (Protect SSH transport integrity against prefix truncation)"],
+    "version_leak": ["EU CRA Annex I Part I (2)(j) (Minimise attack surface disclosure)"],
+    "directory_listing": ["EU CRA Annex I Part I (2)(b) (Disable unintended directory indexing)"],
+    "network_exposure": ["EU CRA Annex I Part I (2)(j) (Limit exposed network interfaces)"],
 }
 
 _CONFIRMED_STATUSES = frozenset({"CONFIRMED", "VERIFIED", "EXPLOITED", "COMPROMISED"})
+_REFUTED_STATUSES = frozenset({"REFUTED", "NOT_VULNERABLE", "FALSE_POSITIVE"})
 
 
 def map_cra_controls(vuln_type: str, service: str = "") -> list[str]:
@@ -76,8 +84,32 @@ def _load_json(path: Path) -> dict[str, Any]:
         return {}
 
 
+def _is_valid_runner_evidence_record(rec: Mapping[str, Any]) -> bool:
+    """Return True only for runner-executed records that were not firewall-denied or errored."""
+    if str(rec.get("execution_origin") or "").strip().lower() != "runner":
+        return False
+    res = rec.get("result")
+    if isinstance(res, Mapping):
+        if res.get("firewall_decision") == "denied" or res.get("ok") is False or res.get("exception_type"):
+            return False
+    elif isinstance(res, str):
+        stripped = res.lstrip()
+        if stripped.startswith("{"):
+            try:
+                parsed = json.loads(stripped)
+                if isinstance(parsed, dict) and (
+                    parsed.get("firewall_decision") == "denied"
+                    or parsed.get("ok") is False
+                    or parsed.get("exception_type")
+                ):
+                    return False
+            except ValueError:
+                pass
+    return True
+
+
 def _index_tool_ledger(path: Path) -> dict[str, dict[str, Any]]:
-    """Index ``tool_calls.jsonl`` by ``evidence_ref`` with exact raw-line SHA-256."""
+    """Index valid runner ``tool_calls.jsonl`` lines by ``evidence_ref`` with exact SHA-256."""
     index: dict[str, dict[str, Any]] = {}
     if not path.is_file():
         return index
@@ -91,7 +123,7 @@ def _index_tool_ledger(path: Path) -> dict[str, dict[str, Any]]:
                     rec = json.loads(stripped.decode("utf-8"))
                 except (UnicodeDecodeError, ValueError):
                     continue
-                if not isinstance(rec, dict):
+                if not isinstance(rec, dict) or not _is_valid_runner_evidence_record(rec):
                     continue
                 ref = str(rec.get("evidence_ref") or rec.get("call_id") or "").strip()
                 if not ref or ref in index:
@@ -131,9 +163,6 @@ def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
         if not isinstance(item, Mapping):
             continue
         status = str(item.get("status") or item.get("verification_status") or "").strip().upper()
-        if status not in _CONFIRMED_STATUSES:
-            continue
-
         vuln_id = str(item.get("vuln_id") or item.get("id") or f"VULN-{idx:03d}")
         vtype = str(item.get("vuln_type") or item.get("type") or "misconfiguration")
         ip = str(item.get("device_ip") or item.get("ip") or "unknown")
@@ -152,6 +181,26 @@ def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
             for ref in refs
             if ref in ledger_index
         ]
+
+        # OpenVEX not_affected statements for explicitly refuted CVEs backed by runner proof
+        if status in _REFUTED_STATUSES and linked_proofs:
+            for cve in item.get("cve_ids") or []:
+                cve_id = str(cve).strip().upper()
+                if not cve_id or (cve_id, ip) in seen_cves:
+                    continue
+                seen_cves.add((cve_id, ip))
+                vex_statements.append({
+                    "vulnerability": {"name": cve_id},
+                    "products": [{"@id": f"pkg:generic/{service or 'iot-service'}@{ip}:{port or 0}"}],
+                    "status": "not_affected",
+                    "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+                    "impact_statement": f"Refuted during active verification ({vtype}) backed by {len(linked_proofs)} runner proof(s).",
+                    "lance_evidence_proofs": linked_proofs,
+                })
+            continue
+
+        if status not in _CONFIRMED_STATUSES or not linked_proofs:
+            continue
 
         controls = map_compliance_controls(vtype, service)
         cra_controls = map_cra_controls(vtype, service)
@@ -238,12 +287,18 @@ def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
                     {"name": "roe_sha256", "value": str(run_meta.get("roe_sha256") or "")},
                 ],
             },
+            "import-ap": {"href": "#lance-embedded-assessment-plan"},
             "results": [
                 {
                     "uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"lance:{root.name}:result")),
                     "title": "Technical Network-Observable Security Audit Results",
                     "description": "Findings strictly grounded in runner-executed tool_calls.jsonl evidence.",
                     "start": now_iso,
+                    "reviewed-controls": {
+                        "control-selections": [
+                            {"description": "IEC 62443-3-3, EU NIS2 Art. 21(2), and EU CRA Annex I network-observable controls"}
+                        ]
+                    },
                     "props": [
                         {"name": "coverage_scope", "value": COVERAGE_SCOPE},
                         {"name": "oob_watchdog_tripped", "value": str(safety_attestation["oob_watchdog_tripped"])},
@@ -288,7 +343,7 @@ def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
         if fpath.is_file():
             artifacts_sha256[fname] = _sha256_file(fpath)
 
-    manifest_doc = {
+    manifest_doc: dict[str, Any] = {
         "schema_version": "lance-compliance-bundle/1.0",
         "generated_at_utc": now_iso,
         "lance_version": LANCE_VERSION,
@@ -297,6 +352,15 @@ def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
         "roe_sha256": run_meta.get("roe_sha256"),
         "artifacts_sha256": artifacts_sha256,
     }
+    att_key = (os.environ.get("LANCE_ATTESTATION_PRIVATE_KEY") or "").strip().replace("\\n", "\n")
+    if not att_key:
+        att_file = (os.environ.get("LANCE_ATTESTATION_PRIVATE_KEY_FILE") or "").strip()
+        if att_file and Path(att_file).is_file():
+            att_key = Path(att_file).read_text(encoding="utf-8")
+    if att_key:
+        from src.agent.roe import sign_json_manifest
+
+        manifest_doc = sign_json_manifest(manifest_doc, att_key)
     manifest_path = root / COMPLIANCE_MANIFEST_FILENAME
     manifest_path.write_text(json.dumps(manifest_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
