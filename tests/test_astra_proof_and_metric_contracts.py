@@ -131,3 +131,24 @@ def test_pivot_evidence_extracts_modbus_and_opcua_and_rejects_hardened() -> None
     }
     obs_h = extract_pivot_observations_from_record(opcua_hard)
     assert obs_h["findings"] == []
+
+
+
+def test_proof_gate_rejects_unpaired_generic_200_without_exploit_marker() -> None:
+    """Single generic HTTP 200 with no differential pair and no exploit marker must fail closed."""
+    records = [
+        {
+            "tool": "http_get",
+            "args": {"url": "http://192.168.100.12:8080/search?q=1'"},
+            "output": "HTTP/1.1 200 OK\n\n<html><body>Welcome to SmartCity portal</body></html>",
+        },
+    ]
+    verdict = evaluate_proof_gate(
+        {"type": "sql_injection", "device_ip": "192.168.100.12"},
+        {"status": "CONFIRMED", "evidence_refs": ["tc-1"], "evidence": "HTTP 200 OK on /search?q=1'"},
+        tool_records=records,
+    )
+    assert verdict["passed"] is False
+    assert verdict["verdict"] == "INCONCLUSIVE"
+    assert verdict["reason"] == "no_differential_pair_or_exploit_marker"
+    assert verdict["differential_status"] == "rejected_unpaired_no_marker"

@@ -83,8 +83,11 @@ COPY benchmarks/topologies/ ./benchmarks/topologies/
 COPY benchmarks/packs/definitions/ ./benchmarks/packs/definitions/
 COPY infrastructure/ ./infrastructure/
 
-# Persistent directories (mounted as volumes at runtime)
-RUN mkdir -p data output/agent
+# Persistent directories (mounted as volumes at runtime) and non-root runtime user
+RUN groupadd --gid 10001 lance \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash lance \
+    && mkdir -p data output/agent \
+    && chown -R lance:lance /app /opt/nikto /opt/exploitdb /opt/tools /home/lance
 
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
@@ -94,6 +97,10 @@ ENV PYTHONUNBUFFERED=1
 # Keep ChromaDB strictly offline (no outbound PostHog telemetry in partner/air-gapped deploys)
 ENV ANONYMIZED_TELEMETRY=FALSE
 
+USER lance
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8000/api/environment >/dev/null || exit 1
 
 ENTRYPOINT ["/entrypoint.sh"]

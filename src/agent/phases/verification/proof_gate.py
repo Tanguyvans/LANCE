@@ -34,9 +34,9 @@ DIFFERENTIAL_REQUIRED_TYPES = frozenset({
 
 _EXPLOIT_PROOF_MARKERS = re.compile(
     r"(?i)(?:uid=\d+|gid=\d+|root:x:0:0:|syntax error.*sql|sqlite3|mysql_fetch|"
-    r"pg_query|ora-\d{5}|access_token|-----begin\s+(?:rsa\s+)?private\s+key|"
+    r"pg_query|ora-\d{5}|access_token|diagnostic_token|api[_-]?key|-----begin\s+(?:rsa\s+)?private\s+key|"
     r"-----begin\s+certificate|169\.254\.169\.254|meta-data/iam|set-cookie:|"
-    r"alert\(|<script>|/etc/passwd|flag\{|secret_key|password\s*[:=])"
+    r"alert\(|<script>|/etc/passwd|flag\{|secret[_-]?key|password\s*[:=])"
 )
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 _DENIAL_ONLY_RE = re.compile(
@@ -273,6 +273,23 @@ def evaluate_proof_gate(
                 "verdict": "INCONCLUSIVE",
                 "reason": "ungrounded_cve_missing_version_and_active_proof",
                 "differential": diff_result,
+            }
+
+    # 6. Fail-closed for differential-required types when neither a comparable pair
+    #    NOR a concrete exploit/secret proof marker exists in evidence or tool outputs.
+    if diff_status == "abstained_no_comparable_pair":
+        combined_evidence = [proof_text]
+        for rec in (tool_records or []):
+            out = rec.get("output") if rec.get("output") is not None else rec.get("result")
+            if out is not None:
+                combined_evidence.append(str(out))
+        if not any(_EXPLOIT_PROOF_MARKERS.search(txt) for txt in combined_evidence if txt):
+            return {
+                "passed": False,
+                "verdict": "INCONCLUSIVE",
+                "reason": "no_differential_pair_or_exploit_marker",
+                "differential": None,
+                "differential_status": "rejected_unpaired_no_marker",
             }
 
     return {
