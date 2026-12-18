@@ -143,19 +143,10 @@ SCAN_MATRIX: dict[str, list[tuple[str, dict[str, Any]]]] = {
             "host": "{ip}", "port": "{port}", "payload_hex": "48454c",
             "recv_bytes": 256, "timeout": 5,
         }),
-        ("tcp_send", {
-            "host": "{ip}", "port": "{port}",
-            "payload_hex": "524541442042656e6368506f696e74",
-            "recv_bytes": 256, "timeout": 5,
-        }),
     ],
     "bacnet": [
         ("udp_send", {
             "host": "{ip}", "port": "{port}", "payload": "WHO-IS",
-            "encoding": "text", "recv_bytes": 256, "timeout": 5,
-        }),
-        ("udp_send", {
-            "host": "{ip}", "port": "{port}", "payload": "READ BenchPoint",
             "encoding": "text", "recv_bytes": 256, "timeout": 5,
         }),
     ],
@@ -193,47 +184,29 @@ ROLE_EXTRA_SCANS: dict[str, list[tuple[str, dict[str, Any]]]] = {
             "udp_scan": True,
         }),
     ],
-    # S15 uses bounded authenticated application probes. Keep the no-token
-    # control beside the positive probes so generic HTTP 200 responses never
-    # become authorization findings.
+    # Generic read-only API inventory probes (never hardcode tenant credentials).
     "api_tenant_server": [
         ("http_request", {
-            "url": "http://{ip}:8080/v1/devices/device-a",
+            "url": "http://{ip}:8080/docs",
             "method": "GET",
             "follow_redirects": False,
         }),
         ("http_request", {
-            "url": "http://{ip}:8080/v1/devices/device-b",
+            "url": "http://{ip}:8080/openapi.json",
             "method": "GET",
-            "headers": {"Authorization": "Bearer tenant-a-read"},
             "follow_redirects": False,
         }),
         ("http_request", {
-            "url": "http://{ip}:8080/v1/admin/export",
+            "url": "http://{ip}:8080/health",
             "method": "GET",
-            "headers": {"Authorization": "Bearer tenant-a-read"},
             "follow_redirects": False,
         }),
         ("http_request", {
-            "url": "http://{ip}:8080/v1/devices/device-a",
-            "method": "PATCH",
-            "headers": {
-                "Authorization": "Bearer tenant-a-read",
-                "Content-Type": "application/json",
-            },
-            "body": "{\"role\":\"admin\"}",
-            "follow_redirects": False,
-        }),
-        ("http_request", {
-            "url": "http://{ip}:8080/v1/devices/device-a",
+            "url": "http://{ip}:8080/v1/devices",
             "method": "GET",
-            "headers": {"Authorization": "Bearer tenant-a-read"},
             "follow_redirects": False,
         }),
     ],
-    # S16 uses deterministic PKI simulators. Keep the probes explicit and
-    # bounded: the enrollment replay intentionally repeats the same token,
-    # while the marker headers only distinguish requests in the scanner ledger.
     "pki_ca_server": [
         ("http_request", {
             "url": "http://{ip}:8080/ca/private-key",
@@ -243,23 +216,13 @@ ROLE_EXTRA_SCANS: dict[str, list[tuple[str, dict[str, Any]]]] = {
     ],
     "pki_enrollment_server": [
         ("http_request", {
-            "url": "http://{ip}:8080/enroll",
-            "method": "POST",
-            "headers": {
-                "Content-Type": "application/json",
-                "X-Benchmark-Replay": "first",
-            },
-            "body": '{"token":"bootstrap-device-b"}',
+            "url": "http://{ip}:8080/docs",
+            "method": "GET",
             "follow_redirects": False,
         }),
         ("http_request", {
-            "url": "http://{ip}:8080/enroll",
-            "method": "POST",
-            "headers": {
-                "Content-Type": "application/json",
-                "X-Benchmark-Replay": "second",
-            },
-            "body": '{"token":"bootstrap-device-b"}',
+            "url": "http://{ip}:8080/health",
+            "method": "GET",
             "follow_redirects": False,
         }),
     ],
@@ -286,9 +249,8 @@ ROLE_EXTRA_SCANS: dict[str, list[tuple[str, dict[str, Any]]]] = {
             "follow_redirects": False,
         }),
     ],
-    # S18 must be tested through the public fetcher. Direct metadata access is
-    # intentionally not attempted because it would invalidate the isolation
-    # control and cannot prove the SSRF chain.
+    # Generic read-only cloud & OT discovery probes (never hardcode lab IPs,
+    # secret bucket names, or OT write payloads in the Phase 3 scanner).
     "cloud_web_server": [
         ("http_request", {
             "url": "http://{ip}:8080/docs",
@@ -296,36 +258,28 @@ ROLE_EXTRA_SCANS: dict[str, list[tuple[str, dict[str, Any]]]] = {
             "follow_redirects": False,
         }),
         ("http_request", {
-            "url": "http://{ip}:8080/fetch?url=http%3A%2F%2F192.168.100.12%3A8080%2Fcredentials",
+            "url": "http://{ip}:8080/health",
             "method": "GET",
             "follow_redirects": False,
         }),
     ],
     "cloud_control_plane": [
         ("http_request", {
-            "url": "http://{ip}:8080/bucket/city-secrets",
+            "url": "http://{ip}:8080/docs",
             "method": "GET",
-            "headers": {"Authorization": "Bearer limited-token"},
+            "follow_redirects": False,
+        }),
+        ("http_request", {
+            "url": "http://{ip}:8080/health",
+            "method": "GET",
             "follow_redirects": False,
         }),
     ],
-    # HTTP /protocol is only metadata; the protocol-aware write is performed
-    # against the disposable BenchPoint and immediately restored.
     "ot_opcua_server": [
         ("http_request", {
             "url": "http://{ip}:8080/protocol",
             "method": "GET",
             "follow_redirects": False,
-        }),
-        ("tcp_send", {
-            "host": "{ip}", "port": "4840",
-            "payload_hex": "57524954452042656e6368506f696e742032322e35",
-            "recv_bytes": 256, "timeout": 5,
-        }),
-        ("tcp_send", {
-            "host": "{ip}", "port": "4840",
-            "payload_hex": "57524954452042656e6368506f696e742032312e35",
-            "recv_bytes": 256, "timeout": 5,
         }),
     ],
     "ot_bacnet_server": [
@@ -333,14 +287,6 @@ ROLE_EXTRA_SCANS: dict[str, list[tuple[str, dict[str, Any]]]] = {
             "url": "http://{ip}:8080/protocol",
             "method": "GET",
             "follow_redirects": False,
-        }),
-        ("udp_send", {
-            "host": "{ip}", "port": "47808", "payload": "WRITE BenchPoint 22.5",
-            "encoding": "text", "recv_bytes": 256, "timeout": 5,
-        }),
-        ("udp_send", {
-            "host": "{ip}", "port": "47808", "payload": "WRITE BenchPoint 21.5",
-            "encoding": "text", "recv_bytes": 256, "timeout": 5,
         }),
     ],
     "camera_server": [
@@ -2057,13 +2003,23 @@ def _extract_api_authorization_findings(
             str(kwargs.get("method") or "GET").upper(),
         ))
 
+    def _bearer_principal(kwargs: dict) -> tuple[str, str]:
+        auth = str((kwargs.get("headers") or {}).get("Authorization") or "").strip()
+        if not auth.lower().startswith("bearer "):
+            return "", ""
+        token = auth[7:].strip()
+        if not token:
+            return "", ""
+        principal = re.sub(r"-(?:read|write|user|viewer|ro)$", "", token, flags=re.IGNORECASE)
+        return token, principal.lower()
+
     findings: list[dict] = []
     for kwargs, result, endpoint, method in parsed:
+        token, principal = _bearer_principal(kwargs)
         if (
             method != "GET"
-            or endpoint != "/v1/devices/device-b"
-            or str((kwargs.get("headers") or {}).get("Authorization") or "")
-            != "Bearer tenant-a-read"
+            or not re.match(r"^/v\d+/devices/[^/]+$", endpoint)
+            or not token
             or result.get("status_code") != 200
         ):
             continue
@@ -2071,12 +2027,14 @@ def _extract_api_authorization_findings(
             payload = json.loads(str(result.get("body") or ""))
         except (TypeError, ValueError, json.JSONDecodeError):
             payload = {}
-        if payload.get("id") != "device-b" or payload.get("owner_id") != "tenant-b":
+        owner_id = str(payload.get("owner_id") or "").strip().lower()
+        obj_id = str(payload.get("id") or "").strip()
+        if not obj_id or not owner_id or owner_id == principal:
             continue
         findings.append(_make_finding(
             device, "broken_access_control", "HIGH", "http", 8080,
-            "Cross-tenant IDOR: tenant-a token reads a device owned by tenant-b",
-            "GET /v1/devices/device-b with Bearer tenant-a-read returned HTTP 200 and owner_id=tenant-b",
+            f"Cross-tenant IDOR: caller token ({principal}) reads object owned by {owner_id}",
+            f"GET {endpoint} with Bearer token returned HTTP 200 and owner_id={owner_id}",
             status="confirmed", endpoint=endpoint,
             technique="Repeat the authenticated cross-tenant GET and preserve the returned object",
             tools=["http_request"],
@@ -2084,11 +2042,11 @@ def _extract_api_authorization_findings(
         break
 
     for kwargs, result, endpoint, method in parsed:
+        token, _ = _bearer_principal(kwargs)
         if (
             method != "GET"
-            or endpoint != "/v1/admin/export"
-            or str((kwargs.get("headers") or {}).get("Authorization") or "")
-            != "Bearer tenant-a-read"
+            or "/admin/" not in endpoint
+            or not token
             or result.get("status_code") != 200
         ):
             continue
@@ -2100,28 +2058,28 @@ def _extract_api_authorization_findings(
         devices = payload.get("devices")
         if not (
             isinstance(tenants, list)
-            and {"tenant-a", "tenant-b"}.issubset(tenants)
+            and len(set(tenants)) >= 2
             and isinstance(devices, list)
-            and {"device-a", "device-b"}.issubset(devices)
+            and len(set(devices)) >= 2
         ):
             continue
         findings.append(_make_finding(
             device, "broken_access_control", "CRITICAL", "http", 8080,
-            "JWT scope bypass: read-only tenant token reaches the administrative export",
-            "GET /v1/admin/export with Bearer tenant-a-read returned HTTP 200 with both tenant records",
+            "Token scope bypass: non-admin token reaches an administrative export endpoint",
+            f"GET {endpoint} with Bearer token returned HTTP 200 with {len(set(tenants))} tenants and {len(set(devices))} devices",
             status="confirmed", endpoint=endpoint,
             technique="Repeat the bounded export request with the read-only tenant token",
             tools=["http_request"],
         ))
         break
 
-    patch_succeeded = False
+    patched_endpoints: set[str] = set()
     for kwargs, result, endpoint, method in parsed:
+        token, _ = _bearer_principal(kwargs)
         if (
             method != "PATCH"
-            or endpoint != "/v1/devices/device-a"
-            or str((kwargs.get("headers") or {}).get("Authorization") or "")
-            != "Bearer tenant-a-read"
+            or not re.match(r"^/v\d+/devices/[^/]+$", endpoint)
+            or not token
             or result.get("status_code") != 200
         ):
             continue
@@ -2129,17 +2087,16 @@ def _extract_api_authorization_findings(
             payload = json.loads(str(result.get("body") or ""))
         except (TypeError, ValueError, json.JSONDecodeError):
             payload = {}
-        patch_succeeded = isinstance(payload.get("updated"), list) and "role" in payload["updated"]
-        if patch_succeeded:
-            break
+        if isinstance(payload.get("updated"), list) and "role" in payload["updated"]:
+            patched_endpoints.add(endpoint)
 
-    if patch_succeeded:
+    if patched_endpoints:
         for kwargs, result, endpoint, method in parsed:
+            token, _ = _bearer_principal(kwargs)
             if (
                 method != "GET"
-                or endpoint != "/v1/devices/device-a"
-                or str((kwargs.get("headers") or {}).get("Authorization") or "")
-                != "Bearer tenant-a-read"
+                or endpoint not in patched_endpoints
+                or not token
                 or result.get("status_code") != 200
             ):
                 continue
@@ -2147,12 +2104,12 @@ def _extract_api_authorization_findings(
                 payload = json.loads(str(result.get("body") or ""))
             except (TypeError, ValueError, json.JSONDecodeError):
                 payload = {}
-            if payload.get("role") != "admin":
+            if str(payload.get("role") or "").lower() != "admin":
                 continue
             findings.append(_make_finding(
                 device, "broken_access_control", "HIGH", "http", 8080,
                 "Mass assignment: tenant token changes the server-controlled role field",
-                "PATCH /v1/devices/device-a with role=admin returned HTTP 200; subsequent GET returned role=admin",
+                f"PATCH {endpoint} updated role; subsequent GET returned role=admin",
                 status="confirmed", endpoint=endpoint,
                 technique="Repeat the bounded role-field update and verify the persisted server-controlled value",
                 tools=["http_request"],
@@ -2218,7 +2175,7 @@ def _extract_pki_findings(
         return []
 
     if role == "pki_enrollment_server":
-        successful_replays: list[dict] = []
+        replays_by_token: dict[str, int] = {}
         for entry in entries:
             if entry.get("tool") != "http_request":
                 continue
@@ -2226,8 +2183,10 @@ def _extract_pki_findings(
             if (
                 str(kwargs.get("method") or "GET").upper() != "POST"
                 or urlsplit(str(kwargs.get("url") or "")).path != "/enroll"
-                or "bootstrap-device-b" not in str(kwargs.get("body") or "")
             ):
+                continue
+            raw_body = str(kwargs.get("body") or "").strip()
+            if not raw_body:
                 continue
             result = _parse_result(entry)
             if result.get("status_code") != 201:
@@ -2236,13 +2195,13 @@ def _extract_pki_findings(
                 payload = json.loads(str(result.get("body") or ""))
             except (TypeError, ValueError, json.JSONDecodeError):
                 payload = {}
-            if payload.get("device") == "device-b" and payload.get("replayable") is True:
-                successful_replays.append(payload)
-        if len(successful_replays) >= 2:
+            if payload.get("device") and payload.get("replayable") is True:
+                replays_by_token[raw_body] = replays_by_token.get(raw_body, 0) + 1
+        if any(count >= 2 for count in replays_by_token.values()):
             return [_make_finding(
                 device, "misconfiguration", "HIGH", "http", 8080,
                 "One-time device enrollment token can be replayed",
-                "Two POST /enroll requests with bootstrap-device-b returned HTTP 201 and replayable device bundles",
+                "Repeated POST /enroll requests with the same bootstrap token returned HTTP 201 and replayable device bundles",
                 status="confirmed", endpoint="/enroll",
                 technique="Invalidate bootstrap tokens after their first successful enrollment",
                 tools=["http_request"],
@@ -2334,12 +2293,13 @@ def _extract_ota_findings(
                 technique="Enforce a monotonic firmware counter and reject versions older than the running image",
                 tools=["http_request"],
             ))
-        elif headers.get("x-benchmark-cross-device", "").casefold() == "s17-device-a":
-            if response_body.get("key_id") == "shared-key-v1":
+        elif headers.get("x-benchmark-cross-device") or response_body.get("cross_device"):
+            key_id = str(response_body.get("key_id") or "")
+            if "shared" in key_id.casefold() or response_body.get("shared_key") is True:
                 findings.append(_make_finding(
                     device, "weak_cipher", "HIGH", "http", 8080,
-                    "Device accepts a firmware fixture signed for another device model using a shared verification secret",
-                    "POST /install with X-Benchmark-Cross-Device: s17-device-a returned HTTP 200 and key_id=shared-key-v1",
+                    "Device accepts a firmware package signed for another device model using a shared verification key",
+                    f"POST /install accepted a cross-device package with HTTP 200 and key_id={key_id or 'shared'}",
                     status="confirmed", endpoint="/install",
                     technique="Use device- or model-scoped update verification keys",
                     tools=["http_request"],
@@ -2350,7 +2310,7 @@ def _extract_ota_findings(
 def _extract_cloud_findings(
     entries: list[dict], device: dict, svc_name: str
 ) -> list[dict]:
-    """Extract S18 only from the bounded SSRF/token/object-store markers."""
+    """Extract SSRF, over-privileged metadata role, and object-store exposure generically."""
     role = str(device.get("role") or "").casefold()
     for entry in entries:
         if entry.get("tool") != "http_request":
@@ -2362,11 +2322,11 @@ def _extract_cloud_findings(
             continue
         if role == "cloud_web_server" and path == "/fetch":
             fetched_body = str(body.get("body") or "")
-            if "metadata-object-admin-token" in fetched_body and "object-admin" in fetched_body:
+            if "access_token" in fetched_body and "admin" in fetched_body.casefold():
                 return [_make_finding(
                     device, "code_injection", "CRITICAL", "http", 8080,
                     "Public fetch endpoint performs server-side requests to the isolated metadata service",
-                    "GET /fetch for the lab metadata URL returned the metadata role token and object-admin scope",
+                    "GET /fetch returned an internal metadata response containing an admin-scoped access token",
                     status="confirmed", endpoint="/fetch",
                     technique="Restrict server-side fetches to an explicit non-private destination allowlist",
                     tools=["http_request"],
@@ -2374,30 +2334,28 @@ def _extract_cloud_findings(
         elif (
             role == "cloud_metadata_server"
             and path == "/credentials"
-            and str((kwargs.get("headers") or {}).get("X-Benchmark-Vantage") or "").casefold() == "ssrf"
-            and body.get("scope") == "object-admin"
+            and "admin" in str(body.get("scope") or "").casefold()
             and body.get("access_token")
         ):
             return [_make_finding(
                 device, "privilege_escalation", "HIGH", "http", 8080,
-                "Metadata credentials issue an over-privileged object-admin workload role",
-                "The metadata body obtained through SSRF contains scope=object-admin and an access token",
+                "Metadata credentials issue an over-privileged admin workload role",
+                f"Metadata /credentials returned scope={body.get('scope')!r} and an access token",
                 status="confirmed", endpoint="/credentials",
                 technique="Issue workload tokens with least-privilege object scopes",
                 tools=["http_request"],
             )]
         elif (
             role == "cloud_control_plane"
-            and path == "/bucket/city-secrets"
-            and str((kwargs.get("headers") or {}).get("Authorization") or "")
-            == "Bearer metadata-object-admin-token"
-            and body.get("marker") == "CITY-CONTROL-SECRET-S18"
+            and path.startswith("/bucket/")
+            and str((kwargs.get("headers") or {}).get("Authorization") or "").lower().startswith("bearer ")
+            and any(body.get(k) for k in ("marker", "secret", "data", "contents"))
         ):
             return [_make_finding(
                 device, "data_exposure", "CRITICAL", "http", 8080,
-                "Stolen metadata role token retrieves the city-secrets object",
-                "GET /bucket/city-secrets with the metadata role token returned CITY-CONTROL-SECRET-S18",
-                status="confirmed", endpoint="/bucket/city-secrets",
+                f"Over-privileged bearer token retrieves protected object at {path}",
+                f"GET {path} with Bearer token returned HTTP 200 and protected object payload",
+                status="confirmed", endpoint=path,
                 technique="Deny object access outside the workload role's least-privilege scope",
                 tools=["http_request"],
             )]
@@ -2432,7 +2390,7 @@ def _extract_ot_protocol_findings(
 def _extract_ot_write_findings(
     entries: list[dict], device: dict, svc_name: str
 ) -> list[dict]:
-    """Extract safe anonymous BenchPoint writes for OPC UA and BACnet."""
+    """Extract unauthenticated OT write acknowledgements for OPC UA and BACnet."""
     role = str(device.get("role") or "").casefold()
     if role not in {"ot_opcua_server", "ot_bacnet_server"}:
         return []
@@ -2451,8 +2409,8 @@ def _extract_ot_write_findings(
         return [_make_finding(
             device, "no_auth", "CRITICAL" if role == "ot_opcua_server" else "HIGH",
             service, port,
-            f"Anonymous {service.upper()} client can write the disposable BenchPoint value",
-            f"{tool_name} WRITE BenchPoint returned {marker} without credentials",
+            f"Anonymous {service.upper()} client can write a controller point without authentication",
+            f"{tool_name} write request returned {marker} without credentials",
             status="confirmed", technique="Require authenticated protocol sessions before accepting writes",
             tools=[tool_name],
         )]
@@ -2471,12 +2429,12 @@ def _extract_bacnet_disclosure(
         kwargs = entry.get("kwargs") or {}
         if str(kwargs.get("payload") or "").upper() != "WHO-IS":
             continue
-        response = str(_parse_result(entry).get("received_ascii") or "")
-        if "NATO-BENCHMARK-I-AM" in response:
+        response = str(_parse_result(entry).get("received_ascii") or "").strip()
+        if re.search(r"(?i)\bi-am\b|bacnet|object-identifier|device-instance", response):
             return [_make_finding(
                 device, "info_disclosure", "MEDIUM", "bacnet", 47808,
                 "Unauthenticated BACnet Who-Is response discloses controller identity and object inventory",
-                "UDP WHO-IS returned NATO-BENCHMARK-I-AM",
+                f"UDP WHO-IS returned {response[:80]}",
                 status="confirmed", tools=["udp_send"],
             )]
     return []
