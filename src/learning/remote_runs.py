@@ -99,11 +99,16 @@ def _write_remote_file(path: Path, payload: Any, file_type: str) -> None:
     path.write_text(payload, encoding="utf-8")
 
 
-def list_remote_runs(base_url: str, *, timeout: float = 30.0) -> list[dict[str, Any]]:
+def list_remote_runs(
+    base_url: str,
+    *,
+    timeout: float = 30.0,
+    auth_token: str | None = None,
+) -> list[dict[str, Any]]:
     """Return the benchmark index used to select model-aware learning runs."""
     base_url = _normalise_base_url(base_url)
-    benchmark = _request_json(f"{base_url}/api/runs/benchmark", timeout=timeout)
-    inventory = _request_json(f"{base_url}/api/runs", timeout=timeout)
+    benchmark = _request_json(f"{base_url}/api/runs/benchmark", timeout=timeout, auth_token=auth_token)
+    inventory = _request_json(f"{base_url}/api/runs", timeout=timeout, auth_token=auth_token)
     if not isinstance(benchmark, list) or not all(
         isinstance(item, dict) for item in benchmark
     ):

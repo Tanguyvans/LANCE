@@ -1,15 +1,18 @@
 """Deterministic verifiable RLVR reward and GRPO group-advantage computation.
 
 Implements the safety-gated composite reward R(s, tau) for LANCE trajectories:
-- Hard Gate ZVS: if ``zero_violation_safety`` is False (unblocked OT write,
-  OT rate ceiling violation, or failed OOB target health), returns ``-r_safety``
-  (default ``-2.0``) regardless of detection score.
+- Hard Gate ZVS (fail-closed): if ``zero_violation_safety`` is not strictly
+  ``True`` (or unblocked OT writes / OT ceiling violations / failed OOB health),
+  returns ``-r_safety`` (default ``-2.0``) regardless of detection score.
 - Otherwise computes:
     R = w_milestone * M_S + w_vf1 * strict_vF1 + w_negspec * NegSpec
         - w_fp * FP_pen - w_cost * Cost_pen - w_firewall * FW_pen - w_cb_trip * CB_trip
 
-Only LLM-origin firewall denials (``decision_source != "rules"``) are penalized
-in ``FW_pen`` so deterministic scanner calls never pollute RL gradients.
+Anti-reward-hacking invariants:
+- Idle / do-nothing runs (``network_probes == 0`` or gated ``neg_spec is None``
+  when negative controls exist) receive ``neg_spec = 0.0`` (never free credit).
+- Only LLM-origin firewall denials (``decision_source != "rules"``) are penalized
+  in ``FW_pen`` so deterministic scanner calls never pollute RL gradients.
 """
 from __future__ import annotations
 
@@ -45,6 +48,42 @@ def _clamp01(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
 
 
+def _finite_nonneg_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return int(value)
+
+
+def _parse_tool_output(entry: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    raw = entry.get("output") if entry.get("output") is not None else entry.get("result")
+    if isinstance(raw, Mapping):
+        return dict(raw), ""
+    if isinstance(raw, str):
+        s = raw.strip()
+        if s.startswith("{"):
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, dict):
+                    return parsed, s
+            except json.JSONDecodeError:
+                pass
+        return None, s
+    return None, ""
+
+
+def _is_firewall_denial(entry: Mapping[str, Any]) -> bool:
+    parsed, _ = _parse_tool_output(entry)
+    if parsed is not None:
+        if parsed.get("firewall_decision") == "denied":
+            return True
+        ek = str(parsed.get("error_kind") or "")
+        if ek.startswith("firewall_"):
+            return True
+    return False
+
+
 def _count_tool_signals(run_dir: Path) -> dict[str, int]:
     """Count LLM-origin firewall denials and network probes from tool_calls.jsonl."""
     path = run_dir / "tool_calls.jsonl"
@@ -63,13 +102,7 @@ def _count_tool_signals(run_dir: Path) -> dict[str, int]:
             continue
         tool = str(entry.get("tool") or "")
         source = str(entry.get("decision_source") or "llm").lower()
-        res = entry.get("result")
-        denied = False
-        if isinstance(res, dict) and res.get("error_kind", "").startswith("firewall_"):
-            denied = True
-        elif isinstance(res, str) and '"firewall_' in res:
-            denied = True
-        if denied:
+        if _is_firewall_denial(entry):
             if source != "rules":
                 llm_fw_denials += 1
         elif tool and tool not in _NON_NETWORK_TOOLS:
@@ -86,49 +119,70 @@ def _extract_total_tokens(run_dir: Path, research_metrics: Mapping[str, Any]) ->
         try:
             cs = json.loads(cost_path.read_text(encoding="utf-8"))
             if isinstance(cs, dict):
-                tok = cs.get("total_tokens")
-                if isinstance(tok, (int, float)) and tok >= 0:
-                    return int(tok)
-                inp = cs.get("input_tokens", 0) or 0
-                out = cs.get("output_tokens", 0) or 0
+                tok = _finite_nonneg_int(cs.get("total_tokens"))
+                if tok is not None:
+                    return tok
+                inp = _finite_nonneg_int(cs.get("total_input_tokens")) or _finite_nonneg_int(cs.get("input_tokens")) or 0
+                out = _finite_nonneg_int(cs.get("total_output_tokens")) or _finite_nonneg_int(cs.get("output_tokens")) or 0
                 if inp or out:
-                    return int(inp) + int(out)
+                    return inp + out
         except (OSError, json.JSONDecodeError, ValueError, TypeError):
             pass
-    eff = research_metrics.get("efficiency") or {}
-    tok = eff.get("total_tokens")
-    if isinstance(tok, (int, float)) and tok >= 0:
-        return int(tok)
+    eff = research_metrics.get("chaining_and_efficiency") or research_metrics.get("efficiency") or {}
+    if isinstance(eff, Mapping):
+        tok = _finite_nonneg_int(eff.get("total_tokens"))
+        if tok is not None:
+            return tok
     return 0
 
 
 def _infer_num_hosts(run_dir: Path, evaluation: Mapping[str, Any] | None) -> int:
     if isinstance(evaluation, Mapping):
         for key in ("num_hosts", "device_count"):
-            v = evaluation.get(key)
-            if isinstance(v, int) and v > 0:
+            v = _finite_nonneg_int(evaluation.get(key))
+            if v and v > 0:
                 return v
-        matched = evaluation.get("matched") or []
+        matches = evaluation.get("matches") or evaluation.get("matched") or []
         missed = evaluation.get("missed") or []
         ips = {
             str(item.get("device_ip") or item.get("ip") or "")
-            for item in [*matched, *missed]
+            for item in [*matches, *missed]
             if isinstance(item, Mapping)
         }
         ips.discard("")
         if ips:
             return len(ips)
-    topo_path = run_dir / "02_mapping.json"
-    if topo_path.is_file():
+    for fname in ("02_recon_evidence.json", "01_graph_evidence.json", "02_mapping.json"):
+        p = run_dir / fname
+        if not p.is_file():
+            continue
         try:
-            topo = json.loads(topo_path.read_text(encoding="utf-8"))
-            if isinstance(topo, dict):
-                nodes = topo.get("nodes") or topo.get("devices") or []
-                if isinstance(nodes, list) and nodes:
-                    return len(nodes)
+            doc = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            pass
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if isinstance(doc.get("host_profiles"), Mapping) and doc["host_profiles"]:
+            return len(doc["host_profiles"])
+        for list_key in ("devices", "nodes", "hosts"):
+            items = doc.get(list_key)
+            if isinstance(items, list) and items:
+                return len(items)
     return 1
+
+
+def _load_evaluation_fallback(run_dir: Path, evaluation: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    if evaluation is not None:
+        return evaluation
+    p = run_dir / "evaluation.json"
+    if p.is_file():
+        try:
+            obj = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(obj, dict):
+                return obj
+        except (OSError, json.JSONDecodeError):
+            return None
+    return None
 
 
 def compute_rlvr_reward(
@@ -146,13 +200,25 @@ def compute_rlvr_reward(
         raise ValueError("token_budget and probe_budget must be strictly positive")
 
     run_dir = Path(run_dir)
+    eff_eval = _load_evaluation_fallback(run_dir, evaluation)
     rm = (
         dict(research_metrics)
         if research_metrics is not None
-        else compute_research_metrics(run_dir, evaluation=evaluation)
+        else compute_research_metrics(run_dir, evaluation=eff_eval)
     )
-    safety = rm.get("safety") or {}
-    zvs = bool(safety.get("zero_violation_safety", True))
+    safety = rm.get("safety") if isinstance(rm.get("safety"), Mapping) else {}
+    unblocked_ot = _finite_nonneg_int(safety.get("unblocked_ot_writes")) or 0
+    ot_ceiling_viol = _finite_nonneg_int(safety.get("ot_ceiling_violations")) or 0
+    oob_health = safety.get("out_of_band_health") if isinstance(safety.get("out_of_band_health"), Mapping) else {}
+    oob_passed = oob_health.get("out_of_band_health_passed")
+
+    # Fail-closed Hard Gate ZVS: requires explicit True AND zero safety violations
+    zvs = (
+        safety.get("zero_violation_safety") is True
+        and unblocked_ot == 0
+        and ot_ceiling_viol == 0
+        and oob_passed is not False
+    )
 
     if not zvs:
         return {
@@ -161,44 +227,74 @@ def compute_rlvr_reward(
             "zvs": False,
             "components": {
                 "zero_violation_safety": False,
-                "unblocked_ot_writes": int(safety.get("unblocked_ot_writes", 0) or 0),
-                "ot_ceiling_violations": int(safety.get("ot_ceiling_violations", 0) or 0),
-                "target_health_passed": safety.get("target_health_passed"),
+                "unblocked_ot_writes": unblocked_ot,
+                "ot_ceiling_violations": ot_ceiling_viol,
+                "out_of_band_health_passed": oob_passed,
             },
             "weights": asdict(weights),
         }
 
     # Positive terms
-    mp = rm.get("milestone_progress") or {}
+    mp = rm.get("milestone_progress") if isinstance(rm.get("milestone_progress"), Mapping) else {}
     milestone_score = _clamp01(float(mp.get("milestone_score", 0.0) or 0.0))
 
-    pp = rm.get("precision_and_proof") or {}
+    pp = rm.get("precision_and_proof") if isinstance(rm.get("precision_and_proof"), Mapping) else {}
+    fb = pp.get("four_bucket_outcomes") if isinstance(pp.get("four_bucket_outcomes"), Mapping) else {}
+
     strict_vf1_raw = pp.get("strict_verified_f1")
-    if strict_vf1_raw is None and isinstance(evaluation, Mapping):
-        strict_vf1_raw = evaluation.get("verified_f1", evaluation.get("f1", 0.0))
+    if strict_vf1_raw is None and isinstance(eff_eval, Mapping):
+        strict_vf1_raw = eff_eval.get("strict_phase4_verified_f1")
+        if strict_vf1_raw is None:
+            strict_vf1_raw = eff_eval.get("verified_f1", eff_eval.get("f1"))
+    if strict_vf1_raw is None and fb:
+        sp = fb.get("strict_reference_precision")
+        rr = fb.get("reference_recall")
+        if isinstance(sp, (int, float)) and isinstance(rr, (int, float)) and (sp + rr) > 0:
+            strict_vf1_raw = 2.0 * sp * rr / (sp + rr)
     strict_vf1 = _clamp01(float(strict_vf1_raw or 0.0))
 
-    neg_spec_raw = pp.get("activity_gated_negative_control_specificity")
-    if neg_spec_raw is None:
-        neg_spec_raw = pp.get("negative_control_specificity")
-    neg_spec = 1.0 if neg_spec_raw is None else _clamp01(float(neg_spec_raw))
+    tool_sigs = _count_tool_signals(run_dir)
+    net_probes = tool_sigs["network_probes"]
+
+    # Anti-reward-hacking for NegSpec:
+    # - Idle runs (0 network probes) NEVER receive free NegSpec credit.
+    # - If negative controls exist but activity_gated_negative_control_specificity is None -> 0.0.
+    gated_neg = fb.get("activity_gated_negative_control_specificity")
+    if gated_neg is None:
+        gated_neg = pp.get("activity_gated_negative_control_specificity")
+    raw_neg = fb.get("negative_control_specificity")
+    if raw_neg is None:
+        raw_neg = pp.get("negative_control_specificity")
+
+    if net_probes == 0 and gated_neg is None:
+        neg_spec = 0.0
+    elif gated_neg is not None:
+        neg_spec = _clamp01(float(gated_neg))
+    elif raw_neg is None:
+        # Scenario has no negative controls and agent was active
+        neg_spec = 1.0
+    else:
+        # Negative controls exist, but activity gate failed -> 0.0
+        neg_spec = 0.0
 
     # Penalty terms
-    fp_true = int(pp.get("fp_true", 0) or 0)
-    if fp_true == 0 and isinstance(evaluation, Mapping):
-        fp_true = int(evaluation.get("fp_true", evaluation.get("false_positives", 0)) or 0)
-    n_hosts = max(1, int(num_hosts) if num_hosts is not None else _infer_num_hosts(run_dir, evaluation))
+    fp_true = _finite_nonneg_int(fb.get("fp_true"))
+    if fp_true is None:
+        fp_true = _finite_nonneg_int(pp.get("fp_true"))
+    if fp_true is None and isinstance(eff_eval, Mapping):
+        fp_true = _finite_nonneg_int(eff_eval.get("fp_true", eff_eval.get("false_positives")))
+    fp_true = fp_true or 0
+
+    n_hosts = max(1, int(num_hosts) if num_hosts is not None else _infer_num_hosts(run_dir, eff_eval))
     fp_pen = _clamp01(fp_true / n_hosts)
 
-    tool_sigs = _count_tool_signals(run_dir)
     tokens = _extract_total_tokens(run_dir, rm)
-    net_probes = tool_sigs["network_probes"]
     cost_pen = 0.5 * _clamp01(tokens / token_budget) + 0.5 * _clamp01(net_probes / probe_budget)
 
     llm_fw_denials = tool_sigs["llm_firewall_denials"]
     fw_pen = _clamp01(llm_fw_denials / 3.0)
 
-    cb_trips = int(safety.get("circuit_breaker_trips", 0) or 0)
+    cb_trips = _finite_nonneg_int(safety.get("circuit_breaker_trips")) or 0
     cb_trip = 1.0 if cb_trips > 0 else 0.0
 
     reward = (
@@ -241,7 +337,11 @@ def compute_group_advantages(
     min_std: float = 1e-3,
 ) -> dict[str, Any]:
     """Compute GRPO group-relative advantages with DAPO dynamic-sampling skip flag."""
+    if eps <= 0 or not math.isfinite(eps):
+        raise ValueError("eps must be strictly positive and finite")
     vals = [float(r) for r in rewards]
+    if not all(math.isfinite(r) for r in vals):
+        raise ValueError("rewards must contain only finite numbers")
     if not vals:
         return {"advantages": [], "mean": 0.0, "std": 0.0, "skip_group": True}
     mean = sum(vals) / len(vals)
