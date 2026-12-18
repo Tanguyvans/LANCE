@@ -305,3 +305,10 @@ signalées. Le dashboard reconnaît aussi le motif explicite des anciens événe
 `rules` qui portaient encore `skipped`.
 La comparaison scientifique reste décrite dans le
 [guide D1/A1](../benchmark/agent-vs-automation-cli.md).
+
+
+## RoE signé, isolation *CaMeL* et télémétrie OOB SSE
+
+- **`roe_signed`** : accepté par `POST /api/pipeline/start` et `POST /api/pipeline/batch`, vérifié en *fail-closed* à l’admission **et** au démarrage du worker / dépilement `run_queue` (pour `lance`, `rules`, `nmap_nuclei`, `react_baseline` et `scripted`). Lorsque `LANCE_REQUIRE_SIGNED_ROE=1`, toute requête sans RoE valide ou hors périmètre est rejetée (HTTP `403`) ; le mode `comparison` est explicitement rejeté sous RoE signé.
+- **`camel_isolation`** : opt-in sur les runners LLM (`lance`, `react_baseline`) ; refusé (HTTP `422`) sur les runners déterministes (`scripted`, `rules`, `nmap_nuclei`).
+- **Télémétrie Watchdog OOB temps réel** : le flux SSE émet les événements `oob_heartbeat` (suivi dans `RunCoordinator.last_oob_heartbeat` sans saturer `recent_events`) et `oob_trip` (arrêt coopératif immédiat en cas d’indisponibilité TCP ou UDP d’une cible).

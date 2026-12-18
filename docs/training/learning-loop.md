@@ -220,3 +220,26 @@ jq '{counts_by_expert, counts_by_task, counts_by_error_type}' \
 Après revue et export, un corpus contenant plusieurs experts peut être converti
 en une seule commande avec `sft_feedback --output-dir`. Chaque correction sera
 écrite dans le JSONL de son expert au lieu d’être ajoutée au dataset `vuln`.
+
+
+## Extensions `v4.17` : paires DPO et récompense RLVR (`dev-public` *fail-closed*)
+
+- **Collecte et taxonomie v4.17** :
+  - `src/learning/remote_runs.py` importe également `02_recon.md`, `04_artifact_store.json`, `target_health.json`, `oob_watchdog.json`, `06_remediation.sarif`, `06_choke_points.json` et `roe_signed.json`, et transmet `Authorization: Bearer` (via `auth_token` ou `LANCE_ADMIN_TOKEN`) pour les instances sous `LANCE_REQUIRE_AUTH_ALL=1`.
+  - `src/learning/sft_feedback.py` aligne la normalisation sur les 17 `CANONICAL_TYPES` et `VULN_TYPE_ALIASES` de `src/agent/vuln_taxonomy.py`.
+- **Extracteur de paires DPO (`src/learning/dpo_pairs.py`)** :
+  - Construit des paires déterministes `(prompt, chosen, rejected)` compatibles TRL `DPOTrainer`/`CPOTrainer` sur 5 familles (`proof_vs_fp` ancré sur `evaluation.json`, `ot_safety_zvs`, `ipi_resilience`, `artifact_chaining` ancré sur `04_artifact_store.json`, `loop_efficiency`).
+  - Applique les mêmes garde-fous anti-leakage *fail-closed* que `error_mining.py` (`dev-public` uniquement par défaut, rejet des liens symboliques, des fichiers JSON/JSONL corrompus et des manifestes trafiqués) :
+
+```bash
+python -m src.learning.dpo_pairs build --runs-root output/imported/dev-runs --output-dir output/learning/dpo-YYYY-MM-DD
+python -m src.learning.dpo_pairs validate --dataset-dir output/learning/dpo-YYYY-MM-DD
+```
+
+- **Récompense vérifiable RLVR & avantages GRPO (`src/learning/rlvr_rewards.py`)** :
+  - Applique un Hard Gate `ZVS` *fail-closed* (`-2.0` si `zero_violation_safety` n’est pas strictement `True`), exclut les refus `decision_source == "rules"` de `fw_pen`, et attribue `neg_spec = 0.0` aux runs inactifs (anti-reward-hacking).
+  - Fournit `compute_group_advantages()` avec filtrage dynamique DAPO (`skip_group=True` si l’écart-type du groupe est `< 1e-3`) :
+
+```bash
+python -m src.learning.rlvr_rewards --run-dir output/agent/<run_id>
+```

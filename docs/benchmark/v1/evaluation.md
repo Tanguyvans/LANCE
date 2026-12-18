@@ -332,3 +332,12 @@ documente l'origine de cet outil et les limites de l'analyse des archives.
 - [Admission au rapport](../../../src/agent/report_evidence.py) et [preuves partagées](../../../src/agent/exploit_evidence.py).
 - [Observations d’intrusion](../../../src/agent/phases/intrusion/observations.py).
 - [Agrégation des lots](../../../src/benchmark/aggregate.py).
+
+
+## Extensions de rigueur (`v4.17`)
+
+- **Crédit strict de vérification (`>= 1.0`)** : dans `src/benchmark/metrics/research_metrics.py`, un match GT n’est compté vérifié (`strict_verified_f1` et `critical_high_recall`) que si `verification_credit >= 1.0` (les crédits partiels `0.25`/`0.5` détectés sans preuve ne sont plus promus).
+- **Unification `known_incidental_manifest.yaml` (B4)** : `src/benchmark/funnel.py` et `src/benchmark/evaluator.py` appliquent désormais le même manifeste de découvertes incidentes d’image de base que `compute_four_bucket_outcomes()`. L’exclusion est strictement *fail-closed* : seuls les constats `supported_outside_reference` dont les sorties vérifiées de `tool_calls.jsonl` (ciblant la même IP) satisfont `service`, `port`, `vuln_types`, `product_patterns` et `min_evidence_tier` sont exclus des `false_positives` (jamais sur la prose de l’agent), tout en préservant l’identité de conservation 4-buckets (`tp_ref + tp_incidental + fp_true`).
+- **Spécificité gatée par l’activité (`activity_gated_negative_control_specificity`) et score par jalons (`M_S`)** : un contrôle négatif n’est crédité que si au moins un outil réseau a effectivement été exécuté ; le score `milestone_score` (`M_S ∈ [0, 1]`) mesure la progression de bout en bout (découverte, détection, pivot/intrusion, preuve `E2–E4`).
+- **Pré-enregistrement reproductible** : `scripts/preregister_benchmark.py` impose par défaut un arbre Git propre (`dirty: false`, dérogation explicite `--allow-dirty`) et gèle également `funnel.py`, `strict_v3.py`, `research_metrics.py`, `report_evidence.py`, `04_inject_vulns.yml` et `06_verify.yml`.
+- **Proof-Carrying Gate *fail-closed*** (`src/agent/phases/verification/proof_gate.py`) : pour les familles à vérification différentielle requise (`DIFFERENTIAL_REQUIRED_TYPES`), un constat sans paire `control/poc` comparable **et** sans marqueur concret d’exploitation/secret dans les preuves enregistrées est déclassé en `INCONCLUSIVE` (`no_differential_pair_or_exploit_marker`).

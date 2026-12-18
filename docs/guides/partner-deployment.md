@@ -171,3 +171,14 @@ ssh -L 8000:localhost:8000 <user>@<host>
 - This guide and the step-by-step [installation & test guidelines](install-smoke-test.md).
 
 You provide the host, the GPU/Ollama with the models, and the signed RoE.
+
+
+## 8. Hardened enterprise / NATO options
+
+In addition to `LANCE_MODE=audit` and `LANCE_ALLOWED_CIDR`, partner deployments can enable:
+
+- **`LANCE_REQUIRE_AUTH_ALL=1`**: requires an authenticated admin session (or Bearer token) on every API route including report/SARIF/compliance downloads, disables unauthenticated `/api/docs` & `/openapi.json`, redacts perimeter metadata from unauthenticated `/api/environment`, and prompts for login automatically in the web UI.
+- **`LANCE_REQUIRE_SIGNED_ROE=1` + `LANCE_ROE_PUBLIC_KEY`**: enforces an Ed25519-signed Rules of Engagement document (`lance-roe/1.0`) on every launch, queue dequeue, batch, and scripted run (time window, allowed CIDRs, excluded IPs, forbidden tools) and archives `roe_signed.json` in the run directory.
+- **`LANCE_CAMEL_ISOLATION=1` (optional `LANCE_CAMEL_MODEL`)**: enables opt-in Dual-LLM / *CaMeL* closed-grammar isolation on untrusted network tool outputs returned to the planning LLM while archiving raw outputs verbatim in `tool_calls.jsonl`.
+- **Non-root container**: the Docker image runs as non-root user `lance` (UID `10001`) with a built-in `HEALTHCHECK` on `/api/environment`.
+- **Offline-verifiable compliance bundle**: download `GET /api/runs/{run_id}/compliance-bundle` (ZIP containing OSCAL 1.1.2, OpenVEX, SARIF 2.1.0, signed manifest attestation, `roe_signed.json`, and embedded `verify_compliance_bundle.py`) and verify offline via `python3 verify_compliance_bundle.py . --require-roe`.
