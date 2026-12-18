@@ -2542,7 +2542,7 @@ def _extract_iomt_protocol_findings(
             if valid and not denied:
                 seen_ports.add(port or 2575)
                 findings.append(_make_finding(
-                    device, "unencrypted", "HIGH", "hl7", port or 2575,
+                    device, "insecure_protocol", "HIGH", "hl7", port or 2575,
                     "Cleartext HL7 v2 MLLP listener responds to unauthenticated read-only QBP^Q22 queries",
                     f"tcp_send QBP^Q22 on port {port or 2575} returned cleartext MSH/MSA|AA response",
                     status="confirmed",

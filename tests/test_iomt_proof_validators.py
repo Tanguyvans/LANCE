@@ -348,7 +348,7 @@ def test_iomt_scanner_extractors_and_default_ports():
           "result": {"received_hex": hl7_ok.hex(), "received_ascii": hl7_ok.decode("latin-1")}}],
         hl7_dev, "hl7",
     )
-    assert len(f_hl7_ok) == 1 and f_hl7_ok[0]["type"] == "unencrypted" and f_hl7_ok[0]["port"] == 2575
+    assert len(f_hl7_ok) == 1 and f_hl7_ok[0]["type"] == "insecure_protocol" and f_hl7_ok[0]["port"] == 2575
     f_hl7_tls = _extract_iomt_protocol_findings(
         [{"tool": "tcp_send", "kwargs": {"host": "192.168.100.14", "port": 2575},
           "result": {"received_hex": hl7_tls.hex(), "received_ascii": hl7_tls.decode("latin-1")}}],

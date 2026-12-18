@@ -4003,6 +4003,7 @@ scenarios:
     F30-HL7-MLLP-CLEARTEXT@s38-hl7-mllp:
       accepted_types:
       - weak_cipher
+      - insecure_protocol
       services:
       - hl7
       ports:
