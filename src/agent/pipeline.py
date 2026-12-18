@@ -534,7 +534,7 @@ class Pipeline(
 
         if stream_callback:
             stream_callback(dict(self.terminal_event))
-        if self.camel_isolation:
+        if getattr(self, "camel_isolation", False):
             try:
                 self._update_run_meta(camel_extractions=dict(self._camel_stats))
             except Exception:
@@ -762,7 +762,7 @@ class Pipeline(
         session_id = getattr(self.execution_context, "session_id", None)
         if session_id:
             run_meta["session_id"] = session_id
-        if self.camel_isolation:
+        if getattr(self, "camel_isolation", False):
             run_meta["camel_isolation"] = True
         if self.roe_policy is not None:
             if not self._roe_meta:
@@ -1022,7 +1022,7 @@ class Pipeline(
         if self.custom_config and not self.sealed:
             self._save_ground_truth()
 
-        if self.camel_isolation:
+        if getattr(self, "camel_isolation", False):
             try:
                 self._update_run_meta(camel_extractions=dict(self._camel_stats))
             except Exception:
