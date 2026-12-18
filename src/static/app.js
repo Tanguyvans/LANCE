@@ -670,10 +670,11 @@ function bindModelPersistence(select) {
 }
 
 let _modelCatalog = [];
-const MODEL_PROVIDER_ORDER = ['ollama-umons', 'local'];
+const MODEL_PROVIDER_ORDER = ['ollama-umons', 'openrouter', 'local'];
 
 function modelGroupLabel(provider) {
   if (provider === 'ollama-umons') return 'UMONS (Ollama L40)';
+  if (provider === 'openrouter') return 'OpenRouter';
   if (provider === 'local') return 'Modèles locaux';
   return provider;
 }

@@ -33,16 +33,17 @@ def test_selector_keeps_registry_models_and_excludes_removed_providers(tmp_path,
 
     response = models.list_models(refresh=refresh)
     by_id = {model["id"]: model for model in response["models"]}
-    assert set(by_id) == {"local-model"}
+    assert set(by_id) == {"local-model", "openrouter-model"}
     assert by_id["local-model"]["available"] is True
     assert by_id["local-model"]["input_per_mtok"] == 1.5
     assert by_id["local-model"]["output_per_mtok"] == 2.5
+    assert by_id["openrouter-model"]["available"] is True
     assert response["providers"] == {
         "local": {"available": True, "model_count": 1},
+        "openrouter": {"available": True, "model_count": 1},
     }
     # Reducing launch choices does not delete historical configuration.
     assert db.get_model("minimax-model") is not None
-    assert db.get_model("openrouter-model") is not None
     assert db.get_model("codex-model") is not None
     assert db.get_model("anthropic-model") is not None
 
@@ -68,8 +69,8 @@ def test_excluded_registry_does_not_restore_fallback_choices(tmp_path, monkeypat
     from src.api.routes import models
     from src.db import database as db
     db.init_db()
-    db.upsert_provider("openrouter")
-    db.upsert_model("router-model", provider="openrouter", enabled=True)
+    db.upsert_provider("anthropic")
+    db.upsert_model("legacy-claude", provider="anthropic", enabled=True)
     assert models.list_models() == {"models": [], "providers": {}}
 
 

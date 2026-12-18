@@ -98,6 +98,7 @@ CURATED_MODELS: list[tuple[str, str, bool, str]] = []
 
 # provider name -> env var holding its API key (fallback when the DB is absent)
 _STATIC_KEY_ENV = {
+    "openrouter": "OPENROUTER_API_KEY",
     "glm": "GLM_API_KEY",
     "qwen": "DASHSCOPE_API_KEY",
     "local": "LOCAL_API_KEY",

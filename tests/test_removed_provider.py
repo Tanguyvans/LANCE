@@ -21,13 +21,12 @@ def test_no_implicit_provider_or_legacy_cloud_model():
     with pytest.raises(TypeError):
         LLMProvider()
     with pytest.raises(ValueError, match="no longer supported"):
-        LLMProvider(provider="openrouter")
+        LLMProvider(provider="anthropic")
 
 
 @pytest.mark.parametrize("environment,arguments", [
     (None, []), (None, ["--provider", "anthropic"]), ("anthropic", []),
     (None, ["--provider", "codex"]), ("codex", []),
-    (None, ["--provider", "openrouter"]), ("openrouter", []),
     (None, ["--provider", "minimax"]), ("minimax", []),
 ])
 def test_cli_rejects_missing_or_removed_provider_without_starting(monkeypatch, environment, arguments):

@@ -204,7 +204,7 @@ class _ProviderDiagnostics:
         )
 
 
-REMOVED_PROVIDERS = frozenset({"anthropic", "openrouter", "codex", "minimax"})
+REMOVED_PROVIDERS = frozenset({"anthropic", "codex", "minimax"})
 
 # Observed endpoint compatibility, not a requirement of all Ollama models.
 # Keep the standard assistant/tool history and add a continuation only after
@@ -222,12 +222,17 @@ def validate_provider_choice(provider: str) -> str:
     if not isinstance(provider, str) or not provider.strip():
         raise ValueError("Select a provider explicitly")
     if provider.strip().casefold() in REMOVED_PROVIDERS:
-        label = {"anthropic": "Anthropic", "openrouter": "OpenRouter", "codex": "Codex", "minimax": "MiniMax"}[provider.strip().casefold()]
+        label = {"anthropic": "Anthropic", "codex": "Codex", "minimax": "MiniMax"}[provider.strip().casefold()]
         raise ValueError(f"{label} is no longer supported; select another provider explicitly")
     return provider
 
 
 OPENAI_PROVIDERS = {
+    "openrouter": {
+        "base_url": "https://openrouter.ai/api/v1",
+        "api_key_env": "OPENROUTER_API_KEY",
+        "default_model": "openai/gpt-4o-mini",
+    },
     "glm": {
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
         "api_key_env": "GLM_API_KEY",
