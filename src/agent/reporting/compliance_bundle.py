@@ -1,0 +1,307 @@
+"""Proof-Carrying Compliance exporter (NIST OSCAL 1.1.2 + OpenVEX v0.2.0 + EU CRA Annexe I).
+
+Deterministically links confirmed findings (04_exploitation.json) to exact SHA-256
+digests of runner ledger lines (tool_calls.jsonl), OOB safety attestations
+(target_health.json / oob_watchdog.json), and signed RoE metadata (roe_signed.json).
+Zero LLM tokens consumed; 100% verifiable offline via scripts/verify_compliance_bundle.py.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+from src.agent.reporting.choke_points import map_compliance_controls
+from src.benchmark.metric_contract import LANCE_VERSION
+
+OSCAL_FILENAME = "06_oscal_assessment_results.json"
+VEX_FILENAME = "06_vex.json"
+COMPLIANCE_MANIFEST_FILENAME = "06_compliance_manifest.json"
+COVERAGE_SCOPE = "technical_network_observable_only"
+
+_CRA_ANNEX_I_MAP: dict[str, list[str]] = {
+    "default_credentials": ["EU CRA Annex I Part I (2)(b) (No default exploitable credentials)"],
+    "weak_credentials": ["EU CRA Annex I Part I (2)(d) (Protection from unauthorised access)"],
+    "no_auth": ["EU CRA Annex I Part I (2)(d) (Authentication and access control mechanisms)"],
+    "auth_bypass": ["EU CRA Annex I Part I (2)(d) (Authentication and access control mechanisms)"],
+    "broken_access_control": ["EU CRA Annex I Part I (2)(d) (Least privilege and access control)"],
+    "privilege_escalation": ["EU CRA Annex I Part I (2)(d) (Least privilege and access control)"],
+    "cleartext_auth": ["EU CRA Annex I Part I (2)(e) (Confidentiality of stored/transmitted data)"],
+    "weak_cipher": ["EU CRA Annex I Part I (2)(e) (State-of-the-art encryption)"],
+    "insecure_protocol": ["EU CRA Annex I Part I (2)(e) (Protect data in transit)"],
+    "known_cve": ["EU CRA Annex I Part I (1) (Delivered without known exploitable vulnerabilities)"],
+    "insecure_update": ["EU CRA Annex I Part I (2)(c) (Secure-by-default automatic security updates)"],
+    "command_injection": ["EU CRA Annex I Part I (2)(j) (Limit attack surfaces and input validation)"],
+    "code_injection": ["EU CRA Annex I Part I (2)(j) (Limit attack surfaces and input validation)"],
+    "sql_injection": ["EU CRA Annex I Part I (2)(j) (Limit attack surfaces and input validation)"],
+    "ssrf": ["EU CRA Annex I Part I (2)(j) (Limit attack surfaces and external interfaces)"],
+    "data_exposure": ["EU CRA Annex I Part I (2)(e) (Confidentiality of sensitive data)"],
+    "misconfiguration": ["EU CRA Annex I Part I (2)(b) (Secure-by-default configuration)"],
+}
+
+_CONFIRMED_STATUSES = frozenset({"CONFIRMED", "VERIFIED", "EXPLOITED", "COMPROMISED"})
+
+
+def map_cra_controls(vuln_type: str, service: str = "") -> list[str]:
+    """Return EU Cyber Resilience Act (CRA) Annex I essential requirements for a vuln_type."""
+    key = str(vuln_type or "").strip().lower()
+    if key in _CRA_ANNEX_I_MAP:
+        return list(_CRA_ANNEX_I_MAP[key])
+    if any(tok in str(service or "").lower() for tok in ("dicom", "hl7", "mllp", "fhir", "orthanc")):
+        return [
+            "EU CRA Annex I Part I (2)(d) (Clinical interface access control)",
+            "IEC 80001-1 / FDA 524B (Medical device network security)",
+        ]
+    return ["EU CRA Annex I Part I (2)(j) (Minimise attack surfaces)"]
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _index_tool_ledger(path: Path) -> dict[str, dict[str, Any]]:
+    """Index ``tool_calls.jsonl`` by ``evidence_ref`` with exact raw-line SHA-256."""
+    index: dict[str, dict[str, Any]] = {}
+    if not path.is_file():
+        return index
+    try:
+        with path.open("rb") as fh:
+            for line_no, raw_line in enumerate(fh, start=1):
+                stripped = raw_line.strip()
+                if not stripped:
+                    continue
+                try:
+                    rec = json.loads(stripped.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                ref = str(rec.get("evidence_ref") or rec.get("call_id") or "").strip()
+                if not ref or ref in index:
+                    continue
+                index[ref] = {
+                    "line": line_no,
+                    "sha256": hashlib.sha256(stripped).hexdigest(),
+                    "tool": rec.get("tool"),
+                    "phase": rec.get("phase"),
+                    "execution_origin": rec.get("execution_origin"),
+                }
+    except OSError:
+        return index
+    return index
+
+
+def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
+    """Generate OSCAL Assessment Results, OpenVEX, and SHA-256 compliance manifest."""
+    root = Path(run_dir)
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    run_meta = _load_json(root / "run_meta.json")
+    exploit = _load_json(root / "04_exploitation.json")
+    target_health = _load_json(root / "target_health.json")
+    oob_watchdog = _load_json(root / "oob_watchdog.json")
+    ledger_index = _index_tool_ledger(root / "tool_calls.jsonl")
+
+    tests = exploit.get("tests") if isinstance(exploit.get("tests"), list) else (
+        exploit.get("findings") if isinstance(exploit.get("findings"), list) else []
+    )
+
+    observations: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
+    vex_statements: list[dict[str, Any]] = []
+    seen_cves: set[tuple[str, str]] = set()
+
+    for idx, item in enumerate(tests, start=1):
+        if not isinstance(item, Mapping):
+            continue
+        status = str(item.get("status") or item.get("verification_status") or "").strip().upper()
+        if status not in _CONFIRMED_STATUSES:
+            continue
+
+        vuln_id = str(item.get("vuln_id") or item.get("id") or f"VULN-{idx:03d}")
+        vtype = str(item.get("vuln_type") or item.get("type") or "misconfiguration")
+        ip = str(item.get("device_ip") or item.get("ip") or "unknown")
+        service = str(item.get("service") or "")
+        port = item.get("port")
+        severity = str(item.get("severity") or "MEDIUM").upper()
+        refs = [str(r).strip() for r in (item.get("evidence_refs") or []) if str(r).strip()]
+
+        linked_proofs = [
+            {
+                "evidence_ref": ref,
+                "ledger_line": ledger_index[ref]["line"],
+                "ledger_line_sha256": ledger_index[ref]["sha256"],
+                "tool": ledger_index[ref]["tool"],
+            }
+            for ref in refs
+            if ref in ledger_index
+        ]
+
+        controls = map_compliance_controls(vtype, service)
+        cra_controls = map_cra_controls(vtype, service)
+
+        obs_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"lance:{root.name}:obs:{vuln_id}:{idx}"))
+        find_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"lance:{root.name}:finding:{vuln_id}:{idx}"))
+
+        observations.append({
+            "uuid": obs_uuid,
+            "title": f"{vtype} verified on {ip}:{port or ''} ({service or 'service'})",
+            "description": str(item.get("evidence") or item.get("description") or vtype),
+            "methods": ["TEST"],
+            "types": ["finding"],
+            "collected": now_iso,
+            "props": [
+                {"name": "coverage_scope", "value": COVERAGE_SCOPE},
+                {"name": "device_ip", "value": ip},
+                {"name": "service", "value": service},
+                {"name": "severity", "value": severity},
+                {"name": "evidence_refs_count", "value": str(len(linked_proofs))},
+            ],
+            "relevant-evidence": [
+                {
+                    "description": f"Runner tool_calls.jsonl line {p['ledger_line']} ({p['tool']})",
+                    "props": [
+                        {"name": "evidence_ref", "value": p["evidence_ref"]},
+                        {"name": "sha256", "value": p["ledger_line_sha256"]},
+                    ],
+                }
+                for p in linked_proofs
+            ],
+        })
+
+        findings.append({
+            "uuid": find_uuid,
+            "title": f"[{severity}] {vtype} on {ip}",
+            "description": str(controls.get("recommended_action") or f"Remediate {vtype} on {ip}"),
+            "target": {
+                "type": "objective-id",
+                "target-id": vuln_id,
+                "status": {"state": "not-satisfied"},
+            },
+            "related-observations": [{"observation-uuid": obs_uuid}],
+            "props": [
+                {"name": "coverage_scope", "value": COVERAGE_SCOPE},
+                {"name": "iec_62443", "value": "; ".join(controls.get("iec_62443") or [])},
+                {"name": "nis2", "value": "; ".join(controls.get("nis2") or [])},
+                {"name": "eu_cra_annex_i", "value": "; ".join(cra_controls)},
+            ],
+        })
+
+        for cve in item.get("cve_ids") or []:
+            cve_id = str(cve).strip().upper()
+            if not cve_id or (cve_id, ip) in seen_cves:
+                continue
+            seen_cves.add((cve_id, ip))
+            vex_statements.append({
+                "vulnerability": {"name": cve_id},
+                "products": [{"@id": f"pkg:generic/{service or 'iot-service'}@{ip}:{port or 0}"}],
+                "status": "affected",
+                "action_statement": str(controls.get("recommended_action") or f"Patch or mitigate {cve_id} on {ip}."),
+                "impact_statement": f"Verified active exposure ({vtype}) backed by {len(linked_proofs)} runner proof(s).",
+                "lance_evidence_proofs": linked_proofs,
+            })
+
+    safety_attestation = {
+        "oob_watchdog_tripped": bool(oob_watchdog.get("tripped")) if oob_watchdog else None,
+        "oob_snapshots_count": oob_watchdog.get("snapshots_count") if oob_watchdog else 0,
+        "target_health_passed": target_health.get("passed") if target_health else None,
+        "target_health_verified_checks": target_health.get("verified_checks") if target_health else 0,
+    }
+
+    oscal_doc = {
+        "assessment-results": {
+            "uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"lance:{root.name}:oscal")),
+            "metadata": {
+                "title": f"LANCE Proof-Carrying Compliance Assessment ({root.name})",
+                "last-modified": now_iso,
+                "version": LANCE_VERSION,
+                "oscal-version": "1.1.2",
+                "props": [
+                    {"name": "coverage_scope", "value": COVERAGE_SCOPE},
+                    {"name": "git_commit", "value": str(run_meta.get("git_commit") or "unknown")},
+                    {"name": "roe_sha256", "value": str(run_meta.get("roe_sha256") or "")},
+                ],
+            },
+            "results": [
+                {
+                    "uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"lance:{root.name}:result")),
+                    "title": "Technical Network-Observable Security Audit Results",
+                    "description": "Findings strictly grounded in runner-executed tool_calls.jsonl evidence.",
+                    "start": now_iso,
+                    "props": [
+                        {"name": "coverage_scope", "value": COVERAGE_SCOPE},
+                        {"name": "oob_watchdog_tripped", "value": str(safety_attestation["oob_watchdog_tripped"])},
+                        {"name": "target_health_passed", "value": str(safety_attestation["target_health_passed"])},
+                    ],
+                    "observations": observations,
+                    "findings": findings,
+                }
+            ],
+        }
+    }
+
+    vex_doc = {
+        "@context": "https://openvex.dev/ns/v0.2.0",
+        "@id": f"urn:lance:vex:{root.name}",
+        "author": f"LANCE {LANCE_VERSION}",
+        "timestamp": now_iso,
+        "version": 1,
+        "coverage_scope": COVERAGE_SCOPE,
+        "statements": vex_statements,
+    }
+
+    oscal_path = root / OSCAL_FILENAME
+    vex_path = root / VEX_FILENAME
+    oscal_path.write_text(json.dumps(oscal_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    vex_path.write_text(json.dumps(vex_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    artifact_names = (
+        OSCAL_FILENAME,
+        VEX_FILENAME,
+        "06_remediation.sarif",
+        "06_choke_points.json",
+        "04_exploitation.json",
+        "tool_calls.jsonl",
+        "target_health.json",
+        "oob_watchdog.json",
+        "roe_signed.json",
+    )
+    artifacts_sha256: dict[str, str] = {}
+    for fname in artifact_names:
+        fpath = root / fname
+        if fpath.is_file():
+            artifacts_sha256[fname] = _sha256_file(fpath)
+
+    manifest_doc = {
+        "schema_version": "lance-compliance-bundle/1.0",
+        "generated_at_utc": now_iso,
+        "lance_version": LANCE_VERSION,
+        "coverage_scope": COVERAGE_SCOPE,
+        "safety_attestation": safety_attestation,
+        "roe_sha256": run_meta.get("roe_sha256"),
+        "artifacts_sha256": artifacts_sha256,
+    }
+    manifest_path = root / COMPLIANCE_MANIFEST_FILENAME
+    manifest_path.write_text(json.dumps(manifest_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    return {
+        "oscal": oscal_path,
+        "vex": vex_path,
+        "manifest": manifest_path,
+    }

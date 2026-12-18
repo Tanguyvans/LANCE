@@ -932,6 +932,73 @@ def _check_host_rate_limit(
     return None
 
 
+def _check_roe_guard(
+    run: Any,
+    name: str,
+    target_nets: list[ipaddress.IPv4Network],
+) -> dict[str, Any] | None:
+    """Enforce signed RoE window, forbidden tools, allowed CIDRs, and exclusions."""
+    ctx = getattr(run, "context", None)
+    roe = ctx.get("roe") if isinstance(ctx, dict) else None
+    if not isinstance(roe, dict):
+        roe = getattr(run, "roe_policy", None)
+    if not isinstance(roe, dict):
+        return None
+
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    for field, cmp_mode in (("not_before", "before"), ("not_after", "after")):
+        raw_ts = str(roe.get(field) or "").strip()
+        if not raw_ts:
+            continue
+        try:
+            dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.astimezone(timezone.utc)
+        except ValueError:
+            return _deny("firewall_roe_expired", "roe_window", f"Invalid RoE {field} timestamp.")
+        if cmp_mode == "before" and now < dt:
+            return _deny("firewall_roe_expired", "roe_window", f"RoE window not yet open (not_before={raw_ts}).")
+        if cmp_mode == "after" and now > dt:
+            return _deny("firewall_roe_expired", "roe_window", f"RoE window expired (not_after={raw_ts}).")
+
+    forbidden = {str(t).strip() for t in (roe.get("forbidden_tools") or []) if str(t).strip()}
+    if name in forbidden:
+        return _deny(
+            "firewall_roe_tool_forbidden",
+            "roe_forbidden_tools",
+            f"Tool {name!r} is forbidden by signed RoE ({roe.get('roe_id', 'roe')}).",
+        )
+
+    raw_allowed = roe.get("allowed_cidrs") or []
+    if raw_allowed and target_nets:
+        allowed_nets = [ipaddress.ip_network(str(c).strip(), strict=False) for c in raw_allowed]
+        for net in target_nets:
+            if not any(net.version == a.version and net.subnet_of(a) for a in allowed_nets):
+                return _deny(
+                    "firewall_scope_denied",
+                    "roe_allowed_cidrs",
+                    f"Target {net} is outside signed RoE allowed_cidrs ({raw_allowed}).",
+                    target_ip=str(net),
+                )
+
+    raw_excl = roe.get("excluded_ips") or []
+    if raw_excl and target_nets:
+        excl_nets = [ipaddress.ip_network(str(c).strip(), strict=False) for c in raw_excl]
+        for net in target_nets:
+            for ex in excl_nets:
+                if net.version == ex.version and net.overlaps(ex):
+                    return _deny(
+                        "firewall_scope_denied",
+                        "roe_excluded_ips",
+                        f"Target {net} overlaps signed RoE excluded_ips ({ex}).",
+                        target_ip=str(net),
+                    )
+    return None
+
+
 def evaluate_tool_firewall(
     run: Any,
     name: str,
@@ -942,6 +1009,11 @@ def evaluate_tool_firewall(
     """Evaluate all fail-closed runtime guards; return denial dict or None."""
     target_nets = _extract_target_networks(kwargs)
     target_ips = [str(net.network_address) for net in target_nets if net.prefixlen == 32]
+
+    # 0. Executable signed RoE guard (window, forbidden tools, allowed CIDRs, exclusions)
+    roe_refusal = _check_roe_guard(run, name, target_nets)
+    if roe_refusal is not None:
+        return roe_refusal
 
     # 1. Universal scope check + LANCE_ALLOWED_CIDR ceiling across all target networks
     if any(kwargs.get(key) not in (None, "") for key in _SCOPE_ARG_KEYS):

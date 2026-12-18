@@ -426,6 +426,17 @@ class Pipeline(
                 except (Exception, KeyboardInterrupt, SystemExit) as exc:
                     cleanup = "failed"
                     capture_lifecycle_error("cleanup", exc)
+            # Export Proof-Carrying Compliance bundle (OSCAL + OpenVEX + SHA-256 manifest)
+            # AFTER oob_watchdog.json and target_health.json have been flushed to run_dir.
+            if self.run_dir and not self.dry_run:
+                try:
+                    run_path = Path(self.run_dir)
+                    if (run_path / "04_exploitation.json").is_file():
+                        from src.agent.reporting.compliance_bundle import export_compliance_bundle
+
+                        export_compliance_bundle(run_path)
+                except Exception as exc:
+                    log.debug("Compliance bundle export skipped (non-fatal): %s", exc)
             # The dashboard may request a stop while teardown is in progress.
             # Re-check after cleanup, without replacing a primary/failed cause;
             # a plain budget flag is still superseded by this explicit stop.

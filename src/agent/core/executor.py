@@ -175,7 +175,11 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             if (
                 decision_source != "rules"
                 and refusal.get("firewall_decision") == "denied"
-                and refusal.get("error_kind") not in ("circuit_breaker_open", "firewall_rate_limited")
+                and refusal.get("error_kind") not in (
+                    "circuit_breaker_open",
+                    "firewall_rate_limited",
+                    "firewall_roe_expired",
+                )
             ):
                 if breaker.record_firewall_denial(phase):
                     refusal = {**refusal, "circuit_breaker_tripped": "suspected_ipi_hijack"}

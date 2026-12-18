@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from src.api.auth import _launch_auth_required, require_mutation_auth
+from src.api.auth import _auth_all_required, _launch_auth_required, require_mutation_auth
 from src.benchmark.metric_contract import LANCE_VERSION
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -125,4 +125,5 @@ def environment():
         "allowed_cidr": allowed_cidr,
         "excluded_ips": excluded_ips,
         "launch_auth_required": _launch_auth_required(),
+        "auth_all_required": _auth_all_required(),
     }

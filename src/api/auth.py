@@ -125,13 +125,36 @@ def _launch_auth_required() -> bool:
     }
 
 
-def require_mutation_auth(request: Request) -> None:
-    """Scenario launches are public by default.
+def _auth_all_required() -> bool:
+    """Whether ALL API endpoints (including sensitive GETs) require admin auth."""
+    return (os.environ.get("LANCE_REQUIRE_AUTH_ALL", "") or "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
 
-    Set ``LANCE_REQUIRE_LAUNCH_AUTH`` to require admin auth on launches too — the
-    right posture when the dashboard is reachable beyond a trusted operator (e.g.
-    a partner-operated host). Default off keeps existing behaviour.
+
+_AUTH_ALL_EXEMPT_PATHS = frozenset({
+    "/",
+    "/v2",
+    "/api/environment",
+    "/api/admin/session",
+    "/api/admin/session/",
+})
+
+
+def require_mutation_auth(request: Request) -> None:
+    """Enforce admin auth on mutations (and optionally launches or all GETs).
+
+    - Default: mutations require admin auth; scenario launches and GETs are public.
+    - ``LANCE_REQUIRE_LAUNCH_AUTH=1``: launches also require admin auth.
+    - ``LANCE_REQUIRE_AUTH_ALL=1``: all routes (including GET reports/SARIF/ZIP)
+      require admin auth, except ``/``, ``/v2``, ``/api/environment``, and
+      ``/api/admin/session`` (plus CORS preflight ``OPTIONS``).
     """
+    if _auth_all_required():
+        if request.method == "OPTIONS" or request.url.path in _AUTH_ALL_EXEMPT_PATHS:
+            return
+        require_admin_auth(request)
+        return
     if (
         request.method == "POST"
         and request.url.path in {"/api/pipeline/start", "/api/pipeline/batch"}
