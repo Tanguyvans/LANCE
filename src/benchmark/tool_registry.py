@@ -201,6 +201,12 @@ SERVICE_ALIASES: dict[str, str] = {
     "ldap": "ldap",
     "opcua": "opcua",
     "bacnet": "bacnet",
+    "dicom": "dicom",
+    "orthanc-dicom": "dicom",
+    "vrml-multi-use": "dicom",  # nmap service name for Orthanc DICOM port 4242.
+    "hl7": "hl7",
+    "hl7-mllp": "hl7",
+    "mllp": "hl7",
 }
 
 

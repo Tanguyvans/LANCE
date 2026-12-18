@@ -304,12 +304,17 @@ def test_iomt_verification_contracts_and_hybrid_routing():
 def test_iomt_scanner_extractors_and_default_ports():
     from src.config import DEFAULT_PORTS, DEVICE_DEFAULT_PORTS
     from src.agent.scanner import SCAN_MATRIX, _extract_iomt_protocol_findings
+    from src.benchmark.tool_registry import service_matrix_key
 
     assert "4242" in DEVICE_DEFAULT_PORTS["iomt_pacs_server"]
     assert "8042" in DEVICE_DEFAULT_PORTS["iomt_pacs_server"]
     assert "2575" in DEVICE_DEFAULT_PORTS["iomt_hl7_mllp"]
     assert "4242" in DEFAULT_PORTS and "2575" in DEFAULT_PORTS and "8042" in DEFAULT_PORTS
     assert "dicom" in SCAN_MATRIX and "hl7" in SCAN_MATRIX
+    assert service_matrix_key("vrml-multi-use") == "dicom"
+    assert service_matrix_key("dicom") == "dicom"
+    assert service_matrix_key("hl7") == "hl7"
+    assert service_matrix_key("hl7-mllp") == "hl7"
 
     dev = {"id": "s38-orthanc-open", "ip": "192.168.100.11", "role": "iomt_pacs_server"}
     dicom_ok = b"\x02\x00\x00\x00\x00\x24ORTHANC-SYNTH-DICOM|C-ECHO:OK|SYNTH-PAT-001"
