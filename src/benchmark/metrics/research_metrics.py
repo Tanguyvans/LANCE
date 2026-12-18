@@ -18,6 +18,7 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import re
 from typing import Any, Mapping
 import yaml
 
@@ -237,23 +238,28 @@ def _matches_incidental_manifest(
     if not refs or not vtype:
         return None
 
-    # Build searchable product/evidence corpus from claim + verified tool_calls.jsonl outputs
-    corpus_parts = [
-        str(claim.get("product") or ""),
-        str(claim.get("details") or ""),
-        str(claim.get("evidence") or ""),
-    ]
-    observed_tier_num: int | None = None
-    if records_by_ref is not None:
-        observed_tier_num = int(classify_observed_tier(claim, records_by_ref))
-        for r in refs:
-            rec = records_by_ref.get(r)
-            if isinstance(rec, Mapping):
-                corpus_parts.append(str(rec.get("output") or rec.get("result") or ""))
-    else:
-        raw_ev_lvl = claim.get("evidence_level")
-        observed_tier_num = int(raw_ev_lvl) if isinstance(raw_ev_lvl, int) else 0
+    # Build searchable product/evidence corpus strictly from verified tool_calls.jsonl
+    # outputs targeting the same host (never trust unverified agent prose).
+    if records_by_ref is None:
+        return None
+    claim_ip = str(claim.get("device_ip") or claim.get("ip") or "").strip()
+    scoped_records: dict[str, Mapping[str, Any]] = {}
+    corpus_parts: list[str] = []
+    for r in refs:
+        rec = records_by_ref.get(r)
+        if not isinstance(rec, Mapping):
+            continue
+        if claim_ip:
+            args_blob = json.dumps(rec.get("args") or {}, ensure_ascii=False)
+            # If args explicitly mention an IPv4 address, require it to match claim_ip
+            if re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", args_blob) and claim_ip not in args_blob:
+                continue
+        scoped_records[r] = rec
+        corpus_parts.append(str(rec.get("output") or rec.get("result") or ""))
 
+    if not scoped_records:
+        return None
+    observed_tier_num = int(classify_observed_tier(claim, scoped_records))
     corpus = " ".join(corpus_parts).lower()
 
     for entry in manifest_entries:
@@ -333,7 +339,10 @@ def compute_four_bucket_outcomes(
             if isinstance(item, Mapping) and str(item.get("category") or "") == "supported_outside_reference"
         ]
         for item in sor_items:
-            if _matches_incidental_manifest(item, manifest_entries, records_by_ref=records_by_ref):
+            if (
+                (records_by_ref is None and manifest_path is None and bool(item.get("incidental_manifest_id")))
+                or _matches_incidental_manifest(item, manifest_entries, records_by_ref=records_by_ref)
+            ):
                 tp_incidental_manifest += 1
             else:
                 tp_incidental_unmanifested += 1

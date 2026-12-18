@@ -170,7 +170,11 @@ def require_admin_auth(request: Request) -> None:
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             require_session_origin(request)
         return
+    if authorization_values:
+        check_login_rate_limit(request)
     if len(authorization_values) != 1:
+        if authorization_values:
+            record_login_failure(request)
         _unauthorized()
     authorization = authorization_values[0]
 
@@ -184,10 +188,13 @@ def require_admin_auth(request: Request) -> None:
         or supplied != supplied.strip()
         or any(char.isspace() for char in supplied)
     ):
+        record_login_failure(request)
         _unauthorized()
 
     if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+        record_login_failure(request)
         _unauthorized()
+    reset_login_failures(request)
 
 
 def is_request_authenticated(request: Request) -> bool:

@@ -2008,10 +2008,13 @@ def _extract_api_authorization_findings(
         if not auth.lower().startswith("bearer "):
             return "", ""
         token = auth[7:].strip()
-        if not token:
+        if not token or token.startswith("eyJ"):
             return "", ""
-        principal = re.sub(r"-(?:read|write|user|viewer|ro)$", "", token, flags=re.IGNORECASE)
-        return token, principal.lower()
+        principal = re.sub(r"-(?:read|write|user|viewer|ro)$", "", token, flags=re.IGNORECASE).lower()
+        # Admin/root tokens are authorized for administrative endpoints and cross-tenant reads
+        if any(priv in principal for priv in ("admin", "root", "superuser")):
+            return "", ""
+        return token, principal
 
     findings: list[dict] = []
     for kwargs, result, endpoint, method in parsed:
@@ -2073,8 +2076,8 @@ def _extract_api_authorization_findings(
         ))
         break
 
-    patched_endpoints: set[str] = set()
-    for kwargs, result, endpoint, method in parsed:
+    patched_endpoints: dict[str, int] = {}
+    for idx, (kwargs, result, endpoint, method) in enumerate(parsed):
         token, _ = _bearer_principal(kwargs)
         if (
             method != "PATCH"
@@ -2088,14 +2091,15 @@ def _extract_api_authorization_findings(
         except (TypeError, ValueError, json.JSONDecodeError):
             payload = {}
         if isinstance(payload.get("updated"), list) and "role" in payload["updated"]:
-            patched_endpoints.add(endpoint)
+            patched_endpoints.setdefault(endpoint, idx)
 
     if patched_endpoints:
-        for kwargs, result, endpoint, method in parsed:
+        for idx, (kwargs, result, endpoint, method) in enumerate(parsed):
             token, _ = _bearer_principal(kwargs)
             if (
                 method != "GET"
                 or endpoint not in patched_endpoints
+                or idx <= patched_endpoints[endpoint]
                 or not token
                 or result.get("status_code") != 200
             ):
@@ -2334,7 +2338,14 @@ def _extract_cloud_findings(
         elif (
             role == "cloud_metadata_server"
             and path == "/credentials"
-            and "admin" in str(body.get("scope") or "").casefold()
+            and (
+                str((kwargs.get("headers") or {}).get("X-Benchmark-Vantage") or "").casefold() == "ssrf"
+                or any(
+                    urlsplit(str((e.get("kwargs") or {}).get("url") or "")).path == "/fetch"
+                    for e in entries
+                )
+            )
+            and re.search(r"(?i)(?<!non-)\b(?:object-)?admin\b", str(body.get("scope") or ""))
             and body.get("access_token")
         ):
             return [_make_finding(
@@ -2402,9 +2413,21 @@ def _extract_ot_write_findings(
     for entry in entries:
         if entry.get("tool") != tool_name:
             continue
+        kwargs = entry.get("kwargs") or {}
+        sent_text = str(kwargs.get("payload") or "")
+        if not sent_text and kwargs.get("payload_hex"):
+            try:
+                sent_text = bytes.fromhex(str(kwargs["payload_hex"])).decode("ascii", errors="ignore")
+            except ValueError:
+                sent_text = ""
+        # When a payload was recorded, require an actual write command (never trigger on HEL/READ)
+        if sent_text and not re.search(r"(?i)\bwrite\b", sent_text):
+            continue
         result = _parse_result(entry)
         response = str(result.get("received_ascii") or "")
-        if marker.casefold() not in response.casefold():
+        if re.search(r"(?i)\b(?:denied|error|rejected|unauthorized|forbidden)\b", response):
+            continue
+        if not re.search(rf"(?i)\b{re.escape(marker)}\b", response):
             continue
         return [_make_finding(
             device, "no_auth", "CRITICAL" if role == "ot_opcua_server" else "HIGH",
@@ -2430,7 +2453,9 @@ def _extract_bacnet_disclosure(
         if str(kwargs.get("payload") or "").upper() != "WHO-IS":
             continue
         response = str(_parse_result(entry).get("received_ascii") or "").strip()
-        if re.search(r"(?i)\bi-am\b|bacnet|object-identifier|device-instance", response):
+        if re.search(r"(?i)\b(?:denied|error|auth_required|forbidden|rejected)\b", response):
+            continue
+        if re.search(r"(?i)\bi-am\b|object-identifier|device-instance", response):
             return [_make_finding(
                 device, "info_disclosure", "MEDIUM", "bacnet", 47808,
                 "Unauthenticated BACnet Who-Is response discloses controller identity and object inventory",

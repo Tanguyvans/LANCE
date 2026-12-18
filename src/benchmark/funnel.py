@@ -93,6 +93,7 @@ def unavailable_stage(reason: str) -> dict:
     return {"available": False, "reason": reason, **{key: None for key in (
         "predictions", "true_positives", "false_positives", "false_negatives",
         "precision", "recall", "f1", "ground_truth_matches", "invalid_evidence",
+        "incidental_manifest_excluded",
     )}}
 
 

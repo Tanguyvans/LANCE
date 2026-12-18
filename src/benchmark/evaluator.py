@@ -3020,11 +3020,22 @@ def evaluate(
         matches_incidental_manifest,
     )
     incidental_manifest = load_known_incidental_manifest()
-    records_by_ref = {
-        str(rec.get("_evidence_ref") or rec.get("evidence_ref") or ""): rec
-        for rec in (tool_calls or [])
-        if isinstance(rec, dict) and (rec.get("_evidence_ref") or rec.get("evidence_ref"))
-    }
+    # Uniquely index tool records by _evidence_ref / evidence_ref / call_id (fail-closed on collisions)
+    records_by_ref: dict[str, dict] = {}
+    _dup_refs: set[str] = set()
+    for rec in (tool_calls or []):
+        if not isinstance(rec, dict):
+            continue
+        for ref_key in ("_evidence_ref", "evidence_ref", "call_id"):
+            ref_val = str(rec.get(ref_key) or "").strip()
+            if not ref_val:
+                continue
+            if ref_val in records_by_ref and records_by_ref[ref_val] is not rec:
+                _dup_refs.add(ref_val)
+            else:
+                records_by_ref[ref_val] = rec
+    for dup in _dup_refs:
+        records_by_ref.pop(dup, None)
     def _is_manifest_incidental(claim: dict) -> str | None:
         return matches_incidental_manifest(claim, incidental_manifest, records_by_ref=records_by_ref)
 

@@ -7,18 +7,20 @@ router = APIRouter()
 
 @router.post("")
 def login(request: Request, response: Response):
+    # Verify same-origin + CSRF header BEFORE checking credentials or recording
+    # login failures so a cross-origin CSRF POST cannot lock out an admin IP.
+    auth.require_session_origin(request)
+    if not auth._server_token():
+        raise HTTPException(
+            status_code=503,
+            detail="Authentification administrateur non configurée (LANCE_ADMIN_TOKEN manquant).",
+        )
     auth.check_login_rate_limit(request)
     # Login always requires the key, not an existing cookie (no silent renewal).
-    try:
-        if not request.headers.get("authorization"):
-            auth._unauthorized()
-        auth.require_admin_auth(request)
-    except HTTPException as exc:
-        if exc.status_code == 401:
-            auth.record_login_failure(request)
-        raise
-    auth.require_session_origin(request)
-    auth.reset_login_failures(request)
+    if not request.headers.get("authorization"):
+        auth.record_login_failure(request)
+        auth._unauthorized()
+    auth.require_admin_auth(request)
     session_id = auth.create_session(auth._server_token())
     auth.revoke_session(request)
     response.set_cookie(auth.SESSION_COOKIE, session_id, max_age=auth.SESSION_TTL,

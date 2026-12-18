@@ -4258,7 +4258,7 @@ function bmContractCompatible(s) {
 function closeModal(e) {
   if (e && e.target !== document.getElementById('modal-overlay')) return;
   const overlay = document.getElementById('modal-overlay');
-  if (overlay && overlay.dataset.lockClose === '1') return;
+  if (overlay && overlay.dataset && overlay.dataset.lockClose === '1') return;
   _mgr.openVersion += 1;
   _mgr.managerOpen = false;
   // Never leave a provider-admin credential in the DOM or page memory when
@@ -4267,6 +4267,7 @@ function closeModal(e) {
   const adminTokenField = document.getElementById('mgr-admin-token');
   if (adminTokenField) adminTokenField.value = '';
   resetScrollPosition(document.getElementById('modal-body'));
+  _adminLoginModalOpen = false;
   overlay.classList.remove('open');
   if (overlay._prevFocus) { overlay._prevFocus.focus(); overlay._prevFocus = null; }
 }
@@ -4979,6 +4980,15 @@ function openAdminLoginModal({ required = false, onSuccess = null } = {}) {
   const form = document.getElementById('lance-admin-login-form');
   const input = document.getElementById('lance-admin-login-key');
   const errEl = document.getElementById('lance-admin-login-err');
+  const submitBtn = document.getElementById('lance-admin-login-submit');
+  const closeBtn = document.getElementById('modal-close');
+  if (required) {
+    overlay.dataset.lockClose = '1';
+    if (closeBtn) closeBtn.style.display = 'none';
+  } else {
+    delete overlay.dataset.lockClose;
+    if (closeBtn) closeBtn.style.display = '';
+  }
   if (input) input.focus();
   if (form) {
     form.addEventListener('submit', async (ev) => {
@@ -4986,6 +4996,7 @@ function openAdminLoginModal({ required = false, onSuccess = null } = {}) {
       const token = (input ? input.value : '').trim();
       if (!token) return;
       errEl.textContent = '';
+      if (submitBtn) submitBtn.disabled = true;
       try {
         const res = await fetch('/api/admin/session', {
           method: 'POST',
@@ -4999,6 +5010,7 @@ function openAdminLoginModal({ required = false, onSuccess = null } = {}) {
         if (res.ok) {
           _adminLoginModalOpen = false;
           delete overlay.dataset.lockClose;
+          if (closeBtn) closeBtn.style.display = '';
           overlay.classList.remove('open');
           if (typeof onSuccess === 'function') await onSuccess();
           return;
@@ -5014,11 +5026,10 @@ function openAdminLoginModal({ required = false, onSuccess = null } = {}) {
       } catch (e) {
         if (input) input.value = '';
         errEl.textContent = `Erreur réseau : ${e.message || e}`;
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
-  }
-  if (required) {
-    overlay.dataset.lockClose = '1';
   }
 }
 
