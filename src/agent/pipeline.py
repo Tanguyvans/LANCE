@@ -109,6 +109,8 @@ class Pipeline(
         comparison_unlimited: bool = False,  # Opt-in reserved for the guided public pair controller.
         unlimited_device_timeout: bool = False,  # Interactive runs: no per-device analysis deadline.
         hybrid_routing: bool = False,  # Enable Phase 3/4 Fast-Path deterministic + Deep-Path LLM routing.
+        roe_policy: dict | None = None,  # Verified Ed25519 signed RoE policy from src.agent.roe.verify_roe()
+        camel_isolation: bool = False,  # Opt-in Dual-LLM / CaMeL provenance isolation for untrusted outputs
     ):
         from src.agent.audit_experiment import validate_configuration
         self.rules_scenario_audit = (
@@ -187,7 +189,17 @@ class Pipeline(
         self.scenario_initial_credentials: list[dict] = []
         self.blind = blind
         self.target_network = target_network
-        self.excluded_ips = list(excluded_ips or [])
+        self.roe_policy = dict(roe_policy) if isinstance(roe_policy, dict) else None
+        self.camel_isolation = bool(
+            camel_isolation
+            or (os.environ.get("LANCE_CAMEL_ISOLATION", "") or "").strip().lower() in {"1", "true", "yes", "on"}
+        )
+        merged_excluded = list(excluded_ips or [])
+        if self.roe_policy:
+            for item in self.roe_policy.get("excluded_ips") or []:
+                if item not in merged_excluded:
+                    merged_excluded.append(item)
+        self.excluded_ips = merged_excluded
         self.audit_topology = audit_topology
         self.max_tool_calls = max_tool_calls
         self._tool_call_count = 0
@@ -234,6 +246,8 @@ class Pipeline(
                                           max_cost_usd=self.max_cost_usd)
         self.tracker.execution_metrics = True
         self.context: dict = {}
+        if self.roe_policy is not None:
+            self.context["roe"] = self.roe_policy
         # Set by run(); shared with phase workers so a dashboard stop request
         # can cancel queued work instead of waiting for the whole phase.
         self._stop_event = None
@@ -718,6 +732,12 @@ class Pipeline(
         session_id = getattr(self.execution_context, "session_id", None)
         if session_id:
             run_meta["session_id"] = session_id
+        if self.camel_isolation:
+            run_meta["camel_isolation"] = True
+        if self.roe_policy is not None:
+            from src.agent.roe import archive_roe
+
+            run_meta.update(archive_roe(self.run_dir, self.roe_policy))
         (self.run_dir / "run_meta.json").write_text(json.dumps(run_meta, indent=2))
 
         if stream_callback:

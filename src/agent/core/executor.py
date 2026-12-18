@@ -211,6 +211,12 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         )
         archive(result, signals=signals)
         if name not in _NON_NETWORK_TOOLS:
+            if getattr(run, "camel_isolation", False):
+                from src.agent.core.provenance import FREE_TEXT_NETWORK_TOOLS, quarantine_extract
+
+                if name in FREE_TEXT_NETWORK_TOOLS:
+                    q_llm = getattr(run, "quarantined_llm", None)
+                    return quarantine_extract(name, result, quarantined_llm=q_llm)
             from src.agent.core.circuit_breaker import sanitize_tool_result
 
             return sanitize_tool_result(result)

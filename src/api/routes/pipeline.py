@@ -189,6 +189,8 @@ class StartRequest(BaseModel):
     excluded_vulns: list[str] | None = None  # vuln IDs to exclude from GT
     execution_profile: Literal["auto", "compact", "full"] = "auto"
     hybrid_routing: bool = False
+    camel_isolation: bool = False
+    roe_signed: dict[str, Any] | str | None = None
     submitted_by: str | None = None
     enqueue_if_busy: bool = False
 
@@ -466,6 +468,14 @@ def _pipeline_thread(req: StartRequest):
             not _is_audit_mode()
             and not (req.target_network is not None and req.scenario_id is None and custom_config is None)
         )
+        roe_policy = None
+        if req.roe_signed is not None:
+            from src.agent.roe import validate_target_against_roe, verify_roe
+
+            roe_policy = verify_roe(req.roe_signed)
+            if req.target_network:
+                validate_target_against_roe(req.target_network, roe_policy)
+
         pipeline = make_runner(
             req.runner_kind,
             provider=provider,
@@ -482,6 +492,8 @@ def _pipeline_thread(req: StartRequest):
             blind=req.blind,
             execution_profile=req.execution_profile,
             hybrid_routing=req.hybrid_routing if req.runner_kind == "lance" else False,
+            camel_isolation=req.camel_isolation if req.runner_kind == "lance" else False,
+            roe_policy=roe_policy,
             max_tool_calls=req.max_tool_calls if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline"} else None,
             max_duration_s=req.max_duration_s if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline"} else None,
             # Interactive launches are not bounded by the per-device analysis
@@ -817,6 +829,29 @@ async def start_pipeline(req: StartRequest):
                     detail="An authorized IPv4 address or CIDR subnet is required (e.g. 192.168.50.0/24 or 10.0.0.5/32).",
                 )
             req.auto_teardown = False
+    roe_required = (os.environ.get("LANCE_REQUIRE_SIGNED_ROE", "") or "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    if roe_required and req.roe_signed is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Signed RoE (roe_signed) is required when LANCE_REQUIRE_SIGNED_ROE=1.",
+        )
+    if req.roe_signed is not None:
+        from src.agent.roe import RoEValidationError, validate_target_against_roe, verify_roe
+
+        try:
+            roe_policy = verify_roe(req.roe_signed)
+            if req.target_network:
+                validate_target_against_roe(req.target_network, roe_policy)
+        except RoEValidationError as exc:
+            raise HTTPException(status_code=403, detail=f"Signed RoE rejected: {exc}") from exc
+        merged_ex = list(req.excluded_ips or [])
+        for ex in roe_policy.get("excluded_ips") or []:
+            if ex not in merged_ex:
+                merged_ex.append(ex)
+        req.excluded_ips = merged_ex
+
     if req.target_network:
         from src.agent.network_scope import merge_and_validate_scope
         try:
