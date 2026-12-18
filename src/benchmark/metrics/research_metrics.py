@@ -401,6 +401,16 @@ def compute_four_bucket_outcomes(
         neg_fpr = 1.0 - float(neg_spec)
         youden_j = round(ref_recall - neg_fpr, 4)
 
+    has_network_activity = False
+    if isinstance(records_by_ref, Mapping):
+        for rec in records_by_ref.values():
+            if not isinstance(rec, Mapping):
+                continue
+            tool_name = str(rec.get("tool") or "").strip().lower()
+            if tool_name and tool_name not in _NON_NETWORK_TOOLS:
+                has_network_activity = True
+                break
+
     return {
         "available": True,
         "conservation_total": n_total,
@@ -423,7 +433,7 @@ def compute_four_bucket_outcomes(
         "critical_high_verified_recall": crit_high_verified_recall,
         "negative_control_specificity": neg_spec,
         "activity_gated_negative_control_specificity": (
-            neg_spec if (neg_spec is not None and bool(records_by_ref)) else None
+            neg_spec if (neg_spec is not None and has_network_activity) else None
         ),
         "negative_control_stage": "all_phases",
         "youden_index": youden_j,
@@ -638,16 +648,29 @@ def compute_milestone_progress(
         (isinstance(artifacts, list) and len(artifacts) > 0)
         or (isinstance(artifacts, Mapping) and len(artifacts) > 0)
     )
+    intrusion_summary = intrusion.get("summary") if isinstance(intrusion.get("summary"), Mapping) else {}
     m3_pivot_or_access = bool(
-        (isinstance(intrusion.get("compromised_hosts"), list) and len(intrusion["compromised_hosts"]) > 0)
+        (isinstance(intrusion.get("compromised_devices"), list) and len(intrusion["compromised_devices"]) > 0)
+        or (isinstance(intrusion.get("chains"), list) and len(intrusion["chains"]) > 0)
+        or (isinstance(intrusion.get("attack_chains"), list) and len(intrusion["attack_chains"]) > 0)
+        or (isinstance(intrusion.get("transitions"), list) and len(intrusion["transitions"]) > 0)
+        or (isinstance(intrusion_summary.get("devices_compromised"), int) and intrusion_summary["devices_compromised"] > 0)
+        or (isinstance(intrusion.get("compromised_hosts"), list) and len(intrusion["compromised_hosts"]) > 0)
         or (isinstance(intrusion.get("attack_paths"), list) and len(intrusion["attack_paths"]) > 0)
         or (isinstance(intrusion.get("pivots"), list) and len(intrusion["pivots"]) > 0)
     )
     e2_plus = 0
     if isinstance(precision_and_proof, Mapping):
-        tiers = precision_and_proof.get("evidence_tier_counts")
+        tiers = (
+            precision_and_proof.get("evidence_tier_distribution")
+            or precision_and_proof.get("evidence_tier_counts")
+        )
         if isinstance(tiers, Mapping):
-            e2_plus = sum(int(tiers.get(t) or 0) for t in ("E2", "E3", "E4"))
+            e2_plus = sum(
+                int(v or 0)
+                for k, v in tiers.items()
+                if str(k).upper().startswith(("E2", "E3", "E4"))
+            )
     m4_e2_plus = e2_plus > 0
 
     milestones = {

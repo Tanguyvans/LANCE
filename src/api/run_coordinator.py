@@ -129,11 +129,16 @@ class RunCoordinator:
     def publish(self, state: dict[str, Any], event: dict, *, track_progress: bool = True) -> None:
         self.enqueue(state, event)
         event_type = event.get("type")
-        if event_type not in {"__done__", "ping", "text_chunk"}:
-            recent = state.setdefault("recent_events", [])
-            recent.append(event)
-            if len(recent) > self.MAX_RECENT_EVENTS:
-                del recent[:-self.MAX_RECENT_EVENTS]
+        with self.lock:
+            if event_type == "oob_heartbeat":
+                state["last_oob_heartbeat"] = dict(event)
+            elif event_type == "oob_trip":
+                state["oob_trip"] = dict(event)
+            if event_type not in {"__done__", "ping", "text_chunk", "oob_heartbeat"}:
+                recent = state.setdefault("recent_events", [])
+                recent.append(event)
+                if len(recent) > self.MAX_RECENT_EVENTS:
+                    del recent[:-self.MAX_RECENT_EVENTS]
         if not track_progress:
             return
         if event_type == "phase_start":

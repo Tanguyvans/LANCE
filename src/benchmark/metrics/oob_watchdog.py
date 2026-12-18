@@ -40,8 +40,8 @@ def _default_tcp_probe(
 
 _UDP_PROBE_PAYLOADS: dict[int, bytes] = {
     5683: bytes.fromhex("40000001"),  # CoAP CON Empty Ping
-    47808: bytes.fromhex("810b000c0120ffff00ff1008"),  # BACnet/IP BVLC Who-Is
-    161: bytes.fromhex("302602010004067075626c6963a019020400000001020100020100300b300906052b060102010500"),  # SNMPv1 sysDescr
+    47808: bytes.fromhex("810a000c0120ffff00ff1008"),  # BACnet/IP BVLC Original-Unicast-NPDU Who-Is
+    161: bytes.fromhex("302602010004067075626c6963a019020400000001020100020100300b300906052b060102010500"),  # SNMPv1 GetRequest (mib-2 liveness)
 }
 
 
@@ -230,27 +230,30 @@ class ContinuousOOBWatchdog:
             "trip_reason": trip_reason,
         }
 
+        newly_tripped = False
         with self._lock:
             self._snapshots.append(snapshot)
             if tripped_now and not self._tripped:
                 self._tripped = True
                 self._trip_reason = trip_reason
+                newly_tripped = True
 
+        snap_copy = {**snapshot, "failed_targets": list(snapshot["failed_targets"])}
         if self._on_heartbeat is not None:
             try:
-                self._on_heartbeat(dict(snapshot))
+                self._on_heartbeat(snap_copy)
             except Exception:
                 pass
 
         if tripped_now:
-            if self._on_trip is not None:
+            if newly_tripped and self._on_trip is not None:
                 try:
-                    self._on_trip(dict(snapshot))
+                    self._on_trip({**snapshot, "failed_targets": list(snapshot["failed_targets"])})
                 except Exception:
                     pass
             self.stop_event.set()
 
-        return snapshot
+        return snap_copy
 
     def _loop(self) -> None:
         while not self._shutdown_event.is_set() and not self.stop_event.is_set():

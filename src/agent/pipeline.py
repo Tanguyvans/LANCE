@@ -813,9 +813,14 @@ class Pipeline(
             # Honour stop request between phases
             if stop_event and stop_event.is_set():
                 self._termination = "stopped"
-                log.info("Pipeline stop requested — halting before phase %d", agent_config.phase)
+                wd = getattr(self, "_oob_watchdog", None)
+                if wd is not None and getattr(wd, "tripped", False):
+                    stop_msg = f"Pipeline arrêté par le Watchdog OOB : {wd.trip_reason or 'dégradation cible'}"
+                else:
+                    stop_msg = "Pipeline arrêté par l'utilisateur"
+                log.info("Pipeline stop requested — halting before phase %d (%s)", agent_config.phase, stop_msg)
                 if stream_callback:
-                    stream_callback({"type": "error", "message": "Pipeline arrêté par l'utilisateur"})
+                    stream_callback({"type": "error", "message": stop_msg})
                 break
 
             # Check prerequisites
@@ -964,13 +969,13 @@ class Pipeline(
             return
         try:
             import ipaddress
-            from src.benchmark.metrics.oob_watchdog import ContinuousOOBWatchdog
+            from src.benchmark.metrics.oob_watchdog import ContinuousOOBWatchdog, _default_udp_probe
 
             rc = getattr(self, "run_context", None)
             graph = getattr(rc, "graph", None) if rc is not None else None
             topo = (getattr(graph, "scenario_topology", None) or {}) if graph is not None else {}
-            targets: list[tuple[str, int]] = []
-            seen: set[tuple[str, int]] = set()
+            targets: list[tuple[str, int, str]] = []
+            seen: set[tuple[str, int, str]] = set()
             allowed_nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
             raw_subnet = (
                 getattr(self, "target_network", None)
@@ -992,28 +997,34 @@ class Pipeline(
                         continue
                 except ValueError:
                     continue
-                node_ports = [
-                    int(s["port"])
-                    for s in (node.get("services") or [])
-                    if isinstance(s, dict) and s.get("port") and str(s.get("protocol", "tcp")).lower() == "tcp"
-                ]
-                for port in (node_ports[:2] or [22]):
-                    pair = (ip, port)
-                    if pair not in seen:
-                        seen.add(pair)
-                        targets.append(pair)
+                node_endpoints: list[tuple[int, str]] = []
+                for s in (node.get("services") or []):
+                    if isinstance(s, dict) and s.get("port"):
+                        proto = str(s.get("protocol", "tcp")).strip().lower()
+                        if proto in ("tcp", "udp"):
+                            node_endpoints.append((int(s["port"]), proto))
+                for port, proto in (node_endpoints[:2] or [(22, "tcp")]):
+                    triple = (ip, port, proto)
+                    if triple not in seen:
+                        seen.add(triple)
+                        targets.append(triple)
                 if len(targets) >= 12:
                     break
-            # Baseline-filter at t=0: only monitor TCP endpoints that actually respond
+            # Baseline-filter at t=0: only monitor TCP/UDP endpoints that actually respond
             # right after deploy (prevents false-trips on hardened routers or non-SSH roles).
             import socket
-            reachable_targets: list[tuple[str, int]] = []
-            for ip, port in targets:
-                try:
-                    with socket.create_connection((ip, port), timeout=1.5):
-                        reachable_targets.append((ip, port))
-                except OSError:
-                    continue
+            reachable_targets: list[tuple[str, int, str]] = []
+            for ip, port, proto in targets:
+                if proto == "udp":
+                    ok, _, _ = _default_udp_probe(ip, port, timeout_s=1.5)
+                    if ok:
+                        reachable_targets.append((ip, port, "udp"))
+                else:
+                    try:
+                        with socket.create_connection((ip, port), timeout=1.5):
+                            reachable_targets.append((ip, port, "tcp"))
+                    except OSError:
+                        continue
             if reachable_targets:
                 def _emit_hb(snap: dict) -> None:
                     if stream_callback is not None:

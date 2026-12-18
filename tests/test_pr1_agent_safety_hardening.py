@@ -256,6 +256,6 @@ def test_oob_watchdog_uses_target_network_instead_of_hardcoded_subnet():
         pipe._start_oob_watchdog(stop_event)
 
     assert started.get("started") is True
-    assert started["targets"] == [("192.168.88.10", 80)]
+    assert started["targets"] == [("192.168.88.10", 80, "tcp")]
     assert started["interval_s"] == 15.0
     assert started["consecutive_failures_to_trip"] == 2

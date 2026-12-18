@@ -4541,6 +4541,14 @@ function addLog(ev) {
     if (ev.output_truncated === true) text += ev.log_file
       ? '\nExtrait limité ; la sortie complète est dans le journal du run.'
       : '\nExtrait de sortie limité ; journal complet indisponible.';
+  } else if (t === 'oob_trip') {
+    text = `🛑 ${ev.message || 'Watchdog OOB déclenché'}`;
+    failed = true;
+  } else if (t === 'oob_heartbeat') {
+    if (Array.isArray(ev.failed_targets) && ev.failed_targets.length > 0) {
+      text = `⚠ OOB dégradé (${ev.healthy ?? 0}/${ev.checked ?? 0}) : ${ev.failed_targets.join(', ')}`;
+      failed = true;
+    }
   }
 
   if (!text) return;
