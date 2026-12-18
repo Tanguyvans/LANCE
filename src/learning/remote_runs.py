@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 from datetime import datetime, timezone
@@ -20,18 +21,25 @@ IMPORTABLE_FILES = (
     "scenario_meta.json",
     "run_meta.json",
     "01_graph_evidence.json",
+    "02_recon.md",
     "02_recon_evidence.json",
     "03_vuln_analysis.json",
     "03_vuln_analysis_raw.json",
     "04_exploitation.json",
+    "04_artifact_store.json",
     "05_intrusion.json",
     "cost_summary.json",
     "tool_calls.jsonl",
     "deliverable_attempts.jsonl",
     "model_outputs.jsonl",
+    "target_health.json",
+    "oob_watchdog.json",
     "06_report.md",
     "06_report_analysis_context.json",
     "06_report_analysis.md",
+    "06_remediation.sarif",
+    "06_choke_points.json",
+    "roe_signed.json",
 )
 REQUIRED_FILES = frozenset({"scenario_meta.json", "03_vuln_analysis.json"})
 
@@ -44,11 +52,12 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _request_json(url: str, *, timeout: float) -> Any:
-    request = Request(
-        url,
-        headers={"Accept": "application/json", "User-Agent": "LANCE-learning-import/1"},
-    )
+def _request_json(url: str, *, timeout: float, auth_token: str | None = None) -> Any:
+    headers = {"Accept": "application/json", "User-Agent": "LANCE-learning-import/1"}
+    token = auth_token if auth_token is not None else (os.environ.get("LANCE_ADMIN_TOKEN") or "").strip() or None
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(url, headers=headers)
     try:
         with urlopen(request, timeout=timeout) as response:
             if response.status != 200:
@@ -163,6 +172,7 @@ def import_runs(
     *,
     timeout: float = 30.0,
     overwrite: bool = False,
+    auth_token: str | None = None,
 ) -> dict[str, Any]:
     """Create a local snapshot of selected remote run artifacts."""
     base_url = _normalise_base_url(base_url)
@@ -196,6 +206,7 @@ def import_runs(
                 payload = _request_json(
                     f"{base_url}/api/runs/{quote(run_id, safe='')}/{quote(filename, safe='')}",
                     timeout=timeout,
+                    auth_token=auth_token,
                 )
                 if not isinstance(payload, dict) or payload.get("filename") != filename:
                     raise RemoteImportError(

@@ -50,18 +50,36 @@ EXPERT_INSTRUCTIONS = {
         "failed, blocked, and successful attempts; never invent access or data."
     ),
 }
+from src.agent.vuln_taxonomy import (
+    CANONICAL_TYPES,
+    NOISE_TYPES,
+    VULN_TYPE_ALIASES,
+    canonicalize as canonicalize_vuln_type,
+)
+
 TYPE_BY_CATEGORY = {
-    "default_credentials": "default_credentials",
+    **{t: t for t in sorted(CANONICAL_TYPES)},
+    **VULN_TYPE_ALIASES,
     "no_authentication": "no_auth",
-    "data_exposure": "data_exposure",
-    "misconfiguration": "misconfiguration",
-    "insecure_update": "insecure_update",
 }
 PORT_BY_TYPE = {
     "default_credentials": 3306,
     "no_auth": 1880,
     "data_exposure": 80,
     "misconfiguration": 22,
+    "broken_access_control": 80,
+    "code_injection": 80,
+    "privilege_escalation": 22,
+    "weak_cipher": 443,
+    "terrapin": 22,
+    "version_leak": 80,
+    "insecure_protocol": 21,
+    "network_exposure": 502,
+    "known_cve": 80,
+    "directory_listing": 80,
+    "info_disclosure": 80,
+    "missing_header": 80,
+    "insecure_update": 80,
 }
 GENERIC_TASK_EXPERTS = {
     "secretary_correction": "secretary",
@@ -222,12 +240,21 @@ def _full_predicted(candidate: dict[str, Any], runs_root: Path) -> dict[str, Any
     )
 
 
+def _canonical_finding_type(raw_type: Any) -> str:
+    raw = str(raw_type or "").strip().lower()
+    if not raw or raw in NOISE_TYPES:
+        return "misconfiguration"
+    mapped = TYPE_BY_CATEGORY.get(raw, raw)
+    canon = canonicalize_vuln_type(mapped)
+    return canon if canon in CANONICAL_TYPES else "misconfiguration"
+
+
 def _normalise_finding(finding: dict[str, Any]) -> dict[str, Any]:
     result = {
         "id": str(finding.get("id") or "FEEDBACK-001"),
         "device_id": str(finding.get("device_id") or "unknown-device"),
         "device_ip": str(finding.get("device_ip") or ""),
-        "type": str(finding.get("type") or "misconfiguration").lower(),
+        "type": _canonical_finding_type(finding.get("type")),
         "severity": str(finding.get("severity") or "MEDIUM").upper(),
         "service": str(finding.get("service") or ""),
         "port": finding.get("port"),
@@ -249,7 +276,7 @@ def _normalise_finding(finding: dict[str, Any]) -> dict[str, Any]:
 
 def _expected_to_finding(expected: dict[str, Any]) -> dict[str, Any]:
     category = str(expected.get("category") or "")
-    finding_type = TYPE_BY_CATEGORY.get(category, category or "misconfiguration")
+    finding_type = _canonical_finding_type(category)
     indicators = expected.get("indicators") or []
     role = str(expected.get("role") or "device")
     return _normalise_finding(

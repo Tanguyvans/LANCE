@@ -87,12 +87,23 @@ def annotate_snapshot(snapshot_dir: Path) -> dict[str, Any]:
                 "evaluator": _numstat(
                     repo_root,
                     source_commit,
-                    ["src/benchmark/evaluator.py", "src/agent/vuln_taxonomy.py"],
+                    [
+                        "src/benchmark/evaluator.py",
+                        "src/agent/vuln_taxonomy.py",
+                        "src/benchmark/metrics/research_metrics.py",
+                        "src/benchmark/metrics/evidence_taxonomy.py",
+                    ],
                 ),
                 "pipeline": _numstat(
                     repo_root,
                     source_commit,
-                    ["src/agent/pipeline.py", "src/agent/prompts", "src/agent/tools"],
+                    [
+                        "src/agent/pipeline.py",
+                        "src/agent/prompts",
+                        "src/agent/tools",
+                        "src/agent/core/tool_firewall.py",
+                        "src/agent/phases/verification/artifact_store.py",
+                    ],
                 ),
                 "learning_reference": f"current evaluator with {STRICT_V3.name} policy",
             }
