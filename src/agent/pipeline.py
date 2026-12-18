@@ -758,7 +758,7 @@ class Pipeline(
                 if not deploy_ok:
                     self._termination = "failed"
                     return {}
-                self._start_oob_watchdog(stop_event)
+                self._start_oob_watchdog(stop_event, stream_callback=stream_callback)
             if self.rules_scenario_audit:
                 # The action/time limits cover audit probes, after deployment.
                 self._run_started = time.monotonic()
@@ -957,7 +957,7 @@ class Pipeline(
 
         return results
 
-    def _start_oob_watchdog(self, stop_event) -> None:
+    def _start_oob_watchdog(self, stop_event, stream_callback=None) -> None:
         """Start continuous OOB health monitoring on reachable target-subnet hosts during execution."""
         self._oob_watchdog = None
         if self.dry_run or stop_event is None:
@@ -1015,6 +1015,25 @@ class Pipeline(
                 except OSError:
                     continue
             if reachable_targets:
+                def _emit_hb(snap: dict) -> None:
+                    if stream_callback is not None:
+                        stream_callback({
+                            "type": "oob_heartbeat",
+                            "checked": snap.get("checked"),
+                            "healthy": snap.get("healthy"),
+                            "max_rtt_ms": snap.get("max_rtt_ms"),
+                            "failed_targets": snap.get("failed_targets") or [],
+                        })
+
+                def _emit_trip(snap: dict) -> None:
+                    if stream_callback is not None:
+                        stream_callback({
+                            "type": "oob_trip",
+                            "message": f"Watchdog OOB déclenché : {snap.get('trip_reason') or 'dégradation cible'}",
+                            "trip_reason": snap.get("trip_reason"),
+                            "failed_targets": snap.get("failed_targets") or [],
+                        })
+
                 wd = ContinuousOOBWatchdog(
                     targets=reachable_targets,
                     stop_event=stop_event,
@@ -1022,6 +1041,8 @@ class Pipeline(
                     rtt_spike_ms=2000.0,
                     consecutive_failures_to_trip=2,
                     trip_on_rtt_spike=False,
+                    on_heartbeat=_emit_hb if stream_callback is not None else None,
+                    on_trip=_emit_trip if stream_callback is not None else None,
                 )
                 wd.start()
                 self._oob_watchdog = wd

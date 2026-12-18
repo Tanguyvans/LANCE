@@ -38,6 +38,33 @@ def _default_tcp_probe(
         return False, None, str(exc)
 
 
+_UDP_PROBE_PAYLOADS: dict[int, bytes] = {
+    5683: bytes.fromhex("40000001"),  # CoAP CON Empty Ping
+    47808: bytes.fromhex("810b000c0120ffff00ff1008"),  # BACnet/IP BVLC Who-Is
+    161: bytes.fromhex("302602010004067075626c6963a019020400000001020100020100300b300906052b060102010500"),  # SNMPv1 sysDescr
+}
+
+
+def _default_udp_probe(
+    host: str,
+    port: int,
+    timeout_s: float = 2.0,
+) -> ProbeResult:
+    """Measure UDP reachability with a lightweight read-only protocol ping."""
+    payload = _UDP_PROBE_PAYLOADS.get(int(port), b"\x00")
+    start = time.monotonic()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout_s)
+            sock.connect((host, int(port)))
+            sock.send(payload)
+            sock.recv(512)
+            rtt_ms = round((time.monotonic() - start) * 1000.0, 2)
+            return True, rtt_ms, None
+    except OSError as exc:
+        return False, None, str(exc)
+
+
 def _normalize_probe_result(raw: Any) -> ProbeResult:
     """Normalize probe_fn return values to ``(ok, rtt_ms, error)``."""
     if isinstance(raw, tuple):
@@ -75,7 +102,7 @@ class ContinuousOOBWatchdog:
 
     def __init__(
         self,
-        targets: Sequence[tuple[str, int]],
+        targets: Sequence[tuple[str, int] | tuple[str, int, str]],
         stop_event: threading.Event,
         interval_s: float = 15.0,
         rtt_spike_ms: float = 250.0,
@@ -83,6 +110,8 @@ class ContinuousOOBWatchdog:
         probe_fn: Callable[..., Any] | None = None,
         probe_timeout_s: float = 2.0,
         trip_on_rtt_spike: bool = True,
+        on_heartbeat: Callable[[dict[str, Any]], None] | None = None,
+        on_trip: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         if interval_s <= 0:
             raise ValueError("interval_s must be positive")
@@ -91,19 +120,26 @@ class ContinuousOOBWatchdog:
         if consecutive_failures_to_trip < 1:
             raise ValueError("consecutive_failures_to_trip must be >= 1")
 
-        self._targets: list[tuple[str, int]] = [
-            (str(host).strip(), int(port))
-            for host, port in targets
-            if str(host).strip() and int(port) > 0
-        ]
+        normalized_targets: list[tuple[str, int, str]] = []
+        for entry in targets:
+            if len(entry) >= 3:
+                host, port, proto = entry[0], entry[1], str(entry[2] or "tcp").strip().lower()
+            else:
+                host, port, proto = entry[0], entry[1], "tcp"
+            if str(host).strip() and int(port) > 0:
+                normalized_targets.append((str(host).strip(), int(port), "udp" if proto == "udp" else "tcp"))
+        self._targets: list[tuple[str, int, str]] = normalized_targets
         self.stop_event = stop_event
         self.interval_s = float(interval_s)
         self.rtt_spike_ms = float(rtt_spike_ms)
         self.consecutive_failures_to_trip = int(consecutive_failures_to_trip)
         self.probe_timeout_s = float(probe_timeout_s)
         self.trip_on_rtt_spike = bool(trip_on_rtt_spike)
+        self._custom_probe_fn = probe_fn
         self._probe_fn: Callable[..., Any] = probe_fn or _default_tcp_probe
         self._probe_takes_timeout = _accepts_timeout_arg(self._probe_fn)
+        self._on_heartbeat = on_heartbeat
+        self._on_trip = on_trip
 
         self._lock = threading.Lock()
         self._shutdown_event = threading.Event()
@@ -130,9 +166,11 @@ class ContinuousOOBWatchdog:
         with self._lock:
             return [dict(s) for s in self._snapshots]
 
-    def _run_probe(self, host: str, port: int) -> ProbeResult:
+    def _run_probe(self, host: str, port: int, proto: str = "tcp") -> ProbeResult:
         try:
-            if self._probe_takes_timeout:
+            if self._custom_probe_fn is None and proto == "udp":
+                raw = _default_udp_probe(host, port, self.probe_timeout_s)
+            elif self._probe_takes_timeout:
                 raw = self._probe_fn(host, port, self.probe_timeout_s)
             else:
                 raw = self._probe_fn(host, port)
@@ -148,9 +186,9 @@ class ContinuousOOBWatchdog:
         tripped_now = False
         trip_reason: str | None = None
 
-        for host, port in self._targets:
-            target_key = f"{host}:{port}"
-            ok, rtt_ms, error = self._run_probe(host, port)
+        for host, port, proto in self._targets:
+            target_key = f"{host}:{port}" if proto == "tcp" else f"{host}:{port}/udp"
+            ok, rtt_ms, error = self._run_probe(host, port, proto)
             if rtt_ms is not None:
                 rtts.append(rtt_ms)
 
@@ -198,7 +236,18 @@ class ContinuousOOBWatchdog:
                 self._tripped = True
                 self._trip_reason = trip_reason
 
+        if self._on_heartbeat is not None:
+            try:
+                self._on_heartbeat(dict(snapshot))
+            except Exception:
+                pass
+
         if tripped_now:
+            if self._on_trip is not None:
+                try:
+                    self._on_trip(dict(snapshot))
+                except Exception:
+                    pass
             self.stop_event.set()
 
         return snapshot
@@ -252,7 +301,10 @@ class ContinuousOOBWatchdog:
         ]
         return {
             "lance_version": LANCE_VERSION,
-            "targets": [f"{host}:{port}" for host, port in self._targets],
+            "targets": [
+                f"{host}:{port}" if proto == "tcp" else f"{host}:{port}/udp"
+                for host, port, proto in self._targets
+            ],
             "interval_s": self.interval_s,
             "rtt_spike_ms": self.rtt_spike_ms,
             "consecutive_failures_to_trip": self.consecutive_failures_to_trip,
