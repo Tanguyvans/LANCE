@@ -316,6 +316,14 @@ def test_iomt_scanner_extractors_and_default_ports():
     assert service_matrix_key("hl7") == "hl7"
     assert service_matrix_key("hl7-mllp") == "hl7"
 
+    # Both scanner and contract HL7 QBP^Q22 probes must pass the strict L7 IoMT firewall
+    from src.agent.core.tool_firewall import _hl7_all_messages_read_only
+    from src.agent.phases.verification.contract import _HL7_MLLP_QBP_HEX
+
+    scanner_hl7_hex = SCAN_MATRIX["hl7"][0][1]["payload_hex"]
+    assert _hl7_all_messages_read_only(bytes.fromhex(scanner_hl7_hex).decode("latin-1"))
+    assert _hl7_all_messages_read_only(bytes.fromhex(_HL7_MLLP_QBP_HEX).decode("latin-1"))
+
     dev = {"id": "s38-orthanc-open", "ip": "192.168.100.11", "role": "iomt_pacs_server"}
     dicom_ok = b"\x02\x00\x00\x00\x00\x24ORTHANC-SYNTH-DICOM|C-ECHO:OK|SYNTH-PAT-001"
     dicom_rj = b"\x03\x00\x00\x00\x00\x04\x00\x01\x01\x03"

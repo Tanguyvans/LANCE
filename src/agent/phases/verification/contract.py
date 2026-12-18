@@ -23,7 +23,7 @@ from src.agent.evidence.mqtt_ws import mqtt_ws_claim_path, mqtt_ws_claim_topic
 _BACNET_WHO_IS_HEX = "810b000c0120ffff00ff1008"
 _OPCUA_HELLO_HEX = "48454c4620000000000000000000010000000100000000000000000000000000"
 _DICOM_ASSOC_RQ_HEX = "01000000000400010000"
-_HL7_MLLP_QBP_HEX = b"\x0bMSH|^~\\&|LANCE|AUDIT|PACS|CLINIC||QBP^Q22|1|P|2.5\r\x1c\x0d".hex()
+_HL7_MLLP_QBP_HEX = b"\x0bMSH|^~\\&|LANCE|AUDIT|PACS|CLINIC|20261218120000||QBP^Q22|1|P|2.5\r\x1c\x0d".hex()
 
 _SSRF_HINT_RE = re.compile(
     r"(?i)\bssrf\b|server[- ]side\s+request\s+forgery|/(?:fetch|proxy)\b|169\.254\.169\.254|metadata",

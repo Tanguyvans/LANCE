@@ -134,7 +134,7 @@ SCAN_MATRIX: dict[str, list[tuple[str, dict[str, Any]]]] = {
     "hl7": [
         ("tcp_send", {
             "host": "{ip}", "port": "{port}",
-            "payload_hex": "0b4d53487c5e7e5c267c4c414e43457c41554449547c504143537c434c494e49437c7c5142505e5132327c317c507c322e350d1c0d",
+            "payload_hex": b"\x0bMSH|^~\\&|LANCE|AUDIT|PACS|CLINIC|20261218120000||QBP^Q22|1|P|2.5\r\x1c\x0d".hex(),
             "recv_bytes": 1024, "timeout": 5,
         }),
     ],
