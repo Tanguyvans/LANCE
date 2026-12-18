@@ -15,12 +15,12 @@ from src.agent.registry import AGENTS, AgentConfig
 def test_resolve_model_provider_uses_registry(monkeypatch):
     monkeypatch.setattr(
         "src.db.database.get_model",
-        lambda model: {"provider": {"lance-moe": "local-moe", "MiniMax-M2.7": "minimax"}[model]}
-        if model in {"lance-moe", "MiniMax-M2.7"} else None,
+        lambda model: {"provider": {"lance-moe": "local-moe", "qwen3.8:27b": "ollama-umons"}[model]}
+        if model in {"lance-moe", "qwen3.8:27b"} else None,
     )
 
     assert _resolve_model_provider("lance-moe") == "local-moe"
-    assert _resolve_model_provider("MiniMax-M2.7") == "minimax"
+    assert _resolve_model_provider("qwen3.8:27b") == "ollama-umons"
     for unknown in ("openai/gpt-4o", "gpt-5.6-sol", "unregistered-local-model"):
         with pytest.raises(ValueError, match="No provider registered"):
             _resolve_model_provider(unknown)

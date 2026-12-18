@@ -28,6 +28,7 @@ def test_no_implicit_provider_or_legacy_cloud_model():
     (None, []), (None, ["--provider", "anthropic"]), ("anthropic", []),
     (None, ["--provider", "codex"]), ("codex", []),
     (None, ["--provider", "openrouter"]), ("openrouter", []),
+    (None, ["--provider", "minimax"]), ("minimax", []),
 ])
 def test_cli_rejects_missing_or_removed_provider_without_starting(monkeypatch, environment, arguments):
     from src.agent import __main__ as cli
@@ -45,7 +46,7 @@ def test_cli_rejects_missing_or_removed_provider_without_starting(monkeypatch, e
 
 
 @pytest.mark.parametrize("environment,arguments,expected", [
-    (None, ["--provider", "minimax"], "minimax"),
+    (None, ["--provider", "ollama-umons"], "ollama-umons"),
     ("local", [], "local"),
     ("anthropic", ["--provider", "qwen"], "qwen"),
 ])
@@ -70,7 +71,7 @@ def test_seed_does_not_create_removed_provider_or_delete_history(tmp_path, monke
     db.init_db()
     seed.seed_providers()
     assert db.get_provider(provider) is None
-    assert db.get_provider("minimax") is not None
+    assert db.get_provider("qwen") is not None
     db.upsert_provider(provider, default_model="historical-model")
     db.upsert_model("historical-model", provider=provider)
     seed.seed_providers()

@@ -33,7 +33,7 @@ def make_provider(provider, transport):
     return instance, module
 
 
-@pytest.mark.parametrize("provider", ["local", "minimax", "qwen", "glm"])
+@pytest.mark.parametrize("provider", ["local", "ollama-umons", "qwen", "glm"])
 @pytest.mark.parametrize("bounded", [False, True])
 def test_deadline_avoids_hidden_sdk_retries(provider, bounded):
     requests = []
@@ -59,7 +59,7 @@ def test_deadline_avoids_hidden_sdk_retries(provider, bounded):
         instance.client.close()
 
 
-@pytest.mark.parametrize("provider", ["local", "minimax", "qwen", "glm"])
+@pytest.mark.parametrize("provider", ["local", "ollama-umons", "qwen", "glm"])
 def test_expired_deadline_never_sends_a_request(provider):
     requests = []
     instance, _ = make_provider(provider, httpx.MockTransport(lambda request: requests.append(request)))
@@ -71,7 +71,7 @@ def test_expired_deadline_never_sends_a_request(provider):
         instance.client.close()
 
 
-@pytest.mark.parametrize("provider", ["local", "minimax", "qwen", "glm"])
+@pytest.mark.parametrize("provider", ["local", "ollama-umons", "qwen", "glm"])
 def test_application_retry_recomputes_remaining_timeout(provider, monkeypatch):
     clock = {"now": 100.0}
     timeouts = []

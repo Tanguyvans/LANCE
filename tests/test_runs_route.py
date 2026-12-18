@@ -152,7 +152,7 @@ class TestRunVisibility:
         assert score_error.value.status_code == 404
         with pytest.raises(HTTPException) as judge_error:
             runs.evaluate_run_llm(
-                simple.name, runs.LLMJudgeRequest(model="fixture", provider="minimax")
+                simple.name, runs.LLMJudgeRequest(model="fixture", provider="ollama-umons")
             )
         assert judge_error.value.status_code == 404
 

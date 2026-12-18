@@ -33,17 +33,15 @@ def test_selector_keeps_registry_models_and_excludes_removed_providers(tmp_path,
 
     response = models.list_models(refresh=refresh)
     by_id = {model["id"]: model for model in response["models"]}
-    assert set(by_id) == {"local-model", "minimax-model"}
+    assert set(by_id) == {"local-model"}
     assert by_id["local-model"]["available"] is True
     assert by_id["local-model"]["input_per_mtok"] == 1.5
     assert by_id["local-model"]["output_per_mtok"] == 2.5
-    assert by_id["minimax-model"]["subscription"] is True
-    assert by_id["minimax-model"]["input_per_mtok"] is None
     assert response["providers"] == {
         "local": {"available": True, "model_count": 1},
-        "minimax": {"available": True, "model_count": 1},
     }
     # Reducing launch choices does not delete historical configuration.
+    assert db.get_model("minimax-model") is not None
     assert db.get_model("openrouter-model") is not None
     assert db.get_model("codex-model") is not None
     assert db.get_model("anthropic-model") is not None
@@ -62,9 +60,7 @@ def test_fallback_excludes_removed_providers_and_preserves_key_requirement(
         monkeypatch.setattr("src.db.database.init_db", unavailable)
 
     response = models.list_models()
-    assert response["models"]
-    assert {model["provider"] for model in response["models"]} == {"minimax"}
-    assert all(model["available"] is False for model in response["models"])
+    assert response == {"models": [], "providers": {}}
 
 
 def test_excluded_registry_does_not_restore_fallback_choices(tmp_path, monkeypatch):

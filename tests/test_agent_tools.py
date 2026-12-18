@@ -569,9 +569,9 @@ class TestProvider:
     def test_supported_provider_init(self):
         import openai
         with patch.object(openai, "OpenAI"):
-            provider = LLMProvider(provider="minimax", model="MiniMax-M2")
-        assert provider.model == "MiniMax-M2"
-        assert provider.provider == "minimax"
+            provider = LLMProvider(provider="qwen", model="qwen-plus")
+        assert provider.model == "qwen-plus"
+        assert provider.provider == "qwen"
 
     def test_local_moe_init_uses_bounded_proxy_timeout_and_retry(self):
         import openai

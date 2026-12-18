@@ -107,7 +107,7 @@ def seed_models() -> int:
             label=label,
             provider=provider,
             recommended=recommended,
-            subscription=(provider == "minimax"),
+            subscription=False,
             **_parameter_metadata(slug),
         )
         seen.add(slug)

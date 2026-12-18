@@ -12,7 +12,7 @@ import pytest
 from src.api.routes import comparisons, pipeline
 from src.benchmark import policy_pair_runner as pairs
 
-BODY = {"runner_kind": "comparison", "scenario_id": "1", "provider": "minimax", "model": "test"}
+BODY = {"runner_kind": "comparison", "scenario_id": "1", "provider": "ollama-umons", "model": "test"}
 ID = "2026-10-15_150000_0123456789ab"
 
 
@@ -61,7 +61,7 @@ def test_comparison_uses_same_single_run_coordinator_and_exposes_reload_id(monke
     from src.api.routes import models
     snapshot = dict(pipeline._state)
     monkeypatch.setattr(pairs, "runtime_readiness", lambda: {"available": True})
-    monkeypatch.setattr(models, "list_models", lambda: {"models": [{"id": "test", "provider": "minimax", "available": True}]})
+    monkeypatch.setattr(models, "list_models", lambda: {"models": [{"id": "test", "provider": "ollama-umons", "available": True}]})
     monkeypatch.setattr(pairs, "PairRunner", lambda config: SimpleNamespace(id=ID, config=config))
     monkeypatch.setattr(pipeline.threading, "Thread", lambda **kwargs: SimpleNamespace(start=lambda: None))
     pipeline._state.update(running=False, teardown_running=False)

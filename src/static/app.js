@@ -670,10 +670,10 @@ function bindModelPersistence(select) {
 }
 
 let _modelCatalog = [];
-const MODEL_PROVIDER_ORDER = ['local', 'minimax'];
+const MODEL_PROVIDER_ORDER = ['ollama-umons', 'local'];
 
 function modelGroupLabel(provider) {
-  if (provider === 'minimax') return 'MiniMax — Coding Plan';
+  if (provider === 'ollama-umons') return 'UMONS (Ollama L40)';
   if (provider === 'local') return 'Modèles locaux';
   return provider;
 }
@@ -5086,7 +5086,7 @@ function _renderManager(version = _mgr.openVersion) {
         <option value="parallel"${ep && ep.request_mode === 'parallel' ? ' selected' : ''}>Parallèle</option>
       </select><span>Indépendant du profil full/compact. Séquentiel : un appel à la fois par serveur dans cette instance du pipeline.</span></label>
       <label class="full">Nom de la variable .env pour la clé (api_key_env) — <em>la clé elle-même se met dans <code>.env</code>, pas ici</em>
-        <input id="mgr-p-keyenv" ${inp} value="${ep ? escapeHtml(ep.api_key_env || '') : ''}" placeholder="ex: MINIMAX_API_KEY"></label>
+        <input id="mgr-p-keyenv" ${inp} value="${ep ? escapeHtml(ep.api_key_env || '') : ''}" placeholder="ex: QWEN_API_KEY"></label>
       <div class="full" style="display:flex;gap:8px">
         <button type="submit">${ep ? 'Enregistrer' : 'Ajouter'}</button>
         ${ep ? '<button type="button" data-act="cancel-provider">Annuler</button>' : ''}

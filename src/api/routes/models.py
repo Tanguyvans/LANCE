@@ -93,17 +93,11 @@ class ModelPatch(BaseModel):
 #   - label      : display name in the dropdown
 #   - recommended: if True, auto-selected by default
 #   - provider   : registry provider name
-CURATED_MODELS: list[tuple[str, str, bool, str]] = [
-    # MiniMax Coding Plan (subscription, $10/mo Starter — 1500 req/5h on MiniMax-M2.7)
-    ("MiniMax-M2.7",                        "minimax-m2.7 (plan)",        False, "minimax"),
-    ("MiniMax-M2.5",                        "minimax-m2.5 (plan)",        False, "minimax"),
-    ("MiniMax-M2",                          "minimax-m2 (plan)",          False, "minimax"),
-]
+CURATED_MODELS: list[tuple[str, str, bool, str]] = []
 
 
 # provider name -> env var holding its API key (fallback when the DB is absent)
 _STATIC_KEY_ENV = {
-    "minimax": "MINIMAX_API_KEY",
     "glm": "GLM_API_KEY",
     "qwen": "DASHSCOPE_API_KEY",
     "local": "LOCAL_API_KEY",
@@ -244,7 +238,7 @@ def list_models(refresh: bool = False, check_health: bool = False) -> dict:
 
     models: list[dict] = []
 
-    # Registry providers such as MiniMax and local inference remain editable.
+    # Registry providers such as ollama-umons and local inference remain editable.
     for row in rows:
         provider = row.get("provider")
         if not provider or provider in REMOVED_PROVIDERS or not bool(row.get("enabled")):
@@ -255,18 +249,17 @@ def list_models(refresh: bool = False, check_health: bool = False) -> dict:
         models.append(_entry(
             row["slug"], row.get("label") or row["slug"],
             bool(row.get("recommended")), provider,
-            bool(row.get("subscription")) or provider == "minimax",
+            bool(row.get("subscription")),
             row.get("input_per_mtok"), row.get("output_per_mtok"),
             key_present=avail,
             description="",
             tool_capable=True,
         ))
 
-    # Preserve the subscription fallback for an empty/unavailable registry.
     if not rows:
         for slug, label, recommended, provider in CURATED_MODELS:
             models.append(_entry(
-                slug, label, recommended, provider, provider == "minimax",
+                slug, label, recommended, provider, False,
                 key_present=_key_present(provider, key_env), tool_capable=True,
             ))
 

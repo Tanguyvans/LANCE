@@ -147,7 +147,7 @@ direct, sans les retirer aux autres lecteurs.
 Exemples de corps de requête :
 
 ```json
-{"runner_kind":"vanilla","provider":"minimax","model":"MiniMax-M2","target_network":"192.0.2.0/24"}
+{"runner_kind":"vanilla","provider":"ollama-umons","model":"qwen3.8:27b","target_network":"192.0.2.0/24"}
 ```
 
 ```json
@@ -179,7 +179,7 @@ comptés avant cette troncature. Il ne faut pas interpréter ce résumé comme u
 capture exhaustive des paquets ou des services.
 
 La CLI indépendante est `python -m src.agent.run_modes vanilla
---target-network 192.0.2.0/24 --provider minimax --model MiniMax-M2`, ou
+--target-network 192.0.2.0/24 --provider ollama-umons --model qwen3.8:27b`, ou
 `python -m src.agent.run_modes scripted --target-network 192.0.2.0/24
 --script-id discovery-v1`. Pour vérifier le fonctionnement sans trafic réseau :
 `python -m src.agent.run_modes scripted --script-id smoke-v1`. Le fournisseur
