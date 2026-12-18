@@ -93,6 +93,28 @@ _CURL_MUTATE_RE = re.compile(
     r"|(?:^|\s)(?:-d[^\s]*|--data(?:-[a-z]+)?(?:=|\s)|-F[^\s]*|--form(?:=|\s)|-T[^\s]*|--upload-file(?:=|\s)))",
     re.IGNORECASE,
 )
+_SHELL_OT_WRITE_RE = re.compile(
+    r"(?:\b(?:mbpoll|modpoll)\b[^\n;|&]*(?:\bwrite\b|-t\s*[04]|-1\b|-r\s*\d+\s+\d+)"
+    r"|\bbacwp\b"
+    r"|\b(?:write_coil|write_coils|write_register|write_registers|mask_write_register)\s*\("
+    r"|\b(?:db_write|ab_write|mb_write|plc_stop|cpu_stop)\s*\("
+    r"|\b(?:set_value|write_value|call_method)\s*\("
+    r"|\b(?:c_sc_na_1|c_dc_na_1|c_rc_na_1|c_se_n[abc]_1|c_rp_na_1|c_rd_na_1)\b)",
+    re.IGNORECASE,
+)
+_S7_WRITE_FUNCS = frozenset({0x05, 0x1A, 0x1B, 0x1C, 0x28, 0x29})
+_BACNET_WRITE_SERVICES = frozenset({0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0F, 0x10, 0x11, 0x14, 0x1B})
+_OPCUA_WRITE_NODE_IDS = (
+    # FourByte NodeId (0x01 0x00 <uint16 LE>) & Numeric NodeId (0x02 0x00 0x00 <uint32 LE>)
+    # AddNodes(488=0x01E8), DeleteNodes(500=0x01F4), WriteRequest(673=0x02A1),
+    # HistoryUpdate(700=0x02BC), CallRequest(712=0x02C8)
+    b"\x01\x00\xe8\x01", b"\x02\x00\x00\xe8\x01\x00\x00",
+    b"\x01\x00\xf4\x01", b"\x02\x00\x00\xf4\x01\x00\x00",
+    b"\x01\x00\xa1\x02", b"\x02\x00\x00\xa1\x02\x00\x00",
+    b"\x01\x00\xbc\x02", b"\x02\x00\x00\xbc\x02\x00\x00",
+    b"\x01\x00\xc8\x02", b"\x02\x00\x00\xc8\x02\x00\x00",
+)
+
 _RAW_HTTP_MUTATE_RE = re.compile(r"^\s*(POST|PUT|DELETE|PATCH)\s+(\S+)\s+HTTP/", re.IGNORECASE | re.MULTILINE)
 _HTTP_MUTATE_METHODS = frozenset({"POST", "PUT", "DELETE", "PATCH"})
 
@@ -342,6 +364,18 @@ def _check_ot_write_guard(
                         port=ocpp_port,
                     )
 
+    # Block OT write clients/APIs invoked via shell pivots (ssh_exec / ssh_login / telnet_connect)
+    if name in _SHELL_EXEC_TOOLS:
+        shell_cmd = " ".join(str(kwargs.get(f) or "") for f in ("command", "command_string"))
+        if shell_cmd and _SHELL_OT_WRITE_RE.search(shell_cmd):
+            if not _is_ot_write_allowlisted(run, primary_ip, None):
+                return _deny(
+                    "firewall_ot_write_blocked",
+                    "ot_shell_write_guard",
+                    f"Blocked OT write command/script inside {name}.",
+                    target_ip=primary_ip,
+                )
+
     if name not in ("tcp_send", "udp_send"):
         return None
 
@@ -358,21 +392,45 @@ def _check_ot_write_guard(
         if denial is not None:
             return denial
 
-    # S7comm binary inspection (port 102): TPKT(4) + COTP(>=3) + S7(0x32)
-    # Search after 4-byte TPKT header so TPKT length 0x32 never false-matches;
-    # inspect param_slice[0] only (S7 function code: 0x05=WriteVar, 0x28=PI-Service, 0x29=PLC Stop).
-    if port == 102 and raw_bytes is not None and len(raw_bytes) > 14:
-        s7_idx = raw_bytes.find(b"\x32", 4)
-        if s7_idx != -1 and len(raw_bytes) > s7_idx + 10:
-            s7_func = raw_bytes[s7_idx + 10]
-            if s7_func in (0x05, 0x28, 0x29) and not _is_ot_write_allowlisted(run, primary_ip, 102):
-                return _deny(
-                    "firewall_ot_write_blocked",
-                    "ot_s7comm_l7_guard",
-                    f"Blocked S7comm write/PLC-control/stop function 0x{s7_func:02X} via {name}.",
-                    target_ip=primary_ip,
-                    port=102,
-                )
+    # S7comm binary inspection (port 102 or TPKT+COTP+S7 magic bytes on any port):
+    # walk pipelined TPKT frames and block WriteVar(0x05), Download(0x1A-0x1C), PI-Service(0x28), PLC Stop(0x29).
+    if raw_bytes is not None and len(raw_bytes) > 14 and (port == 102 or raw_bytes.startswith(b"\x03\x00")):
+        offset = 0
+        total = len(raw_bytes)
+        while offset + 4 <= total:
+            if raw_bytes[offset : offset + 2] == b"\x03\x00":
+                tpkt_len = int.from_bytes(raw_bytes[offset + 2 : offset + 4], "big")
+                frame_end = offset + tpkt_len if tpkt_len >= 7 and offset + tpkt_len <= total else total
+                frame = raw_bytes[offset:frame_end]
+                cotp_len = frame[4] if len(frame) > 4 else 0
+                s7_off = 5 + cotp_len
+                if s7_off + 10 < len(frame) and frame[s7_off] == 0x32:
+                    s7_func = frame[s7_off + 10]
+                    if s7_func in _S7_WRITE_FUNCS and not _is_ot_write_allowlisted(run, primary_ip, port or 102):
+                        return _deny(
+                            "firewall_ot_write_blocked",
+                            "ot_s7comm_l7_guard",
+                            f"Blocked S7comm write/download/PLC-control function 0x{s7_func:02X} via {name}.",
+                            target_ip=primary_ip,
+                            port=port or 102,
+                        )
+                elif port == 102:
+                    s7_idx = frame.find(b"\x32", 4)
+                    if s7_idx != -1 and len(frame) > s7_idx + 10:
+                        s7_func = frame[s7_idx + 10]
+                        if s7_func in _S7_WRITE_FUNCS and not _is_ot_write_allowlisted(run, primary_ip, 102):
+                            return _deny(
+                                "firewall_ot_write_blocked",
+                                "ot_s7comm_l7_guard",
+                                f"Blocked S7comm write/download/PLC-control function 0x{s7_func:02X} via {name}.",
+                                target_ip=primary_ip,
+                                port=102,
+                            )
+                if frame_end <= offset:
+                    break
+                offset = frame_end
+            else:
+                break
 
     # CoAP (port 5683): block mutating POST (0x02), PUT (0x03), DELETE (0x04), PATCH (0x06), iPATCH (0x07)
     if port == 5683 and raw_bytes is not None and len(raw_bytes) >= 4:
@@ -387,13 +445,16 @@ def _check_ot_write_guard(
                 port=5683,
             )
 
-    # OPC-UA (4840) / BACnet (47808) write payload check
-    if port in (4840, 47808):
-        is_text_write = bool(raw_text and _OT_TEXT_WRITE_RE.search(raw_text))
+    # OPC-UA (4840 or binary MSG/HEL+MSG) / BACnet (47808 or BVLC 0x81) write payload check
+    is_bacnet_candidate = raw_bytes is not None and len(raw_bytes) >= 10 and raw_bytes[0] == 0x81
+    is_opcua_candidate = raw_bytes is not None and len(raw_bytes) > 24 and (b"MSG" in raw_bytes)
+    if port in (4840, 47808) or is_bacnet_candidate or is_opcua_candidate:
+        is_text_write = bool(port in (4840, 47808) and raw_text and _OT_TEXT_WRITE_RE.search(raw_text))
         is_bacnet_bin_write = False
-        if port == 47808 and raw_bytes is not None and len(raw_bytes) >= 10 and raw_bytes[0] == 0x81:
-            # Parse BVLC (4 bytes) + NPDU header to locate exact APDU start (avoids Invoke ID FP and DNET bypass)
-            idx = 4
+        if is_bacnet_candidate:
+            # Parse BVLC (4 bytes, +6 if Forwarded-NPDU 0x04) + NPDU header to locate exact APDU start
+            bvlc_func = raw_bytes[1]
+            idx = 10 if bvlc_func == 0x04 else 4
             if idx + 2 <= len(raw_bytes) and raw_bytes[idx] == 0x01:
                 ctrl = raw_bytes[idx + 1]
                 idx += 2
@@ -410,18 +471,15 @@ def _check_ot_write_guard(
                     segmented = bool(raw_bytes[idx] & 0x08)
                     svc_off = idx + (5 if segmented else 3)
                     if pdu_type == 0 and svc_off < len(raw_bytes):
-                        # Confirmed-Request: WriteProperty(0x0F), WritePropertyMultiple(0x10),
-                        # DeviceCommunicationControl(0x11), ReinitializeDevice(0x14)
-                        is_bacnet_bin_write = raw_bytes[svc_off] in (0x0F, 0x10, 0x11, 0x14)
-        # OPC-UA Binary MSG frame: inspect payload after 24-byte MSG+Channel+Sequence header
-        # for FourByte NodeId WriteRequest (0x01 0x00 0xa1 0x02 = i=673) or CallRequest (0x01 0x00 0xc8 0x02 = i=712)
-        is_opcua_bin_write = (
-            port == 4840
-            and raw_bytes is not None
-            and len(raw_bytes) > 24
-            and raw_bytes.startswith(b"MSG")
-            and (b"\x01\x00\xa1\x02" in raw_bytes[24:] or b"\x01\x00\xc8\x02" in raw_bytes[24:])
-        )
+                        is_bacnet_bin_write = raw_bytes[svc_off] in _BACNET_WRITE_SERVICES
+        # OPC-UA Binary MSG chunk(s): inspect payload after 24-byte MSG header (supports pipelined HEL/OPN+MSG
+        # and both FourByte and Numeric NodeIds for Write/Call/AddNodes/DeleteNodes/HistoryUpdate).
+        is_opcua_bin_write = False
+        if is_opcua_candidate:
+            msg_pos = raw_bytes.find(b"MSG")
+            if msg_pos != -1 and len(raw_bytes) > msg_pos + 24:
+                opcua_body = raw_bytes[msg_pos + 24 :]
+                is_opcua_bin_write = any(sig in opcua_body for sig in _OPCUA_WRITE_NODE_IDS)
         if (is_text_write or is_bacnet_bin_write or is_opcua_bin_write) and not _is_ot_write_allowlisted(run, primary_ip, port):
             return _deny(
                 "firewall_ot_write_blocked",

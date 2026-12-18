@@ -1,6 +1,6 @@
 name: "sqlmap"
 command: "sqlmap"
-args: ["--batch", "--level", "1", "--risk", "1", "--random-agent", "--timeout", "10", "--retries", "1"]
+args: ["--batch", "--level", "1", "--risk", "1", "--random-agent", "--timeout", "10", "--retries", "1", "--ignore-redirects"]
 enabled: true
 timeout: 180
 max_output: 6000

@@ -266,7 +266,10 @@ def _intrusion_scope_violation(
         command_fields.append(("command_string", str(kwargs.get("command_string"))))
 
     for field, command in command_fields:
-        candidates = _intrusion_scope_candidates(command)
+        # Strip unquoted shell comments (# ...) so an attacker cannot smuggle a
+        # benign in-scope IP inside a comment to satisfy the destination check.
+        uncommented = re.sub(r"(?:^|(?<=\s))#[^\n]*", "", command)
+        candidates = _intrusion_scope_candidates(uncommented)
         for token, candidate in candidates:
             if not in_scope(candidate):
                 return refusal(
@@ -282,12 +285,24 @@ def _intrusion_scope_violation(
                     f"Command {field} references excluded host/subnet {hit}.",
                 )
 
+        # Reject IPv6 literal destinations in network commands when no IPv6 CIDR is authorized.
+        if _INTRUSION_NETWORK_COMMAND_RE.search(uncommented) and re.search(
+            r"(?:\[[0-9a-fA-F:]{2,}\]|(?<![A-Za-z0-9_])(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}|::(?:1|ffff:[0-9a-fA-F:.]+))",
+            uncommented,
+        ):
+            if not any(net.version == 6 for net in allowed):
+                return refusal(
+                    "intrusion_command_ipv6_unverifiable",
+                    field,
+                    f"Phase 5 command {field} contains an IPv6 destination outside the authorized IPv4 CIDRs.",
+                )
+
         # Network-capable commands without an explicit in-scope literal can
         # derive a destination from a route, hostname, or shell variable. The
         # harness cannot authorize that destination, so fail closed. Local
         # inspection commands (ip route, ip neigh, cat, id, etc.) remain free.
-        if (_INTRUSION_NETWORK_COMMAND_RE.search(command) and not candidates
-                and not _static_local_inspection(command)):
+        if (_INTRUSION_NETWORK_COMMAND_RE.search(uncommented) and not candidates
+                and not _static_local_inspection(uncommented)):
             return refusal(
                 "intrusion_command_destination_unverifiable",
                 field,

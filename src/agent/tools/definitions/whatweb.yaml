@@ -1,6 +1,6 @@
 name: "whatweb"
 command: "whatweb"
-args: ["--no-errors", "--quiet"]
+args: ["--no-errors", "--quiet", "--follow-redirect=never"]
 enabled: true
 timeout: 30
 max_output: 3000
