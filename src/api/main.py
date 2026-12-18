@@ -146,6 +146,10 @@ def environment(request: Request = None):
         excluded_ips = env_excluded_ips()
     except ValueError:
         excluded_ips = []
+    camel_default = (os.environ.get("LANCE_CAMEL_ISOLATION", "") or "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    camel_model = (os.environ.get("LANCE_CAMEL_MODEL", "") or "").strip() or None
     return {
         "instance": os.environ.get("LANCE_INSTANCE", "standalone"),
         "branch": os.environ.get("LANCE_BRANCH"),
@@ -157,4 +161,6 @@ def environment(request: Request = None):
         "launch_auth_required": _launch_auth_required(),
         "auth_all_required": auth_all,
         "roe_required": roe_required,
+        "camel_isolation_default": camel_default,
+        "camel_model": camel_model,
     }

@@ -111,6 +111,7 @@ class Pipeline(
         hybrid_routing: bool = False,  # Enable Phase 3/4 Fast-Path deterministic + Deep-Path LLM routing.
         roe_policy: dict | None = None,  # Verified Ed25519 signed RoE policy from src.agent.roe.verify_roe()
         camel_isolation: bool = False,  # Opt-in Dual-LLM / CaMeL provenance isolation for untrusted outputs
+        quarantined_llm=None,  # Optional tool-less Q-LLM callable(system, user) -> str
     ):
         from src.agent.audit_experiment import validate_configuration
         self.rules_scenario_audit = (
@@ -190,10 +191,25 @@ class Pipeline(
         self.blind = blind
         self.target_network = target_network
         self.roe_policy = dict(roe_policy) if isinstance(roe_policy, dict) else None
+        self._roe_meta: dict = {}
         self.camel_isolation = bool(
             camel_isolation
             or (os.environ.get("LANCE_CAMEL_ISOLATION", "") or "").strip().lower() in {"1", "true", "yes", "on"}
         )
+        self._camel_stats: dict[str, int] = {
+            "total": 0,
+            "quarantined_llm": 0,
+            "deterministic_schema": 0,
+            "deterministic_schema_fallback": 0,
+            "ipi_isolated": 0,
+        }
+        if quarantined_llm is not None:
+            self.quarantined_llm = quarantined_llm
+        elif self.camel_isolation and self.provider is not None:
+            from src.agent.core.provenance import build_quarantined_llm
+            self.quarantined_llm = build_quarantined_llm(self.provider)
+        else:
+            self.quarantined_llm = None
         merged_excluded = list(excluded_ips or [])
         if self.roe_policy:
             for item in self.roe_policy.get("excluded_ips") or []:
@@ -263,6 +279,9 @@ class Pipeline(
                 break
             except FileExistsError:
                 self.run_dir = output_root / f"{timestamp}_{uuid4().hex[:12]}"
+        if self.roe_policy is not None:
+            from src.agent.roe import archive_roe
+            self._roe_meta = archive_roe(self.run_dir, self.roe_policy)
         self.git_commit = runtime._get_git_commit()
         self.run_context = RunContext(self.run_dir)
 
@@ -515,6 +534,12 @@ class Pipeline(
 
         if stream_callback:
             stream_callback(dict(self.terminal_event))
+        if self.camel_isolation:
+            try:
+                self._update_run_meta(camel_extractions=dict(self._camel_stats))
+            except Exception:
+                pass
+
         return results
 
     def _persist_run(self, status: str) -> None:
@@ -603,6 +628,11 @@ class Pipeline(
             "scenario_lab_config": self.scenario_lab_config,
             "initial_credentials": self.scenario_initial_credentials,
         }
+        if self.roe_policy is not None:
+            self.context["roe"] = self.roe_policy
+            from src.agent.roe import validate_target_against_roe
+            for subnet_tok in str(target_subnet or "").replace(",", " ").split():
+                validate_target_against_roe(subnet_tok.strip(), self.roe_policy)
         if self.rules_scenario_audit:
             from src.agent.rules_audit import public_topology
             topology = public_topology(self.run_context.graph.scenario_topology or {})
@@ -735,9 +765,10 @@ class Pipeline(
         if self.camel_isolation:
             run_meta["camel_isolation"] = True
         if self.roe_policy is not None:
-            from src.agent.roe import archive_roe
-
-            run_meta.update(archive_roe(self.run_dir, self.roe_policy))
+            if not self._roe_meta:
+                from src.agent.roe import archive_roe
+                self._roe_meta = archive_roe(self.run_dir, self.roe_policy)
+            run_meta.update(self._roe_meta)
         (self.run_dir / "run_meta.json").write_text(json.dumps(run_meta, indent=2))
 
         if stream_callback:
@@ -990,6 +1021,12 @@ class Pipeline(
         # deliverable tools can never read the answer key during the run.
         if self.custom_config and not self.sealed:
             self._save_ground_truth()
+
+        if self.camel_isolation:
+            try:
+                self._update_run_meta(camel_extractions=dict(self._camel_stats))
+            except Exception:
+                pass
 
         return results
 

@@ -204,22 +204,46 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                 result = original(**exec_kwargs)
         except Exception as exc:
             archive({"error": str(exc), "exception_type": type(exc).__name__})
+            effective_source = decision_source or getattr(run, "decision_policy", "llm")
+            if (
+                name not in _NON_NETWORK_TOOLS
+                and getattr(run, "camel_isolation", False)
+                and effective_source != "rules"
+            ):
+                raise RuntimeError(f"Quarantined tool failure ({type(exc).__name__})") from None
             raise
         signals = breaker.observe_result(
             result,
             host=target_host if name not in _NON_NETWORK_TOOLS else None,
         )
-        archive(result, signals=signals)
+        effective_source = decision_source or getattr(run, "decision_policy", "llm")
         if name not in _NON_NETWORK_TOOLS:
-            if getattr(run, "camel_isolation", False):
-                from src.agent.core.provenance import FREE_TEXT_NETWORK_TOOLS, quarantine_extract
+            if getattr(run, "camel_isolation", False) and effective_source != "rules":
+                from src.agent.core.provenance import (
+                    quarantine_extract_with_meta,
+                    should_quarantine_tool,
+                )
 
-                if name in FREE_TEXT_NETWORK_TOOLS:
+                if should_quarantine_tool(name):
                     q_llm = getattr(run, "quarantined_llm", None)
-                    return quarantine_extract(name, result, quarantined_llm=q_llm)
+                    envelope_json, camel_meta = quarantine_extract_with_meta(
+                        name, result, quarantined_llm=q_llm
+                    )
+                    merged_signals = {**(signals or {}), **camel_meta}
+                    archive(result, signals=merged_signals)
+                    stats = getattr(run, "_camel_stats", None)
+                    if isinstance(stats, dict):
+                        ext = camel_meta["camel_extractor"]
+                        stats["total"] = int(stats.get("total", 0)) + 1
+                        stats[ext] = int(stats.get(ext, 0)) + 1
+                        if camel_meta.get("camel_ipi_detected"):
+                            stats["ipi_isolated"] = int(stats.get("ipi_isolated", 0)) + 1
+                    return envelope_json
+            archive(result, signals=signals)
             from src.agent.core.circuit_breaker import sanitize_tool_result
 
             return sanitize_tool_result(result)
+        archive(result, signals=signals)
         return result
 
     observation_local = threading.local()

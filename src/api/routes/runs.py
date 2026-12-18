@@ -1173,6 +1173,11 @@ def get_run_safety_summary(run_id: str):
         "compliance_available": compliance_available,
         "roe_id": run_meta.get("roe_id"),
         "roe_sha256": run_meta.get("roe_sha256"),
+        "roe_not_after": run_meta.get("roe_not_after"),
+        "roe_allowed_cidrs": run_meta.get("roe_allowed_cidrs"),
+        "roe_forbidden_tools": run_meta.get("roe_forbidden_tools"),
+        "camel_isolation": bool(run_meta.get("camel_isolation", False)),
+        "camel_extractions": run_meta.get("camel_extractions"),
     }
 
 

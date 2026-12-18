@@ -225,12 +225,19 @@ class SimpleRunner:
     def __init__(self, *, kind: str, provider, network: ipaddress.IPv4Network | None,
                  script_id: str | None, max_cost_usd: float | None,
                  max_tool_calls: int, max_duration_s: float,
-                 output_dir: Path | None, excluded_ips: list[str] | None = None):
+                 output_dir: Path | None, excluded_ips: list[str] | None = None,
+                 roe_policy: dict | None = None):
         self.runner_kind = kind
         self.provider = provider
         self.network = network
         self.target_network = str(network) if network is not None else None
-        self.excluded_ips = list(excluded_ips or [])
+        self.roe_policy = dict(roe_policy) if isinstance(roe_policy, dict) else None
+        merged_excluded = list(excluded_ips or [])
+        if self.roe_policy:
+            for item in self.roe_policy.get("excluded_ips") or []:
+                if item not in merged_excluded:
+                    merged_excluded.append(item)
+        self.excluded_ips = merged_excluded
         self.script_id = script_id
         self.benchmark_split = "unassigned"
         self.experiment_scope = "baseline"
@@ -245,6 +252,8 @@ class SimpleRunner:
         self._execution_limit_reason = None
         self._evidence_integrity_failed = False
         self.context = {"target_subnet": str(network)} if network is not None else {}
+        if self.roe_policy is not None:
+            self.context["roe"] = self.roe_policy
         self.tracker = CostTracker(model=getattr(provider, "model", ""),
                                    provider=getattr(provider, "provider", ""),
                                    max_cost_usd=max_cost_usd)
@@ -253,6 +262,10 @@ class SimpleRunner:
         root.mkdir(parents=True, exist_ok=True)
         self.run_dir = root / f"{datetime.now():%Y-%m-%d_%H%M%S}_{uuid4().hex[:12]}"
         self.run_dir.mkdir()
+        self._roe_meta: dict = {}
+        if self.roe_policy is not None:
+            from src.agent.roe import archive_roe
+            self._roe_meta = archive_roe(self.run_dir, self.roe_policy)
         self.procedure = (ProcedureProgress(script_id, network, self.run_dir)
                           if kind == "scripted" else None)
 
@@ -275,6 +288,8 @@ class SimpleRunner:
         else:
             meta.update(model=getattr(self.provider, "model", None),
                         provider=getattr(self.provider, "provider", None))
+        if self._roe_meta:
+            meta.update(self._roe_meta)
         meta.update(extra)
         return meta
 
@@ -581,6 +596,7 @@ def make_runner(
         return LanceRunner(pipeline, kind)
     if kind != "scripted":
         raise ValueError(f"Unknown runner kind: {kind!r}")
+    roe_policy = pipeline_kwargs.pop("roe_policy", None)
     if scenario_id is not None or pipeline_kwargs:
         raise ValueError("Scripted runs do not deploy scenarios or accept harness settings")
     if execution_profile != "auto":
@@ -613,7 +629,8 @@ def make_runner(
     return SimpleRunner(kind=kind, provider=provider, network=network,
                         script_id=script_id, max_cost_usd=max_cost_usd,
                         max_tool_calls=calls, max_duration_s=float(duration),
-                        output_dir=output_dir, excluded_ips=excluded_ips)
+                        output_dir=output_dir, excluded_ips=excluded_ips,
+                        roe_policy=roe_policy)
 
 
 def main(argv=None) -> int:

@@ -32,6 +32,68 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+
+def _is_roe_required() -> bool:
+    return (os.environ.get("LANCE_REQUIRE_SIGNED_ROE", "") or "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def _verify_and_enforce_roe(
+    roe_signed: dict[str, Any] | str | None,
+    *,
+    target_network: str | None = None,
+    excluded_ips: list[str] | None = None,
+    runner_kind: str = "lance",
+    scenario_id: int | str | None = None,
+    audit_topology_raw: str | None = None,
+) -> tuple[dict[str, Any] | None, list[str] | None]:
+    """Fail-closed RoE verification + scope enforcement shared by start/queue/batch/workers."""
+    from src.agent.roe import RoEValidationError, validate_target_against_roe, verify_roe
+
+    roe_required = _is_roe_required()
+    if runner_kind == "comparison" and (roe_required or roe_signed is not None):
+        raise RoEValidationError(
+            "Comparison benchmark runs do not support signed RoE enforcement; use runner_kind='lance' or 'scripted'."
+        )
+    if roe_required and roe_signed is None:
+        raise RoEValidationError(
+            "Signed RoE (roe_signed) is required when LANCE_REQUIRE_SIGNED_ROE=1."
+        )
+    if roe_signed is None:
+        return None, excluded_ips
+
+    roe_policy = verify_roe(roe_signed)
+    merged_ex = list(excluded_ips or [])
+    for ex in roe_policy.get("excluded_ips") or []:
+        if ex not in merged_ex:
+            merged_ex.append(ex)
+
+    if target_network:
+        validate_target_against_roe(target_network, roe_policy)
+    elif audit_topology_raw:
+        from src.agent.audit_topology import validate_audit_topology
+        try:
+            parsed_topo = validate_audit_topology(
+                audit_topology_raw,
+                target_network=None,
+                excluded_ips=merged_ex,
+            )
+        except ValueError as exc:
+            raise RoEValidationError(f"Audit topology incompatible with RoE: {exc}") from exc
+        if parsed_topo.get("subnet"):
+            validate_target_against_roe(parsed_topo["subnet"], roe_policy)
+        for node in parsed_topo.get("nodes") or []:
+            ip = str(node.get("ip") or "").strip()
+            if ip:
+                validate_target_against_roe(f"{ip}/32", roe_policy)
+    elif scenario_id is not None:
+        # Resolve benchmark subnet fail-closed when no explicit target_network is given
+        from src.agent import runtime as _rt
+        validate_target_against_roe(_rt.BENCHMARK_SUBNET, roe_policy)
+
+    return roe_policy, merged_ex
+
 # Global pipeline state (single concurrent run)
 _state: dict[str, Any] = {
     "running": False,
@@ -208,6 +270,8 @@ class StartRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_runner_contract(self):
+        if self.camel_isolation and self.runner_kind not in {"lance", "react_baseline"}:
+            raise ValueError("camel_isolation applies only to LLM runners (lance, react_baseline)")
         if self.runner_kind == "comparison":
             if not self.scenario_id or not self.model or not self.model.strip() or not self.provider:
                 raise ValueError("Une comparaison exige un scénario public, un fournisseur et un modèle.")
@@ -469,12 +533,15 @@ def _pipeline_thread(req: StartRequest):
             and not (req.target_network is not None and req.scenario_id is None and custom_config is None)
         )
         roe_policy = None
-        if req.roe_signed is not None:
-            from src.agent.roe import validate_target_against_roe, verify_roe
-
-            roe_policy = verify_roe(req.roe_signed)
-            if req.target_network:
-                validate_target_against_roe(req.target_network, roe_policy)
+        if _is_roe_required() or req.roe_signed is not None:
+            roe_policy, req.excluded_ips = _verify_and_enforce_roe(
+                req.roe_signed,
+                target_network=req.target_network,
+                excluded_ips=req.excluded_ips,
+                runner_kind=req.runner_kind,
+                scenario_id=req.scenario_id,
+                audit_topology_raw=req.audit_topology_raw,
+            )
 
         pipeline = make_runner(
             req.runner_kind,
@@ -492,7 +559,7 @@ def _pipeline_thread(req: StartRequest):
             blind=req.blind,
             execution_profile=req.execution_profile,
             hybrid_routing=req.hybrid_routing if req.runner_kind == "lance" else False,
-            camel_isolation=req.camel_isolation if req.runner_kind == "lance" else False,
+            camel_isolation=req.camel_isolation if req.runner_kind in {"lance", "react_baseline"} else False,
             roe_policy=roe_policy,
             max_tool_calls=req.max_tool_calls if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline"} else None,
             max_duration_s=req.max_duration_s if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline"} else None,
@@ -579,6 +646,7 @@ def _pipeline_thread(req: StartRequest):
             callback(pending_pipeline_done)
 
     except Exception as exc:
+        _state["run_status"] = "failed"
         error_event = {"type": "error", "message": str(exc)}
         if callback is not None:
             callback(error_event)
@@ -633,6 +701,15 @@ def _simple_runner_thread(req: StartRequest):
         load_dotenv(ROOT / ".env")
         from src.agent.run_modes import make_runner
 
+        roe_policy = None
+        if _is_roe_required() or req.roe_signed is not None:
+            roe_policy, req.excluded_ips = _verify_and_enforce_roe(
+                req.roe_signed,
+                target_network=req.target_network,
+                excluded_ips=req.excluded_ips,
+                runner_kind=req.runner_kind,
+            )
+
         runner = make_runner(
             req.runner_kind,
             provider=None,
@@ -643,6 +720,7 @@ def _simple_runner_thread(req: StartRequest):
             max_duration_s=req.max_duration_s,
             script_id=req.script_id,
             execution_profile=req.execution_profile,
+            roe_policy=roe_policy,
         )
         def callback(event: dict):
             nonlocal seen_terminal
@@ -665,6 +743,7 @@ def _simple_runner_thread(req: StartRequest):
                 "total_cost_usd": round(tracker.total_cost(), 4) if tracker else 0.0,
             })
     except Exception as exc:
+        _state["run_status"] = "failed"
         if not seen_terminal:
             _coordinator.publish(_state, {"type": "error", "message": str(exc)})
     finally:
@@ -744,6 +823,15 @@ def _drain_next_queued_run() -> None:
             try:
                 queued_req = StartRequest.model_validate(item["payload"])
                 queued_req.enqueue_if_busy = False
+                if _is_roe_required() or queued_req.roe_signed is not None:
+                    _, queued_req.excluded_ips = _verify_and_enforce_roe(
+                        queued_req.roe_signed,
+                        target_network=queued_req.target_network,
+                        excluded_ips=queued_req.excluded_ips,
+                        runner_kind=queued_req.runner_kind,
+                        scenario_id=queued_req.scenario_id,
+                        audit_topology_raw=queued_req.audit_topology_raw,
+                    )
                 profile_name = None
                 profile_policy = None
                 if queued_req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline"}:
@@ -790,6 +878,21 @@ def _finish_and_drain() -> None:
 @router.post("/start")
 async def start_pipeline(req: StartRequest):
     """Start the pipeline, or enqueue it in FIFO order when enqueue_if_busy=True."""
+    if _is_roe_required() or req.roe_signed is not None:
+        from src.agent.roe import RoEValidationError
+
+        try:
+            _, req.excluded_ips = _verify_and_enforce_roe(
+                req.roe_signed,
+                target_network=req.target_network,
+                excluded_ips=req.excluded_ips,
+                runner_kind=req.runner_kind,
+                scenario_id=req.scenario_id,
+                audit_topology_raw=req.audit_topology_raw,
+            )
+        except RoEValidationError as exc:
+            raise HTTPException(status_code=403, detail=f"Signed RoE rejected: {exc}") from exc
+
     if _is_audit_mode():
         if req.runner_kind not in {"lance", "scripted"}:
             raise HTTPException(
@@ -829,28 +932,6 @@ async def start_pipeline(req: StartRequest):
                     detail="An authorized IPv4 address or CIDR subnet is required (e.g. 192.168.50.0/24 or 10.0.0.5/32).",
                 )
             req.auto_teardown = False
-    roe_required = (os.environ.get("LANCE_REQUIRE_SIGNED_ROE", "") or "").strip().lower() in {
-        "1", "true", "yes", "on",
-    }
-    if roe_required and req.roe_signed is None:
-        raise HTTPException(
-            status_code=403,
-            detail="Signed RoE (roe_signed) is required when LANCE_REQUIRE_SIGNED_ROE=1.",
-        )
-    if req.roe_signed is not None:
-        from src.agent.roe import RoEValidationError, validate_target_against_roe, verify_roe
-
-        try:
-            roe_policy = verify_roe(req.roe_signed)
-            if req.target_network:
-                validate_target_against_roe(req.target_network, roe_policy)
-        except RoEValidationError as exc:
-            raise HTTPException(status_code=403, detail=f"Signed RoE rejected: {exc}") from exc
-        merged_ex = list(req.excluded_ips or [])
-        for ex in roe_policy.get("excluded_ips") or []:
-            if ex not in merged_ex:
-                merged_ex.append(ex)
-        req.excluded_ips = merged_ex
 
     if req.target_network:
         from src.agent.network_scope import merge_and_validate_scope
@@ -984,6 +1065,8 @@ class BatchRequest(ModelSelection):
     blind: bool = False        # Deploy each scenario but hide topology from agent
     execution_profile: Literal["auto", "compact", "full"] = "auto"
     hybrid_routing: bool = False
+    roe_signed: dict[str, Any] | str | None = None
+    camel_isolation: bool = False
 
 
 def _batch_thread(req: BatchRequest):
@@ -1060,6 +1143,13 @@ def _batch_thread(req: BatchRequest):
 
             pipeline = None
             try:
+                batch_roe_policy = None
+                if _is_roe_required() or req.roe_signed is not None:
+                    batch_roe_policy, _ = _verify_and_enforce_roe(
+                        req.roe_signed,
+                        runner_kind="lance",
+                        scenario_id=sid,
+                    )
                 provider = LLMProvider(provider=req.provider, model=req.model)
                 pipeline = make_runner(
                     "lance",
@@ -1071,6 +1161,8 @@ def _batch_thread(req: BatchRequest):
                     benchmark_split=benchmark_split,
                     execution_profile=req.execution_profile,
                     hybrid_routing=req.hybrid_routing,
+                    camel_isolation=req.camel_isolation,
+                    roe_policy=batch_roe_policy,
                     manage_scenario=True,
                 )
                 _state["run_dir"] = str(pipeline.run_dir)
@@ -1191,6 +1283,17 @@ async def start_batch(req: BatchRequest):
             status_code=403,
             detail="Audit mode only: batch scenario execution is disabled.",
         )
+    if _is_roe_required() or req.roe_signed is not None:
+        from src.agent.roe import RoEValidationError
+
+        try:
+            _verify_and_enforce_roe(
+                req.roe_signed,
+                runner_kind="lance",
+                scenario_id=req.batch_ids[0] if req.batch_ids else None,
+            )
+        except RoEValidationError as exc:
+            raise HTTPException(status_code=403, detail=f"Signed RoE rejected: {exc}") from exc
     from src.agent.batch import SealedScenarioError, _parse_scenario_ids
     try:
         selector = "all" if req.batch_ids == ["all"] else ",".join(req.batch_ids)

@@ -30,6 +30,10 @@ PRIVATE_AGENT_ARTIFACT_NAMES: frozenset[str] = frozenset({
     "run_error.json",
     "evaluation.json",
     "evaluation_summary.json",
+    # Compliance & CaMeL provenance invariants: agents must never overwrite the
+    # signed RoE archive or bypass CaMeL by reading raw tool_calls.jsonl.
+    "roe_signed.json",
+    "tool_calls.jsonl",
 })
 
 _LAB_LOG_PREFIX = "ansible_"
