@@ -58,8 +58,8 @@ install -d -m 0700 "$shared"
 exec 9>>"$shared/lab.lock"
 flock -x 9
 _status_auth_header=()
-if [[ -f "$target/.env" ]]; then
-  _adm_tok="$(grep -E '^LANCE_ADMIN_TOKEN=' "$target/.env" | tail -n1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+if [[ -f "$root/.env" ]]; then
+  _adm_tok="$(grep -E '^LANCE_ADMIN_TOKEN=' "$root/.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
   if [[ -n "$_adm_tok" ]]; then
     _status_auth_header=(-H "Authorization: Bearer $_adm_tok")
   fi
