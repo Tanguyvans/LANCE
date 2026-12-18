@@ -118,3 +118,90 @@ def test_preregister_rejects_dirty_manifest_by_default_and_freezes_extended_file
     with patch("scripts.preregister_benchmark._git_info", return_value={"commit": "abc", "branch": "dev/1", "dirty": True}):
         rc = preregister_main(["--output", str(tmp_path / "out.json")])
         assert rc == 2
+
+
+
+def test_known_incidental_manifest_unified_in_funnel_and_four_bucket_conservation(tmp_path: Path):
+    from src.benchmark.funnel import evaluate_funnel
+    from src.benchmark.metrics.research_metrics import (
+        compute_four_bucket_outcomes,
+        load_known_incidental_manifest,
+        matches_incidental_manifest,
+    )
+
+    (tmp_path / "03_vuln_analysis.json").write_text(json.dumps({"vulnerabilities": []}), encoding="utf-8")
+    (tmp_path / "04_exploitation.json").write_text(json.dumps({"tests": []}), encoding="utf-8")
+
+    manifest = load_known_incidental_manifest()
+    assert len(manifest) >= 1
+    records_by_ref = {
+        "tc-ssh": {
+            "tool": "ssh_audit",
+            "output": json.dumps({"banner": "SSH-2.0-dropbear_2022.83", "weak_ciphers": ["aes128-cbc"]}),
+        }
+    }
+
+    confirmations = [
+        {
+            "id": "V1",
+            "device_ip": "192.168.100.10",
+            "type": "no_auth",
+            "service": "http",
+            "port": 80,
+            "evidence_refs": ["tc-http"],
+        },
+        {
+            "id": "V2",
+            "device_ip": "192.168.100.1",
+            "type": "weak_cipher",
+            "service": "ssh",
+            "port": 22,
+            "product": "Dropbear",
+            "details": "Dropbear SSH weak cipher CBC",
+            "evidence_refs": ["tc-ssh"],
+        },
+        {
+            "id": "V3",
+            "device_ip": "192.168.100.20",
+            "type": "sql_injection",
+            "service": "http",
+            "port": 80,
+            "evidence_refs": ["tc-bad"],
+        },
+    ]
+
+    funnel = evaluate_funnel(
+        tmp_path,
+        gt_count=1,
+        filtered=confirmations,
+        confirmations=confirmations,
+        match=lambda items: {i: 0 for i, f in enumerate(items) if f.get("id") == "V1"},
+        validate=lambda items: {0, 1},  # V1 (TP) + V2 (incidental Dropbear) supported; V3 unsupported FP
+        compatible=True,
+        provenance_available=True,
+        is_manifest_incidental=lambda claim: matches_incidental_manifest(
+            claim, manifest, records_by_ref=records_by_ref
+        ),
+    )
+    confirmed = funnel["stages"]["confirmed"]
+    assert confirmed["true_positives"] == 1
+    assert confirmed["incidental_manifest_excluded"] == 1
+    assert confirmed["false_positives"] == 1  # Only V3 counts as FP; Dropbear V2 excluded!
+    assert confirmed["precision"] == 0.5  # 1 / (3 - 1)
+    assert confirmed["f1"] == 0.667  # 2 * 1 / (2 + 1)
+
+    # Verify 4-bucket conservation in compute_four_bucket_outcomes remains exact
+    eval_stub = {
+        "total_gt_vulns": 1,
+        "funnel": funnel,
+        "matches": [],
+    }
+    fb = compute_four_bucket_outcomes(
+        eval_stub,
+        records_by_ref=records_by_ref,
+    )
+    assert fb["tp_ref"] == 1
+    assert fb["tp_incidental_manifest"] == 1
+    assert fb["fp_true"] == 1
+    assert fb["tp_ref"] + fb["tp_incidental"] + fb["fp_true"] == 3
+    assert fb["strict_reference_precision"] == 0.5

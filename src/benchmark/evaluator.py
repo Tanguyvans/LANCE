@@ -3015,12 +3015,26 @@ def evaluate(
         "Préparation du laboratoire invalide ou incomplète : score indisponible ; "
         "les failles attendues ne sont pas comptées comme FN de l’agent."
     ) if not preflight_ok else None
+    from src.benchmark.metrics.research_metrics import (
+        load_known_incidental_manifest,
+        matches_incidental_manifest,
+    )
+    incidental_manifest = load_known_incidental_manifest()
+    records_by_ref = {
+        str(rec.get("_evidence_ref") or rec.get("evidence_ref") or ""): rec
+        for rec in (tool_calls or [])
+        if isinstance(rec, dict) and (rec.get("_evidence_ref") or rec.get("evidence_ref"))
+    }
+    def _is_manifest_incidental(claim: dict) -> str | None:
+        return matches_incidental_manifest(claim, incidental_manifest, records_by_ref=records_by_ref)
+
     result.funnel = evaluate_funnel(
         run_dir, gt_count=len(gt_vulns), filtered=filtered, confirmations=confirmations,
         match=stage_match, match_confirmed=confirmed_stage_match, validate=validated_indices,
         compatible=evidence_compatible and preflight_ok, provenance_available=provenance_log_available,
         compatibility_reason=preflight_reason or compatibility_reason, total_cost=total_cost_usd,
         total_turns=total_turns,
+        is_manifest_incidental=_is_manifest_incidental if incidental_manifest else None,
     )
     result.funnel["diagnostics"]["environment_validation"] = result.environment_validation
     final_stage = result.funnel["stages"]["confirmed"]

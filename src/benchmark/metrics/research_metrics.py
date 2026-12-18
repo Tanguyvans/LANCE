@@ -278,6 +278,9 @@ def _matches_incidental_manifest(
     return None
 
 
+matches_incidental_manifest = _matches_incidental_manifest
+
+
 def compute_four_bucket_outcomes(
     evaluation: Mapping[str, Any] | None,
     *,
@@ -348,8 +351,10 @@ def compute_four_bucket_outcomes(
     raw_fp = confirmed_stage.get("false_positives")
     if not isinstance(raw_fp, int):
         raw_fp = int(evaluation.get("false_positives") or evaluation.get("fp") or 0)
+    already_excluded = int(confirmed_stage.get("incidental_manifest_excluded") or 0)
+    remaining_incidental_in_raw_fp = max(0, tp_incidental - already_excluded)
     fp_true_from_claims = fp_hallucinated + fp_duplicate
-    fp_true = max(fp_true_from_claims, max(0, raw_fp - tp_incidental))
+    fp_true = max(fp_true_from_claims, max(0, raw_fp - remaining_incidental_in_raw_fp))
     fp_unclassified = max(0, fp_true - fp_true_from_claims)
 
     # Phase 3 noise count reported separately (never mixed into confirmed-stage denominator)

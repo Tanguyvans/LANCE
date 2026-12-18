@@ -65,15 +65,17 @@ def unique_predictions(findings: list[dict]) -> list[dict]:
 
 def stage_metrics(
     findings: list[dict], gt_count: int, matched: dict[int, int],
-    *, supported: set[int] | None = None,
+    *, supported: set[int] | None = None, excluded_manifest_incidental: int = 0,
 ) -> dict:
     """Count predictions once; proof-invalid confirmations are not valid TPs."""
     valid = {index: gt for index, gt in matched.items() if supported is None or index in supported}
     pred, tp = len(findings), len(valid)
-    fp, fn = pred - tp, gt_count - tp
-    precision = tp / pred if pred else None
+    excl = max(0, min(int(excluded_manifest_incidental), pred - tp))
+    effective_pred = pred - excl
+    fp, fn = effective_pred - tp, gt_count - tp
+    precision = tp / effective_pred if effective_pred else None
     recall = tp / gt_count if gt_count else None
-    f1 = 2 * tp / (pred + gt_count) if gt_count else None
+    f1 = 2 * tp / (effective_pred + gt_count) if gt_count else None
     return {
         "available": True, "predictions": pred,
         "true_positives": tp, "false_positives": fp, "false_negatives": fn,
@@ -82,6 +84,7 @@ def stage_metrics(
         "f1": round(f1, 3) if f1 is not None else None,
         "ground_truth_matches": len(matched),
         "invalid_evidence": pred - len(supported) if supported is not None else 0,
+        "incidental_manifest_excluded": excl,
         "matched_gt_indices": sorted(valid.values()),
     }
 
@@ -101,6 +104,7 @@ def evaluate_funnel(
     compatibility_reason: str | None = None, total_cost: float | None = None,
     total_turns: int | None = None,
     match_confirmed: Callable[[list[dict]], dict[int, int]] | None = None,
+    is_manifest_incidental: Callable[[dict], str | None] | None = None,
 ) -> dict:
     """Evaluate independent snapshots. Never reconstruct candidates from survivors."""
     raw = _read(run_dir / "03_vuln_analysis_raw.json", "candidates")
@@ -176,10 +180,29 @@ def evaluate_funnel(
             indices = sorted(supported)
             proof_match = match_confirmed or match
             matches = {indices[i]: gt for i, gt in proof_match(matching_input).items()}
-        stages[name] = stage_metrics(findings, gt_count, matches, supported=supported)
+        excluded_manifest = 0
+        manifest_excluded_ids: list[str] = []
+        claims_diag = None
+        if supported is not None:
+            claims_diag = build_claim_diagnostics(findings, matches, match_confirmed or match)
+            if is_manifest_incidental is not None:
+                for item in claims_diag.get("claims") or []:
+                    if isinstance(item, dict) and item.get("category") == "supported_outside_reference":
+                        inc_id = is_manifest_incidental(item)
+                        if inc_id:
+                            excluded_manifest += 1
+                            manifest_excluded_ids.append(str(inc_id))
+                            item["incidental_manifest_id"] = str(inc_id)
+                claims_diag["incidental_manifest_excluded"] = excluded_manifest
+                claims_diag["incidental_manifest_excluded_ids"] = manifest_excluded_ids
+        stages[name] = stage_metrics(
+            findings, gt_count, matches,
+            supported=supported,
+            excluded_manifest_incidental=excluded_manifest,
+        )
         if supported is not None:
             stages[name]["ground_truth_matches"] = len(match(findings))
-            diagnostics["claims"] = build_claim_diagnostics(findings, matches, match_confirmed or match)
+            diagnostics["claims"] = claims_diag
 
     # One verification state per canonical candidate. Duplicate or orphan test
     # IDs cannot inflate coverage, and conflicting results remain indeterminate.
