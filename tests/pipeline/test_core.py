@@ -26,7 +26,7 @@ def test_resolve_model_provider_uses_registry(monkeypatch):
             _resolve_model_provider(unknown)
 
 
-@pytest.mark.parametrize("provider", ["codex", "openrouter", "anthropic"])
+@pytest.mark.parametrize("provider", ["codex", "minimax", "anthropic"])
 def test_phase_override_cannot_reenable_removed_provider(monkeypatch, provider):
     monkeypatch.setattr("src.db.database.get_model", lambda _: {"provider": provider})
     with pytest.raises(ValueError, match="no longer supported"):
