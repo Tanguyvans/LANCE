@@ -61,14 +61,14 @@ curl --noproxy '*' --fail-with-body --show-error --no-buffer \
 
 | Problème | Que faire ? |
 | --- | --- |
-| Connexion refusée ou expirée | Vérifier Tailscale, puis le relais SSH sur la **tour `corsair`** |
+| Connexion refusée ou expirée | Vérifier Tailscale, puis le relais SSH sur **`pve-nato`** (`pve-nato:11435`) |
 | Modèle introuvable | Copier son identifiant exact depuis `/v1/models` |
 | Catalogue accessible, réponse bloquée | Faire vérifier la charge GPU, la file d’attente et les journaux du serveur |
 | Appel direct réussi, LANCE en erreur | Vérifier fournisseur, URL et modèles par phase ; consulter les événements du run |
 
 ```bash
 tailscale status
-tailscale ping corsair
+tailscale ping pve-nato
 ```
 
 **Relais en panne :** passer de Qwen à Gemma sur ce même relais ne suffit pas. Choisir un autre fournisseur opérationnel et vérifier les choix par phase. Cela ne reprend pas automatiquement un run en échec.
@@ -97,7 +97,7 @@ Voir les [fournisseurs](provider-auth.md) et les [instances de développement](d
 <details>
 <summary><strong>Dépannage avancé — relais et serveur Ollama</strong></summary>
 
-**Trajet :** navigateur → LANCE sur `nato-master` (nom Tailscale du nœud) → point d’accès sur la tour `corsair` (`corsair:11435`) → cluster UMONS → serveur Ollama (`192.168.10.12:11434`).
+**Trajet courant :** navigateur → LANCE sur `nato-master` (nom Tailscale du nœud) → relais SSH sur `pve-nato` (`pve-nato:11435`) → cluster UMONS → serveur Ollama (`192.168.10.12:11434`). *(Historique : le relais a temporairement tourné sur la tour `corsair` le 4 octobre 2026 ; procédure de secours conservée ci-dessous en cas de bascule.)*
 
 Le tunnel SSH a été identifié et rétabli le 4 octobre 2026 (procédure ci-dessous). Son serveur de destination est en aval du cluster UMONS ; aucun accès d'administration au serveur GPU n'a été établi. Le homelab personnel est hors périmètre.
 

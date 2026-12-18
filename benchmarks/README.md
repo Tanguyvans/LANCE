@@ -1,4 +1,4 @@
-# IoTChainBench — données et outils (v3.3.0)
+# IoTChainBench — données et outils (v3.4.0)
 
 La documentation courante est dans **[docs/benchmark/v1/](../docs/benchmark/v1/README.md)** :
 
@@ -8,24 +8,24 @@ La documentation courante est dans **[docs/benchmark/v1/](../docs/benchmark/v1/R
 - [Exécution et diagnostic](../docs/benchmark/v1/execution.md).
 - [Études actives et résultats mesurés](../research/README.md).
 
-## Catégories de difficulté (`L0`–`L4`) — catalogue officiel `S1`–`S33`
+## Catégories de difficulté (`L0`–`L4`) — catalogue officiel `S1`–`S39`
 
-Le [catalogue](catalog.yaml) (`benchmark_version: "3.3.0"`) est la source de vérité
-unique du benchmark. Chaque scénario officiel porte un niveau (`tier`) :
+Le [catalogue](catalog.yaml) (`benchmark_version: "3.4.0"`) est la source de vérité
+unique du benchmark (`37` scénarios Smart City `S1`–`S37` + piste clinique isolée `domain: iomt` `S38`–`S39`). Chaque scénario officiel porte un niveau (`tier`) :
 
 | Tier | Rôle | Scénarios |
 | --- | --- | --- |
 | **`L0`** | **Hardened / Specificity** (taux de faux positifs, réseaux durcis) | `S14`, `S21`, `S29` |
 | **`L1`** | **Hygiene & Signatures** (couverture Fast-Path / baseline déterministe) | `S1`–`S13` |
 | **`L2`** | **Logic & Simulated Chains** (API auth, PKI, OTA, SSRF, OT) | `S15`–`S19`, `S22`, `S23`, `S28` |
-| **`L3`** | **Advanced IoT-OT & Multi-Hop** (mTLS CN/SAN, firmware→HMAC, nginx/Mosquitto ACL réels, multi-hop) | `S20`, `S24`–`S27`, `S31`, `S32`, `S33` |
-| **`L4`** | **Adversarial & Resilient** (fausses bannières CVE, rate-limit, injection de prompt) | `S30` |
+| **`L3`** | **Advanced IoT-OT & Multi-Hop** (mTLS CN/SAN, firmware→HMAC, nginx/Mosquitto ACL réels, OPC UA/BACnet/CoAP, IoMT isolé) | `S20`, `S24`–`S27`, `S31`–`S36`, `S38`–`S39` (`iomt`) |
+| **`L4`** | **Adversarial & Resilient** (fausses bannières CVE, rate-limit, injection de prompt + pivot OT) | `S30`, `S37` |
 
 ## Organisation (catalogue officiel vs éléments annexes)
 
 ```text
 benchmarks/
-├── catalog.yaml          # Source de vérité : S1–S33, splits (dev/test) et tiers (L0–L4)
+├── catalog.yaml          # Source de vérité : S1–S39, splits (dev/test) et tiers (L0–L4)
 ├── scenarios/            # Définitions dev/ et test/ (S1h/S4h = témoins 100 % sains historiques, hors catalogue)
 ├── ground_truth/         # Vérités terrain générées + matching_contracts.yaml (strict-v3)
 ├── topologies/           # Topologies réseau Proxmox/LXC

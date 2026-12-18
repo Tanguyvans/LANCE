@@ -6,13 +6,10 @@ future et ne constitue pas une validation de tous les scénarios sur le laborato
 
 ## Référence
 
-État du code relu le **15 septembre 2026**, sur la base Git
-`1ea2c34d5f0791b888122de0c43a478bab626368`, avec les changements d’extraction du
-transport fournisseur et d’isolation des livrables publiés avec cette documentation.
-Cette base seule ne reproduit donc pas tout l’état décrit : utiliser le commit
-de publication contenant ces changements comme référence, puis consigner le SHA
-effectivement exécuté pour chaque campagne. Aucun déploiement n’est attesté par
-cette page.
+État du code relu le **18 décembre 2026** (`IoTChainBench v3.4.0`, `S1–S39`).
+Consigner systématiquement le SHA Git effectivement exécuté dans `run_meta.json`
+et dans les manifestes de pré-enregistrement pour chaque campagne. Aucun déploiement
+n’est attesté par cette page.
 
 **V1 reste le nom de cette référence documentaire**, pas le numéro de chaque
 correction. Les identifiants techniques sont conservés dans les métadonnées des
@@ -56,9 +53,11 @@ model_training/       Entraînement des modèles, configurations et tests dédi�
 
 Le déroulement est : graphe → reconnaissance → analyse/filtrage → vérification
 → intrusion → rapport. L’évaluation du benchmark exploite ensuite les artefacts
-et la vérité terrain. Les profils `full` et `compact` partagent le pipeline et
-les exigences de preuve et de sécurité ; ils adaptent l’orchestration, les outils
-exposés et les budgets. **Full reste disponible** et peut être choisi explicitement.
+et la vérité terrain. Les modes `hybrid` (routage hybride par défaut), `full`,
+`rules`, `compact` (archivé) et les baselines externes (`nmap_nuclei`,
+`react_baseline`) partagent l’évaluateur et les exigences de preuve et de sécurité ;
+ils adaptent l’orchestration, les outils exposés et les budgets. **Full reste
+disponible** et peut être choisi explicitement.
 
 ## Parcours de lecture
 
@@ -67,7 +66,7 @@ exposés et les budgets. **Full reste disponible** et peut être choisi explicit
 3. [Exécution](execution.md) : lancement, statut, diagnostic et validation.
 
 En complément, le [catalogue des attaques](../catalogue-attaques.md) relie les
-familles de menaces aux objectifs S1–S29 et sépare implémentations, simulations
+familles de menaces aux objectifs `S1–S39` et sépare implémentations, simulations
 et propositions historiques.
 
 Pour intervenir dans le code : [guide des phases](../../../src/agent/phases/README.md)
@@ -80,9 +79,7 @@ et [contrat des livrables](../../architecture/run-artifacts.md).
 - Les accès directs sont observables, mais la provenance causale des pivots réseau
   n’est pas implémentée ; aucun pivot ne doit être inventé à partir des chaînes du modèle.
 - L’isolation des livrables ne garantit pas la concurrence de pipelines complets.
-- La dernière suite locale rapportée avant cette réorganisation documentaire compte
-  **2 456 tests réussis, 1 ignoré**. Cela ne démontre ni la disponibilité du fournisseur,
-  ni la réussite d’une campagne S1–S29 sur le mini-PC.
+- La validation unitaire hors ligne se rejoue via `python -m pytest -q tests model_training/tests` (ne pas figer de comptage statique ici). Une suite locale verte ne démontre ni la disponibilité du fournisseur, ni la réussite d’une campagne `S1–S39` sur le mini-PC.
 
 Pour maintenir cette référence, mettre à jour le comportement décrit et la
 validation effectivement réalisée, sans transformer un résultat ancien en résultat courant.

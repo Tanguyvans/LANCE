@@ -3,9 +3,9 @@
 Ce dossier regroupe les descriptions du système, les contrats retenus et les
 guides d'utilisation. Les hypothèses, revues bibliographiques et protocoles
 proposés sont regroupés dans les [dossiers de recherche](../research/README.md).
-Le [rapport d'état du projet](../research/2026-12-08_1822_checkpoint4/etat.pdf)
+Le [rapport d'état du projet (Checkpoint 5)](../research/2026-12-17_1854_checkpoint5/etat.pdf)
 résume où en est le projet : ce qui est construit, ce qui est mesuré, et ce qui
-reste. C'est un **état au 8 décembre 2026, non contractuel** : il ne remplace pas
+reste. C'est un **état au 17 décembre 2026, non contractuel** : il ne remplace pas
 les contrats de référence ci-dessous et ne fait pas autorité sur le comportement
 courant.
 L'[évaluation comparative LANCE 4.16](../research/2026-12-15-lance416-comparative-evaluation/README.md)
@@ -30,8 +30,8 @@ Pour lancer une découverte ou un audit sans modèle depuis l’interface, voir 
 
 La [documentation du benchmark V1](benchmark/v1/README.md) est le point d'entrée :
 
-- [Scénarios](benchmark/v1/scenarios.md) : corpus `3.3.0` (S1–S33, tiers `L0`–`L4`), topologies, vérités terrain et séparation dev/test.
-- [Catalogue des attaques](benchmark/catalogue-attaques.md) : familles, objectifs S1–S33, simulations et propositions hors couverture actuelle.
+- [Scénarios](benchmark/v1/scenarios.md) : corpus `3.4.0` (`S1–S39`, tiers `L0`–`L4`, dont le blind split `S34–S37` et la piste clinique `iomt` `S38–S39`), topologies, vérités terrain et séparation dev/test.
+- [Catalogue des attaques](benchmark/catalogue-attaques.md) : familles, objectifs `S1–S39`, simulations et propositions hors couverture actuelle.
 - [Évaluation](benchmark/v1/evaluation.md) : détection, preuves, intrusion et interprétation des métriques.
 - [Exécution](benchmark/v1/execution.md) : lancer un run, lire son statut, ses coûts et ses diagnostics.
 - [Guide CLI D1/A1](benchmark/agent-vs-automation-cli.md) : analyse et vérification sur inventaire public commun, évaluation et comparaison d'une paire.
@@ -41,16 +41,16 @@ La [documentation du benchmark V1](benchmark/v1/README.md) est le point d'entré
 - [Index dérivé des étiquettes](benchmark/derived-index.md) : axes expérimentaux calculés depuis les vérités terrain (type, chaînage, surface, bruit), sans modifier catalogue ni vérités terrain.
 
 Le corpus ci-dessus est le matériel du benchmark ; les questions ouvertes et les
-résultats mesurés vivent dans [`research/`](../research/README.md). L'étude
-courante est le
-[routage hybride vs règles et Full LLM](../research/2026-12-07-routage-hybride-vs-regles-llm/README.md).
+résultats mesurés vivent dans [`research/`](../research/README.md) (voir
+notamment l'[évaluation comparative LANCE 4.16](../research/2026-12-15-lance416-comparative-evaluation/README.md)
+et l'[audit critique du 18 décembre 2026](../research/2026-12-18_1155_audit_critique_et_pistes_v417/README.md)).
 
 « V1 » nomme cette référence documentaire, pas le numéro de chaque correction du
 catalogue. Sa date, sa base Git et ses limites sont précisées dans son
 introduction. Les guides D1/A1 décrivent les outils disponibles ; la présence
 d'un manifeste de pilote ne signifie pas que la campagne a été exécutée.
-Le [catalogue IoTChainBench](../benchmarks/README.md) (`3.3.0`) est la source de
-vérité des scénarios S1–S33 et des tiers `L0`–`L4`.
+Le [catalogue IoTChainBench](../benchmarks/README.md) (`3.4.0`) est la source de
+vérité des scénarios `S1–S39` et des tiers `L0`–`L4`.
 
 ## Architecture et développement
 

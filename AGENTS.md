@@ -165,14 +165,17 @@ travail local se limite à lire, modifier, tester les unités hors ligne
   [les branches de développement](docs/guides/development-instances.md) :
   `main` sur le port 8501 (`/opt/nato-smartcity-iot`), `dev/1` sur le port 8502
   (`/opt/lance-dev-1`), `dev/2` sur le port 8503 (`/opt/lance-dev-2`).
-  `/api/environment` renvoie l'emplacement, la branche et le commit déployés.
+  `/api/environment` renvoie l'emplacement, la branche, le commit déployés, le
+  mode actif (`lab`/`audit`), les garde-fous de périmètre (`allowed_cidr`,
+  `excluded_ips`, `lab_lock_enabled`) et `launch_auth_required`.
 - **`dev/1` est la branche de travail** de ce dépôt. `dev/2` appartient à un
   autre intervenant : ne pas y pousser ni la réécrire.
-- **Modèles disponibles sur le mini-PC** (provider UMONS) : `qwen3.8:27b` est
-  le modèle de référence, aux côtés de `qwen3.5-27b-32k`,
-  `gemma4:26b-a4b-it-q4_K_M` et `lance-moe`. `GET /api/models` sur le port de
-  l'instance donne la liste à jour ; un modèle absent de cette réponse n'existe
-  pas sur la machine qui exécute.
+- **Modèles disponibles sur le mini-PC** (provider UMONS) : `GET /api/models`
+  sur le port de l'instance (ou `/v1/models` sur `pve-nato:11435`) est l'unique
+  source de vérité à jour (ex. `qwen3.8:27b`, `inkling-2-mini:latest`,
+  `flint:latest`, `gemma4:26b-a4b-it-q4_K_M`, `lance-moe` selon la
+  configuration active) ; un modèle absent de cette réponse n'existe pas sur la
+  machine qui exécute.
 - Un inventaire local, un service qui écoute en local ou une connexion SSH
   fonctionnelle n'autorisent pas à changer de cible. Ne jamais se rabattre sur
   une autre machine si le mini-PC est inaccessible ; vérifier l'identité de la
