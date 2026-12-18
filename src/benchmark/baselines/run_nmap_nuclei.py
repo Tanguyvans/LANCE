@@ -196,7 +196,7 @@ def run_nmap_nuclei_baseline(
     *,
     stream_callback: Callable[[dict], None] | None = None,
     stop_event: Any = None,
-    nmap_timeout_s: int = 240,
+    nmap_timeout_s: int = 600,
     nuclei_timeout_s: int = 420,
 ) -> dict[str, str]:
     """Execute Nmap + NSE + Nuclei against the deployed scenario and export artifacts."""

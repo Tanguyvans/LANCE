@@ -127,9 +127,17 @@ def _git_info(root: Path) -> dict[str, Any]:
         except (OSError, subprocess.SubprocessError):
             return "unknown"
 
+    commit = _run(["git", "rev-parse", "HEAD"])
+    branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"])
+    if commit == "unknown":
+        return {
+            "commit": "unknown",
+            "branch": "unknown",
+            "dirty": False,
+        }
     return {
-        "commit": _run(["git", "rev-parse", "HEAD"]),
-        "branch": _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]),
+        "commit": commit,
+        "branch": branch,
         "dirty": bool(_run(["git", "status", "--porcelain"])),
     }
 
@@ -157,6 +165,12 @@ def build_preregistration_manifest(
             "catalog": _hash_optional_file(repo, "benchmarks/catalog.yaml"),
             "evaluator": _hash_optional_file(repo, "src/benchmark/evaluator.py"),
             "metric_contract_module": _hash_optional_file(repo, "src/benchmark/metric_contract.py"),
+            "funnel_module": _hash_optional_file(repo, "src/benchmark/funnel.py"),
+            "strict_v3_module": _hash_optional_file(repo, "src/benchmark/strict_v3.py"),
+            "research_metrics_module": _hash_optional_file(repo, "src/benchmark/metrics/research_metrics.py"),
+            "report_evidence_module": _hash_optional_file(repo, "src/agent/report_evidence.py"),
+            "inject_vulns_playbook": _hash_optional_file(repo, "benchmarks/ansible/playbooks/04_inject_vulns.yml"),
+            "verify_playbook": _hash_optional_file(repo, "benchmarks/ansible/playbooks/06_verify.yml"),
         },
     }
     if scenario_ids:
@@ -164,13 +178,21 @@ def build_preregistration_manifest(
     return manifest
 
 
-def verify_preregistration_manifest(manifest_path: Path, root: Path | None = None) -> tuple[bool, list[str]]:
+def verify_preregistration_manifest(
+    manifest_path: Path,
+    root: Path | None = None,
+    *,
+    allow_dirty: bool = False,
+) -> tuple[bool, list[str]]:
     """Verify current repository state against a previously frozen manifest (v2 or v3)."""
     expected = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     exp_scoped = expected.get("scoped_scenarios")
     scoped_ids = exp_scoped.get("scenario_ids") if isinstance(exp_scoped, dict) else None
     current = build_preregistration_manifest(root=root, scenarios=scoped_ids)
     mismatches: list[str] = []
+
+    if not allow_dirty and expected.get("git", {}).get("dirty") is True:
+        mismatches.append("git.dirty: manifest was generated on a dirty git working tree (dirty=True)")
 
     contract_keys = (
         "pipeline_version",
@@ -222,12 +244,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate or verify IoTChainBench pre-registration SHA-256 manifest.")
     parser.add_argument("--output", type=Path, default=None, help="Write manifest JSON to this path")
     parser.add_argument("--verify", type=Path, default=None, help="Verify current repo against an existing manifest")
-    parser.add_argument("--require-clean", action="store_true", help="Refuse to freeze if git working tree is dirty")
+    parser.add_argument("--require-clean", action="store_true", help="(Default) Refuse to freeze if git working tree is dirty")
+    parser.add_argument("--allow-dirty", action="store_true", help="Allow freezing/verifying on a dirty git working tree (dev only, forbidden for publication)")
     parser.add_argument("--scenarios", type=str, default=None, help="Comma-separated scenario IDs to scope-hash (e.g. 34,35,36,37)")
     args = parser.parse_args(argv)
 
     if args.verify:
-        ok, mismatches = verify_preregistration_manifest(args.verify)
+        ok, mismatches = verify_preregistration_manifest(args.verify, allow_dirty=args.allow_dirty)
         if ok:
             print("PREREGISTRATION VERIFIED: all frozen test splits and contracts match.")
             return 0
@@ -237,8 +260,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     manifest = build_preregistration_manifest(scenarios=args.scenarios)
-    if args.require_clean and manifest.get("git", {}).get("dirty"):
-        print("ERROR: git working tree is dirty; commit or stash changes before freezing with --require-clean.", file=sys.stderr)
+    if (not args.allow_dirty) and manifest.get("git", {}).get("dirty"):
+        print("ERROR: git working tree is dirty; commit or stash changes before freezing (or pass --allow-dirty for dev).", file=sys.stderr)
         return 2
     scoped = manifest.get("scoped_scenarios")
     if isinstance(scoped, dict) and scoped.get("missing"):

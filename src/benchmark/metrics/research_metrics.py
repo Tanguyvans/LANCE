@@ -365,12 +365,13 @@ def compute_four_bucket_outcomes(
     manifest_excl_precision = round(tp_ref / excl_denom, 4) if excl_denom > 0 else None
     ref_recall = round(tp_ref / total_gt, 4) if total_gt > 0 else None
 
-    # Critical + High Recall (using strict-v3 verification_credit when present)
+    # Critical + High Recall (using strict-v3 verification_credit >= 1.0 when present;
+    # partial credits 0.25/0.5 on tp_detected_only must NOT be counted as verified)
     def _is_verified_match(m: Mapping[str, Any]) -> bool:
         if not m.get("matched"):
             return False
         if "verification_credit" in m and isinstance(m.get("verification_credit"), (int, float)):
-            return float(m["verification_credit"]) > 0.0
+            return float(m["verification_credit"]) >= 1.0
         return str(m.get("phase4_verification") or "").lower() == "verified"
 
     matches = evaluation.get("matches") if isinstance(evaluation.get("matches"), list) else []

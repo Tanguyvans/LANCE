@@ -33,13 +33,25 @@ _REACT_TOOL_NAMES = (
     "http_get",
     "http_request",
     "curl_headers",
+    "whatweb",
+    "gobuster_dir",
     "ssh_audit",
+    "ssh_login",
     "ssh_exec",
+    "telnet_connect",
     "try_credential",
     "tls_inspect",
+    "openssl_inspect",
     "mtls_request",
     "modbus_scan",
     "mqtt_listen",
+    "mqtt_ws_listen",
+    "tcp_send",
+    "udp_send",
+    "redis_cmd",
+    "ftp_list",
+    "mysql_query",
+    "smbclient_list",
 )
 
 _CANONICAL_TYPE_HINTS = (
@@ -359,7 +371,7 @@ def run_react_baseline(
     *,
     stream_callback: Callable[[dict], None] | None = None,
     stop_event: Any = None,
-    max_turns: int = 50,
+    max_turns: int = 120,
     max_duration_s: float = 3600.0,
 ) -> dict[str, str]:
     """Execute the generic single-loop ReAct baseline and export lance-4.16 artifacts."""

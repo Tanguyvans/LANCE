@@ -142,10 +142,12 @@ def export_nmap_nuclei_run(
     for idx, v in enumerate(vulns, start=1):
         source = str(v.get("source_tool") or "nuclei")
         ev_ref = str(v.get("evidence_ref") or f"{source}-{idx:04d}")
-        # No free self-grading: Nuclei/NSE matches are E1 (version/CVE) or E2 (header/config/HTTP),
-        # never automatically promoted to E3/CONFIRMED exploitation without active verification.
+        # Version-only / INFO detections stay E1/DETECTED; active Nuclei/NSE matches
+        # carrying concrete response evidence are promoted to E2/CONFIRMED so
+        # evaluator.py judges them through the same validated_indices gate as LANCE.
         is_version_only = v["type"] in {"known_cve", "version_leak"} or v["severity"] == "INFO"
         evidence_level = 1 if is_version_only else 2
+        has_active_proof = (not is_version_only) and bool(str(v.get("evidence") or "").strip())
         tests.append({
             "vuln_id": v["id"],
             "device_id": v["device_id"],
@@ -154,8 +156,8 @@ def export_nmap_nuclei_run(
             "port": v["port"],
             "service": v["service"],
             "cve_ids": v.get("cve_ids", []),
-            "status": "DETECTED",
-            "verified": False,
+            "status": "CONFIRMED" if has_active_proof else "DETECTED",
+            "verified": has_active_proof,
             "evidence_level": evidence_level,
             "evidence": v["evidence"],
             "evidence_refs": [ev_ref],
@@ -173,8 +175,8 @@ def export_nmap_nuclei_run(
                 "output": res_payload,
             })
 
-    confirmed_count = 0
-    inconclusive_count = len(tests)
+    confirmed_count = sum(1 for t in tests if t["status"] == "CONFIRMED")
+    inconclusive_count = len(tests) - confirmed_count
 
     (root / "tool_calls.jsonl").write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in tool_records) + ("\n" if tool_records else ""),
