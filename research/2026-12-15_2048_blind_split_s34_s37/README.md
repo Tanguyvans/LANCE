@@ -1,8 +1,8 @@
 # Blind Split SHA-256 à vraies CVEs OT/IoT (`S34–S37`) — Protocole pré-enregistré
 
-- **Statut** : `Conclu` *(matrice aveugle `5 × 4` = `20/20` runs terminée à froid sur manifeste SHA-256 `4fbbd12` + vague de validation `v4.17/v3.4.1` sur `47ea8f0`)*
+- **Statut** : `Conclu` *(matrice aveugle `5 × 4` = `20/20` runs à froid `4fbbd12` + validation multi-seed `k = 3` `v4.17/v3.4.1`)*
 - **Créé le** : `2026-12-15 20:48 (Europe/Brussels, UTC+01:00)`
-- **Dernière révision** : `2026-12-17 15:18 (Europe/Brussels, UTC+01:00)`
+- **Dernière révision** : `2026-12-18 06:45 (Europe/Brussels, UTC+01:00)`
 - **Travaux antérieurs** : [`2026-12-12-lance44-preregistration/`](../2026-12-12-lance44-preregistration/README.md), [`2026-12-15-lance416-comparative-evaluation/`](../2026-12-15-lance416-comparative-evaluation/README.md)
 
 ## 1. Question scientifique & motivation
@@ -79,3 +79,12 @@ Pour éliminer tout risque de sur-apprentissage au benchmark (*adaptive overfitt
 | **`S36`** | 40.0 % (`1/1` · 1 FP · 0.67) | **40.0 %** (`1/1` · 1 FP · **1.00** · 2.58M) · `121617` | **`NegSpec 1.00`**, `-13.8 %` tok |
 | **`S37`** | 0.0 % (`1/0` · 1 FP · 0.50) | **0.0 %** (`1/0` · 1 FP · 0.50 · 1.82M) · `124732` | `06_verify` SSH OK ; pivot à investiguer |
 | **Moyenne `S34–S37`** | **25.5 %** (`6/4` · `10` FP) | **35.4 %** (`7/5` · **`6` FP** · `283` snaps OOB / `0` trip) | **`+9.9 pts` `vF1` (`+39 %` relatif), `-40 %` FP** |
+
+### Réplications multi-seed `k = 3` (`pass^k`, `LANCE Hybrid v4.17/v3.4.1`, commits `47ea8f0` / `1857354`)
+
+| Scénario | Runs (`k = 1, 2, 3`) | `vF1` (`k=1 / k=2 / k=3`) | **Moy. ± Écart-type** | `pass^3` | `P4 saved` moy. | Tokens moy. | OOB Watchdog |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`S34`** | `104108`, `002154`, `022019` | `57.1 % / 28.6 % / 28.6 %` | **38.1 % ± 16.5 %** | **3/3** (≥1 GT) | 43.3 % | 2.33M | 214 snaps · 0 trip |
+| **`S35`** | `112607`, `010301`, `030036` | `44.4 % / 57.1 % / 66.7 %` | **56.1 % ± 11.2 %** | **3/3** (≥2 GT) | 49.3 % | 2.51M | 267 snaps · 0 trip |
+| **`S36`** | `121617`, `014538`, `035029` | `40.0 % / 40.0 % / 40.0 %` | **40.0 % ± 0.0 %** | **3/3** (≥1 GT) | 39.3 % | 2.80M | 185 snaps · 0 trip |
+| **Macro `S34–S36` (`9` runs)** | — | — | **44.7 %** *(vs `34.0 %` froid, **+10.7 pts**)* | **9/9 (100 %)** | **44.0 %** | **2.55M** | **666 snaps · 0 trip** |
