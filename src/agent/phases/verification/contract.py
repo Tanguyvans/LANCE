@@ -22,6 +22,8 @@ from src.agent.evidence.mqtt_ws import mqtt_ws_claim_path, mqtt_ws_claim_topic
 
 _BACNET_WHO_IS_HEX = "810b000c0120ffff00ff1008"
 _OPCUA_HELLO_HEX = "48454c4620000000000000000000010000000100000000000000000000000000"
+_DICOM_ASSOC_RQ_HEX = "01000000000400010000"
+_HL7_MLLP_QBP_HEX = b"\x0bMSH|^~\\&|LANCE|AUDIT|PACS|CLINIC||QBP^Q22|1|P|2.5\r\x1c\x0d".hex()
 
 _SSRF_HINT_RE = re.compile(
     r"(?i)\bssrf\b|server[- ]side\s+request\s+forgery|/(?:fetch|proxy)\b|169\.254\.169\.254|metadata",
@@ -388,7 +390,7 @@ def _phase4_verification_plan(
                     "args_hint": {"host": ip, "port": port or 443}, "success_condition": "TLS algorithms captured"}
         return {"tool": "nmap_scan", "target": ip, "port": port,
                 "args_hint": {"target": ip, "ports": str(port or "-"), "skip_discovery": True}, "success_condition": "service/version evidence captured"}
-    if vuln_type == "insecure_protocol":
+    if vuln_type in {"insecure_protocol", "unencrypted"}:
         if service == "telnet" or port == 23:
             return {"tool": "telnet_connect", "target": ip, "port": 23,
                     "args_hint": {"host": ip, "port": 23, "timeout": 3}, "success_condition": "Telnet interaction returns bytes after the fixed identity probe"}
@@ -399,6 +401,26 @@ def _phase4_verification_plan(
             return {"tool": "mqtt_listen", "target": ip, "port": port or 1883,
                     "args_hint": {"broker": ip, "topic": "$SYS/#", "count": 5, "timeout": 5},
                     "success_condition": "plaintext MQTT broker response captured on port 1883"}
+        if service in {"hl7", "hl7-mllp", "mllp"} or port == 2575:
+            return {
+                "tool": "tcp_send", "target": ip, "port": port or 2575,
+                "args_hint": {
+                    "host": ip, "port": port or 2575,
+                    "payload_hex": _HL7_MLLP_QBP_HEX,
+                    "recv_bytes": 4096, "timeout": 5,
+                },
+                "success_condition": "cleartext HL7 v2 MLLP read-only QBP^Q22 response (MSA|AA) captured on port 2575",
+            }
+        if service in {"dicom", "orthanc-dicom"} or port == 4242:
+            return {
+                "tool": "tcp_send", "target": ip, "port": port or 4242,
+                "args_hint": {
+                    "host": ip, "port": port or 4242,
+                    "payload_hex": _DICOM_ASSOC_RQ_HEX,
+                    "recv_bytes": 4096, "timeout": 5,
+                },
+                "success_condition": "cleartext unauthenticated DICOM A-ASSOCIATE-AC response captured on port 4242",
+            }
     if vuln_type == "no_auth":
         if service == "mqtt" or port in {1883, 8883}:
             return {"tool": "mqtt_listen", "target": ip, "port": port or 1883,
@@ -461,6 +483,26 @@ def _phase4_verification_plan(
                     "encoding": "hex", "recv_bytes": 4096, "timeout": 5,
                 },
                 "success_condition": "unauthenticated BACnet response captured",
+            }
+        if service in {"dicom", "orthanc-dicom"} or port == 4242:
+            return {
+                "tool": "tcp_send", "target": ip, "port": port or 4242,
+                "args_hint": {
+                    "host": ip, "port": port or 4242,
+                    "payload_hex": _DICOM_ASSOC_RQ_HEX,
+                    "recv_bytes": 4096, "timeout": 5,
+                },
+                "success_condition": "unauthenticated DICOM A-ASSOCIATE-AC response captured on port 4242",
+            }
+        if service in {"hl7", "hl7-mllp", "mllp"} or port == 2575:
+            return {
+                "tool": "tcp_send", "target": ip, "port": port or 2575,
+                "args_hint": {
+                    "host": ip, "port": port or 2575,
+                    "payload_hex": _HL7_MLLP_QBP_HEX,
+                    "recv_bytes": 4096, "timeout": 5,
+                },
+                "success_condition": "unauthenticated HL7 v2 MLLP read-only response captured on port 2575",
             }
         if service in {"http", "https"}:
             return {"tool": "http_get", "target": ip, "port": http_port, "endpoint": endpoint,

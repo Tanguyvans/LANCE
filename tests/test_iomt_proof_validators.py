@@ -263,3 +263,39 @@ def test_fhir_observation_and_biomed_telemetry_data_exposure_confirmed_and_harde
         {"error": "bearer_token_required"},
     )
     assert verify_vulnerability_evidence(vuln_gw, [step_gw_hard])["status"] != "EXPLOITED"
+
+
+def test_iomt_verification_contracts_and_hybrid_routing():
+    from src.agent.phases.verification.contract import _phase4_verification_plan
+    from src.agent.phases.analysis.hybrid_router import classify_device
+
+    dicom_req = _phase4_verification_plan({
+        "device_ip": "192.168.100.11",
+        "port": 4242,
+        "service": "dicom",
+        "type": "no_auth",
+    })
+    assert dicom_req["tool"] == "tcp_send"
+    assert dicom_req["args_hint"]["port"] == 4242
+    assert dicom_req["args_hint"]["payload_hex"].startswith("01")
+
+    hl7_req = _phase4_verification_plan({
+        "device_ip": "192.168.100.13",
+        "port": 2575,
+        "service": "hl7",
+        "type": "unencrypted",
+    })
+    assert hl7_req["tool"] == "tcp_send"
+    assert hl7_req["args_hint"]["port"] == 2575
+    assert hl7_req["args_hint"]["payload_hex"].startswith("0b4d53487c")
+
+    # Hybrid router must route clinical IoMT hosts (4242 / 2575 / 8042) to deep_path
+    decision = classify_device(
+        {
+            "id": "s38-hl7-mllp",
+            "ip": "192.168.100.13",
+            "services": [{"port": 2575, "name": "hl7", "protocol": "tcp"}],
+        },
+        scan_data={"findings": []},
+    )
+    assert decision.route == "deep_path", decision

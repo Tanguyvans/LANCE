@@ -345,9 +345,9 @@ class ReconPhase:
         """
         tcp_port_services = {
             21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 80: "http",
-            443: "https", 1880: "http", 1883: "mqtt", 3306: "mysql",
-            502: "modbus", 4840: "opcua", 5432: "postgresql", 6379: "redis",
-            8000: "http", 8080: "http",
+            443: "https", 1880: "http", 1883: "mqtt", 2575: "hl7", 3306: "mysql",
+            4242: "dicom", 502: "modbus", 4840: "opcua", 5432: "postgresql",
+            6379: "redis", 8000: "http", 8042: "http", 8080: "http",
             8081: "http", 8443: "https", 9001: "mqtt", 9200: "http",
         }
         udp_port_services = {161: "snmp", 5683: "coap", 47808: "bacnet"}
@@ -894,12 +894,12 @@ class ReconPhase:
             return "unknown", "tcp"
         service = {
             21: "ftp", 22: "ssh", 23: "telnet", 80: "http", 443: "https",
-            8080: "http", 8443: "https",
+            2575: "hl7", 4242: "dicom", 8042: "http", 8080: "http", 8443: "https",
             161: "snmp", 389: "ldap", 502: "modbus", 102: "modbus",
             3306: "mysql", 44818: "modbus", 4840: "opcua", 5683: "coap",
-            6379: "redis", 1883: "mqtt", 8883: "mqtt", 9001: "mqtt",
+            47808: "bacnet", 6379: "redis", 1883: "mqtt", 8883: "mqtt", 9001: "mqtt",
         }.get(number, "unknown")
-        protocol = "udp" if number in {161, 5683} else "tcp"
+        protocol = "udp" if number in {161, 5683, 47808} else "tcp"
         return service, protocol
 
     def _run_discovery_followup(

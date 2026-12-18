@@ -39,12 +39,13 @@ WEB_API_SERVICES = frozenset({
     "http", "https", "http-alt", "https-alt", "http-proxy",
     "nodered", "node-red", "api", "grafana", "web", "websocket", "ws", "wss",
 })
-WEB_API_PORTS = frozenset({80, 443, 1880, 3000, 5000, 8000, 8080, 8443, 8888, 9000})
+WEB_API_PORTS = frozenset({80, 443, 1880, 3000, 5000, 8000, 8042, 8080, 8443, 8888, 9000})
 
 SEMANTIC_IOT_SERVICES = frozenset({
     "coap", "coaps", "opcua", "opc-ua", "bacnet", "lorawan",
+    "dicom", "hl7", "hl7-mllp", "mllp", "fhir",
 })
-SEMANTIC_IOT_PORTS = frozenset({5683, 5684, 4840, 47808})
+SEMANTIC_IOT_PORTS = frozenset({2575, 4242, 5683, 5684, 4840, 47808})
 
 MQTT_SERVICES = frozenset({"mqtt", "mqtts"})
 MQTT_PORTS = frozenset({1883, 8883})
