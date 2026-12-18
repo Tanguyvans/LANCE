@@ -173,7 +173,8 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
 
         if refusal is not None:
             if (
-                refusal.get("firewall_decision") == "denied"
+                decision_source != "rules"
+                and refusal.get("firewall_decision") == "denied"
                 and refusal.get("error_kind") not in ("circuit_breaker_open", "firewall_rate_limited")
             ):
                 if breaker.record_firewall_denial(phase):
@@ -205,6 +206,10 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             host=target_host if name not in _NON_NETWORK_TOOLS else None,
         )
         archive(result, signals=signals)
+        if name not in _NON_NETWORK_TOOLS:
+            from src.agent.core.circuit_breaker import sanitize_tool_result
+
+            return sanitize_tool_result(result)
         return result
 
     observation_local = threading.local()

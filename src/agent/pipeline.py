@@ -958,7 +958,7 @@ class Pipeline(
         return results
 
     def _start_oob_watchdog(self, stop_event) -> None:
-        """Start continuous OOB health monitoring on entry-subnet hosts during execution."""
+        """Start continuous OOB health monitoring on reachable target-subnet hosts during execution."""
         self._oob_watchdog = None
         if self.dry_run or stop_event is None:
             return
@@ -971,13 +971,24 @@ class Pipeline(
             topo = (getattr(graph, "scenario_topology", None) or {}) if graph is not None else {}
             targets: list[tuple[str, int]] = []
             seen: set[tuple[str, int]] = set()
-            entry_net = ipaddress.ip_network("192.168.100.0/24")
+            allowed_nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+            raw_subnet = (
+                getattr(self, "target_network", None)
+                or (getattr(self, "context", None) or {}).get("target_subnet")
+                or ""
+            )
+            for token in str(raw_subnet).replace(",", " ").split():
+                try:
+                    allowed_nets.append(ipaddress.ip_network(token.strip(), strict=False))
+                except ValueError:
+                    continue
             for node in topo.get("nodes", []) if isinstance(topo, dict) else []:
                 ip = str(node.get("ip") or "").strip()
                 if not ip:
                     continue
                 try:
-                    if ipaddress.ip_address(ip) not in entry_net:
+                    addr = ipaddress.ip_address(ip)
+                    if allowed_nets and not any(addr in net for net in allowed_nets):
                         continue
                 except ValueError:
                     continue
@@ -1007,9 +1018,9 @@ class Pipeline(
                 wd = ContinuousOOBWatchdog(
                     targets=reachable_targets,
                     stop_event=stop_event,
-                    interval_s=30.0,
+                    interval_s=15.0,
                     rtt_spike_ms=2000.0,
-                    consecutive_failures_to_trip=4,
+                    consecutive_failures_to_trip=2,
                     trip_on_rtt_spike=False,
                 )
                 wd.start()

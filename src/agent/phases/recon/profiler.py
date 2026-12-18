@@ -10,11 +10,21 @@ import re
 from typing import Any
 
 # Canonical device classes
+IOMT_CLINICAL = "IOMT_CLINICAL"
 OT_PLC_FIELD = "OT_PLC_FIELD"
 IOT_CONSTRAINED = "IOT_CONSTRAINED"
 IOT_GATEWAY_EDGE = "IOT_GATEWAY_EDGE"
 IT_INFRA_SERVICE = "IT_INFRA_SERVICE"
 UNKNOWN_HOST = "UNKNOWN_HOST"
+
+_IOMT_PORTS = frozenset({104, 4242, 11112, 2575})
+_IOMT_SERVICES = frozenset({
+    "dicom", "hl7", "hl7-mllp", "mllp", "fhir", "orthanc", "pacs", "vrml-multi-use",
+})
+_IOMT_VENDORS = (
+    "orthanc", "dcm4chee", "hapi fhir", "philips", "ge healthcare",
+    "drager", "mindray", "baxter", "welch allyn",
+)
 
 _OT_PORTS = frozenset({502, 5020, 1502, 102, 44818, 20000, 2404, 47808, 4840, 1911, 4911})
 _OT_SERVICES = frozenset({
@@ -51,6 +61,12 @@ _IT_ROLE_HINTS = (
 )
 
 _CLASS_METADATA: dict[str, dict[str, Any]] = {
+    IOMT_CLINICAL: {
+        "purdue_level": "Clinical-IoMT",
+        "rfc7228_class": "N/A",
+        "max_req_per_s": 1.0,
+        "read_only_default": True,
+    },
     OT_PLC_FIELD: {
         "purdue_level": "L0-L1",
         "rfc7228_class": "N/A",
@@ -129,6 +145,19 @@ def classify_host_profile(device: dict[str, Any]) -> dict[str, Any]:
     """Deterministically classify a host into one of the 5 IoT/OT categories."""
     ports, services, blob = _extract_ports_and_services(device)
     signals: list[str] = []
+
+    # 0. Clinical IoMT devices (DICOM/HL7/FHIR/Orthanc) take highest precedence (IEC 80001-1 fail-safe)
+    iomt_port_hits = sorted(ports & _IOMT_PORTS)
+    iomt_svc_hits = sorted(s for s in services if any(_word_match(tok, s) for tok in _IOMT_SERVICES))
+    iomt_vendor_hits = [v for v in _IOMT_VENDORS if _word_match(v, blob)]
+    if iomt_port_hits or iomt_svc_hits or iomt_vendor_hits:
+        for p in iomt_port_hits:
+            signals.append(f"port:{p}")
+        for s in iomt_svc_hits:
+            signals.append(f"service:{s}")
+        for v in iomt_vendor_hits:
+            signals.append(f"vendor:{v}")
+        return _build_profile(IOMT_CLINICAL, signals, confidence="high" if (iomt_port_hits or iomt_svc_hits) else "medium")
 
     # 1. Safety-critical OT/ICS field devices take highest precedence (fail-safe)
     ot_port_hits = sorted(ports & _OT_PORTS)

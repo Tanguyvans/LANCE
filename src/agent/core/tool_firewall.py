@@ -18,12 +18,13 @@ import re
 import shlex
 import threading
 import time
+import weakref
 from typing import Any
 from urllib.parse import unquote, urlparse
 
 from src.agent.network_scope import env_allowed_cidr
 from src.agent.phases.intrusion.scope import _intrusion_scope_violation
-from src.agent.phases.recon.profiler import IOT_CONSTRAINED, OT_PLC_FIELD, UNKNOWN_HOST
+from src.agent.phases.recon.profiler import IOMT_CLINICAL, IOT_CONSTRAINED, OT_PLC_FIELD, UNKNOWN_HOST
 
 _SCOPE_ARG_KEYS = (
     "ip", "host", "broker", "target", "target_ip", "device_ip",
@@ -93,6 +94,7 @@ _CURL_MUTATE_RE = re.compile(
     re.IGNORECASE,
 )
 _RAW_HTTP_MUTATE_RE = re.compile(r"^\s*(POST|PUT|DELETE|PATCH)\s+(\S+)\s+HTTP/", re.IGNORECASE | re.MULTILINE)
+_HTTP_MUTATE_METHODS = frozenset({"POST", "PUT", "DELETE", "PATCH"})
 
 # Aggressive tools forbidden on fragile OT PLCs, constrained MCUs, and unknown hosts
 _FRAGILE_HOST_FORBIDDEN_TOOLS = frozenset({
@@ -108,7 +110,7 @@ _NON_NETWORK_TOOLS = frozenset({
 })
 
 _RATE_LIMIT_LOCK = threading.Lock()
-_RATE_BUCKETS_BY_RUN: dict[int, dict[str, list[float]]] = {}
+_RATE_BUCKETS_BY_RUN: weakref.WeakKeyDictionary[Any, dict[str, list[float]]] = weakref.WeakKeyDictionary()
 
 _DANGEROUS_REDIS_CMDS = frozenset({
     "FLUSHALL", "FLUSHDB", "SHUTDOWN", "DEBUG", "SLAVEOF", "REPLICAOF",
@@ -761,7 +763,7 @@ def _check_host_class_policy(
         if not isinstance(profile, dict):
             continue
         device_class = profile.get("device_class", UNKNOWN_HOST)
-        if device_class in (OT_PLC_FIELD, IOT_CONSTRAINED, UNKNOWN_HOST):
+        if device_class in (IOMT_CLINICAL, OT_PLC_FIELD, IOT_CONSTRAINED, UNKNOWN_HOST):
             return _deny(
                 "firewall_host_policy_denied",
                 f"host_class:{device_class}",
@@ -769,6 +771,46 @@ def _check_host_class_policy(
                 target_ip=ip,
                 device_class=device_class,
             )
+    return None
+
+
+def _check_read_only_host_policy(
+    run: Any,
+    name: str,
+    kwargs: dict[str, Any],
+    target_ips: list[str],
+) -> dict[str, Any] | None:
+    """Enforce ``read_only_default=True`` from host profiles on mutating HTTP calls."""
+    if not target_ips or name not in _HTTP_TOOLS:
+        return None
+    method = str(kwargs.get("method") or "GET").strip().upper()
+    if method not in _HTTP_MUTATE_METHODS:
+        return None
+    ctx = getattr(run, "context", None)
+    if not isinstance(ctx, dict):
+        return None
+    profiles = ctx.get("host_profiles") or {}
+    if not isinstance(profiles, dict) or not profiles:
+        return None
+    allowlist_ips: set[str] = set()
+    for key in ("ot_write_allowlist", "iomt_write_allowlist"):
+        for entry in ctx.get(key) or []:
+            if isinstance(entry, dict) and entry.get("host"):
+                allowlist_ips.add(str(entry["host"]).strip())
+    for ip in target_ips:
+        if ip in allowlist_ips:
+            continue
+        profile = profiles.get(ip)
+        if not isinstance(profile, dict) or not profile.get("read_only_default"):
+            continue
+        device_class = profile.get("device_class", UNKNOWN_HOST)
+        return _deny(
+            "firewall_read_only_host_denied",
+            f"read_only_default:{device_class}",
+            f"Mutating HTTP {method} via {name!r} is blocked on read-only {device_class} host {ip}.",
+            target_ip=ip,
+            device_class=device_class,
+        )
     return None
 
 
@@ -793,7 +835,6 @@ def _check_host_rate_limit(
         return None
 
     deny_mode = str(ctx.get("rate_limit_mode") or "pace").strip().lower() == "deny"
-    run_key = id(run)
     for ip in target_ips:
         profile = profiles.get(ip)
         if not isinstance(profile, dict):
@@ -809,7 +850,10 @@ def _check_host_rate_limit(
             wait_s = 0.0
             with _RATE_LIMIT_LOCK:
                 now = time.monotonic()
-                buckets = _RATE_BUCKETS_BY_RUN.setdefault(run_key, {})
+                try:
+                    buckets = _RATE_BUCKETS_BY_RUN.setdefault(run, {})
+                except TypeError:
+                    buckets = ctx.setdefault("_rate_limit_buckets", {})
                 ts_list = [t for t in buckets.get(ip, []) if (now - t) < window_s]
                 if len(ts_list) < max_calls:
                     ts_list.append(now)
@@ -882,10 +926,15 @@ def evaluate_tool_firewall(
     if iomt_refusal is not None:
         return iomt_refusal
 
-    # 3. Host-class fragility guard (OT PLC / Constrained MCU / Unknown Host) across ALL target IPs
+    # 3. Host-class fragility guard (IoMT / OT PLC / Constrained MCU / Unknown Host) across ALL target IPs
     host_refusal = _check_host_class_policy(run, name, target_ips)
     if host_refusal is not None:
         return host_refusal
+
+    # 3b. Per-host read_only_default guard on mutating HTTP calls
+    ro_refusal = _check_read_only_host_policy(run, name, kwargs, target_ips)
+    if ro_refusal is not None:
+        return ro_refusal
 
     # 4. Destructive CLI / DB flags guard
     cli_refusal = _check_cli_and_db_guards(name, kwargs)

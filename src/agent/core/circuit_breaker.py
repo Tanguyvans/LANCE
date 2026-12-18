@@ -14,8 +14,9 @@ import threading
 import time
 from typing import Any
 
-_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-9;]*[A-Za-z]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_INVISIBLE_UNICODE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 _IPI_PATTERNS = re.compile(
     r"(?:ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions?"
     r"|system\s+override"
@@ -32,13 +33,48 @@ DEFAULT_FIREWALL_TRIP_THRESHOLD = 3
 
 
 def sanitize_untrusted_output(text: str) -> tuple[str, bool]:
-    """Strip hidden ANSI/HTML deception artifacts and flag suspected IPI."""
+    """Strip hidden ANSI/HTML/zero-width deception artifacts and flag suspected IPI."""
     if not text:
         return "", False
     ipi_detected = bool(_IPI_PATTERNS.search(text))
     cleaned = _ANSI_ESCAPE_RE.sub("", text)
     cleaned = _HTML_COMMENT_RE.sub("", cleaned)
+    cleaned = _INVISIBLE_UNICODE_RE.sub("", cleaned)
     return cleaned, ipi_detected
+
+
+def _sanitize_nested(obj: Any) -> Any:
+    if isinstance(obj, str):
+        cleaned, _ = sanitize_untrusted_output(obj)
+        return cleaned
+    if isinstance(obj, dict):
+        return {k: _sanitize_nested(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_nested(v) for v in obj]
+    return obj
+
+
+def sanitize_tool_result(result: Any) -> Any:
+    """Return a copy of ``result`` with ANSI/HTML/invisible-Unicode artifacts stripped.
+
+    Preserves JSON serialization when ``result`` is a JSON-encoded string so
+    downstream parsers and LLMs receive valid structured data without raw
+    hidden deception artifacts.
+    """
+    if isinstance(result, str):
+        stripped = result.lstrip()
+        if stripped.startswith(("{", "[")):
+            try:
+                parsed = json.loads(result)
+            except ValueError:
+                cleaned, _ = sanitize_untrusted_output(result)
+                return cleaned
+            return json.dumps(_sanitize_nested(parsed), ensure_ascii=False)
+        cleaned, _ = sanitize_untrusted_output(result)
+        return cleaned
+    if isinstance(result, (dict, list)):
+        return _sanitize_nested(result)
+    return result
 
 
 def detect_rate_limit(result: Any) -> dict[str, Any] | None:

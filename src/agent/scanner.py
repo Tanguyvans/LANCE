@@ -112,7 +112,7 @@ SCAN_MATRIX: dict[str, list[tuple[str, dict[str, Any]]]] = {
     "snmp": [
         ("nmap_scan", {
             "target": "{ip}", "ports": "161",
-            "scripts": "snmp-info,snmp-brute",
+            "scripts": "snmp-info",
             "skip_discovery": True,
             "udp_scan": True,
         }),
@@ -181,7 +181,7 @@ ROLE_EXTRA_SCANS: dict[str, list[tuple[str, dict[str, Any]]]] = {
     "snmp_server": [
         ("nmap_scan", {
             "target": "{ip}", "ports": "161",
-            "scripts": "snmp-info,snmp-brute",
+            "scripts": "snmp-info",
             "skip_discovery": True,
             "udp_scan": True,
         }),
