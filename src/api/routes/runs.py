@@ -690,7 +690,7 @@ def _benchmark_candidate(run_dir: Path) -> dict[str, Any] | None:
     if not _is_safe_run_dir(run_dir):
         return None
     kind = _extract_runner_kind(run_dir)
-    if kind not in {"lance", "rules"}:
+    if kind not in {"lance", "rules", "nmap_nuclei", "react_baseline"}:
         return None
     try:
         metadata = _read_scenario_meta(run_dir)
@@ -701,7 +701,7 @@ def _benchmark_candidate(run_dir: Path) -> dict[str, Any] | None:
         return {
             "run_dir": run_dir,
             "scenario": f"S{_normalized_scenario_id(metadata['scenario_id'])}",
-            "model": metadata.get("model") or ("rules" if kind == "rules" else None),
+            "model": metadata.get("model") or (kind if kind in {"rules", "nmap_nuclei"} else None),
             "audit_mode": audit_mode,
             "sealed": _is_sealed_run(run_dir),
         }

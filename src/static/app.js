@@ -1193,6 +1193,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Load active application mode (audit vs lab) before loading lab-only views
   try {
     const env = await fetchJSON('/api/environment');
+    window._lanceLaunchAuthRequired = Boolean(env && env.launch_auth_required);
     if (env && env.mode) applyAppMode(env.mode, env);
   } catch (e) {
     console.warn("Environment load failed", e);
@@ -2278,7 +2279,7 @@ async function startRun(options = {}) {
 
   const blindMode = !audit && !!(document.getElementById("cb-blind-mode")?.checked && mode === "preset" && scenario);
   const executionProfile = audit ? 'auto' : (document.querySelector("input[name=execution-profile]:checked")?.value || "auto");
-  const hybridRouting = (document.querySelector("input[name=hybrid-routing]:checked")?.value || "full") === "hybrid";
+  const hybridRouting = (document.querySelector("input[name=hybrid-routing]:checked")?.value || "hybrid") === "hybrid";
 
   const body = {
     runner_kind: 'lance',
@@ -2439,7 +2440,7 @@ async function startBatch() {
       phases: phases.length < 5 ? phases : null,
       blind,
       execution_profile: executionProfile,
-      hybrid_routing: (document.querySelector("input[name=hybrid-routing]:checked")?.value || "full") === "hybrid",
+      hybrid_routing: (document.querySelector("input[name=hybrid-routing]:checked")?.value || "hybrid") === "hybrid",
     }),
   });
   if (!res.ok) {
@@ -3089,11 +3090,12 @@ async function openCompare() {
   cOverlay.classList.add('open');
   document.getElementById('compare-close').focus();
 
-  const [runA, runB, scoreA, scoreB] = await Promise.all([
+  const [runA, runB, scoreA, scoreB, driftDiff] = await Promise.all([
     fetchJSON(`/api/runs/${encodeURIComponent(idA)}`),
     fetchJSON(`/api/runs/${encodeURIComponent(idB)}`),
     fetchJSON(`/api/runs/${encodeURIComponent(idA)}/score`),
     fetchJSON(`/api/runs/${encodeURIComponent(idB)}/score`),
+    fetchJSON(`/api/runs/diff?baseline=${encodeURIComponent(idA)}&current=${encodeURIComponent(idB)}`).catch(() => null),
   ]);
 
   const pct = v => (v != null ? (v * 100).toFixed(1) + '%' : '—');
@@ -3132,7 +3134,28 @@ async function openCompare() {
       </div>`;
   };
 
+  const diffSummary = driftDiff?.summary;
+  const diffSection = diffSummary ? (() => {
+    const deltaColor = diffSummary.risk_delta === 'increased' ? '#e74c3c'
+      : diffSummary.risk_delta === 'decreased' ? '#2ecc71' : 'var(--muted)';
+    const deltaLabel = diffSummary.risk_delta === 'increased' ? 'Risque en hausse'
+      : diffSummary.risk_delta === 'decreased' ? 'Risque en baisse' : 'Stable';
+    const newFindings = Array.isArray(driftDiff.new_confirmed_findings) ? driftDiff.new_confirmed_findings : [];
+    const resolvedFindings = Array.isArray(driftDiff.resolved_findings) ? driftDiff.resolved_findings : [];
+    const escTargets = Array.isArray(driftDiff.escalation_targets) ? driftDiff.escalation_targets : [];
+    return `
+      <div class="detail-section" style="margin-bottom:14px;padding:10px 12px;border:1px solid var(--border);border-radius:6px">
+        <h3 style="margin-top:0">Audit-the-Diff (${escapeHtml(idA)} → ${escapeHtml(idB)})</h3>
+        <div class="detail-row"><span class="detail-key">Évolution globale</span><span class="detail-val" style="color:${deltaColor};font-weight:600">${deltaLabel}</span></div>
+        <div class="detail-row"><span class="detail-key">Failles confirmées</span><span class="detail-val">+${diffSummary.findings_added ?? newFindings.length} nouvelles · −${diffSummary.findings_resolved ?? resolvedFindings.length} corrigées</span></div>
+        <div class="detail-row"><span class="detail-key">Surface réseau</span><span class="detail-val">+${diffSummary.hosts_added ?? 0}/−${diffSummary.hosts_removed ?? 0} hôtes · +${diffSummary.ports_added ?? 0}/−${diffSummary.ports_removed ?? 0} ports</span></div>
+        <div class="detail-row"><span class="detail-key">Chemins d'attaque</span><span class="detail-val">+${diffSummary.attack_paths_added ?? 0} nouveaux · −${diffSummary.attack_paths_removed ?? 0} éliminés</span></div>
+        ${escTargets.length ? `<div class="detail-row"><span class="detail-key">Cibles à ré-auditer</span><span class="detail-val">${escapeHtml(escTargets.slice(0, 5).map(t => typeof t === 'string' ? t : (t.ip || t.host || '')).filter(Boolean).join(', '))}</span></div>` : ''}
+      </div>`;
+  })() : '';
+
   document.getElementById('compare-body').innerHTML = `
+    ${diffSection}
     <div class="compare-cols">
       <div>${colHtml(runA, scoreA, idA)}</div>
       <div>${colHtml(runB, scoreB, idB)}</div>
@@ -3425,9 +3448,24 @@ async function viewRun(runId) {
         rows.push(`<div class="detail-row"><span class="detail-key">Santé OOB pré-teardown</span><span class="detail-val">${thState}</span></div>`);
       }
       const topCps = (cp && Array.isArray(cp.choke_points)) ? cp.choke_points.slice(0, 3) : [];
-      const cpHtml = topCps.map((item, idx) => {
-        const std = [item.iec_62443, item.nis2].filter(Boolean).join(' · ');
-        return `<div class="detail-row"><span class="detail-key">#${idx + 1} ${escapeHtml(item.target || item.node || item.host || 'cible')}</span><span class="detail-val">${escapeHtml(String(item.paths_broken ?? item.findings_count ?? 1))} chemin(s)${std ? ` · <span style="color:var(--muted)">${escapeHtml(std)}</span>` : ''}</span></div>`;
+      const shortStdCode = (val) => {
+        const list = Array.isArray(val) ? val : (val ? [val] : []);
+        return list.map(s => String(s).split('(')[0].trim()).filter(Boolean).slice(0, 2).join(', ');
+      };
+      const minFixes = cp?.summary?.min_fixes_for_full_path_coverage;
+      const cpSummaryHtml = (typeof minFixes === 'number' && minFixes > 0)
+        ? `<div class="detail-row"><span class="detail-key">Choke-points minimaux</span><span class="detail-val"><strong>${minFixes}</strong> correctif(s) pour couper 100 % des chemins</span></div>`
+        : '';
+      const cpHtml = cpSummaryHtml + topCps.map((item, idx) => {
+        const label = item.device_ip
+          ? `${item.device_ip}${item.port ? ':' + item.port : ''}${item.service ? ' (' + item.service + ')' : ''}`
+          : (item.choke_point_id || item.target || item.node || item.host || 'cible');
+        const pathsCount = item.paths_eliminated_count ?? item.paths_broken ?? item.findings_count ?? 0;
+        const std = [shortStdCode(item.iec_62443), shortStdCode(item.nis2)].filter(Boolean).join(' · ');
+        const action = item.recommended_action
+          ? `<div style="font-size:11px;color:var(--muted);margin:2px 0 6px 0">${escapeHtml(item.recommended_action)}</div>`
+          : '';
+        return `<div class="detail-row"><span class="detail-key">#${idx + 1} ${escapeHtml(label)}</span><span class="detail-val">${escapeHtml(String(pathsCount))} chemin(s)${std ? ` · <span style="color:var(--muted)">${escapeHtml(std)}</span>` : ''}</span></div>${action}`;
       }).join('');
       const sarifBtn = safetySummary.sarif_available
         ? `<div style="margin-top:8px"><button class="btn-secondary" style="font-size:11px;padding:4px 9px" onclick="window.location.href='/api/runs/${eRunId}/sarif'">Télécharger SARIF 2.1.0</button></div>`
@@ -4029,9 +4067,11 @@ function bmRunLabel(runId) {
 
 function bmAuditMode(r) {
   const mode = String(r?.audit_mode || '').trim().toLowerCase();
-  if (mode === 'full' || mode === 'hybrid' || mode === 'rules' || mode === 'compact' || mode === 'scripted') return mode;
+  if (['full', 'hybrid', 'rules', 'compact', 'scripted', 'nmap_nuclei', 'react_baseline'].includes(mode)) return mode;
   if (r?.runner_kind === 'rules') return 'rules';
   if (r?.runner_kind === 'scripted') return 'scripted';
+  if (r?.runner_kind === 'nmap_nuclei') return 'nmap_nuclei';
+  if (r?.runner_kind === 'react_baseline') return 'react_baseline';
   if (r?.execution_profile === 'compact') return 'compact';
   return 'full';
 }
@@ -4044,6 +4084,8 @@ function renderBenchmarkModeBadge(r, { showSavings = true } = {}) {
     rules: 'Rules',
     compact: 'Compact',
     scripted: 'Scripted',
+    nmap_nuclei: 'Nmap+Nuclei',
+    react_baseline: 'ReAct',
   };
   const badge = `<span class="bm-mode-badge bm-mode-${escapeHtml(mode)}">${escapeHtml(labels[mode] || mode)}</span>`;
   if (!showSavings || mode !== 'hybrid' || !r?.hybrid_summary) return badge;
@@ -4826,8 +4868,12 @@ async function adminFetch(url, options = {}) {
     // Never forward credentials explicitly supplied by a caller to another origin.
     return fetch(url, {...options, headers});
   }
-  // Launches are public, independently of the administrator form or session.
-  if (method === 'POST' && ['/api/pipeline/start', '/api/pipeline/batch'].includes(target.pathname)) {
+  // Launches are public by default, unless LANCE_REQUIRE_LAUNCH_AUTH=1 is enabled on the server.
+  if (
+    method === 'POST'
+    && ['/api/pipeline/start', '/api/pipeline/batch'].includes(target.pathname)
+    && !window._lanceLaunchAuthRequired
+  ) {
     return fetch(url, {...options, headers, credentials: 'omit', redirect: 'error'});
   }
   headers['X-Lance-Admin-Session'] = '1';
@@ -5595,7 +5641,9 @@ async function startRunReplay(runId) {
       data.topology.nodes.length &&
       (typeof cy === 'undefined' || !cy || cy.nodes().length === 0)
     ) {
-      if (typeof lastTopologyData !== 'undefined') {
+      if (typeof loadTopology === 'function') {
+        await loadTopology(null, data.topology, false);
+      } else if (typeof lastTopologyData !== 'undefined') {
         lastTopologyData = data.topology;
       }
       if (typeof syncTopology3d === 'function' && typeof topologyView3d !== 'undefined' && topologyView3d) {

@@ -165,8 +165,8 @@
       <div id="hybrid-routing-config">
       <label>Mode d'analyse</label>
       <div class="mode-toggle" id="hybrid-routing-toggle">
-        <label title="Pipeline LLM complet sur tous les appareils et candidats"><input type="radio" name="hybrid-routing" value="full" checked> Full (LLM)</label>
-        <label title="Fast-Path déterministe sur signatures standard + escalade LLM sur surfaces complexes"><input type="radio" name="hybrid-routing" value="hybrid"> Hybride</label>
+        <label title="Pipeline LLM complet sur tous les appareils et candidats"><input type="radio" name="hybrid-routing" value="full"> Full (LLM)</label>
+        <label title="Fast-Path déterministe sur signatures standard + escalade LLM sur surfaces complexes"><input type="radio" name="hybrid-routing" value="hybrid" checked> Hybride</label>
       </div>
       </div>
 
@@ -458,9 +458,11 @@
       </select>
       <select id="bm-filter-mode" aria-label="Filtrer par mode">
         <option value="">Tous les modes</option>
-        <option value="full">Full (LLM)</option>
         <option value="hybrid">Hybride</option>
+        <option value="full">Full (LLM)</option>
         <option value="rules">Rules (Scripts)</option>
+        <option value="nmap_nuclei">Nmap + NSE + Nuclei</option>
+        <option value="react_baseline">ReAct (baseline)</option>
         <option value="compact">Compact</option>
       </select>
       <div id="bm-pagination" role="group" aria-label="Pagination des benchmarks">
