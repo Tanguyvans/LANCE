@@ -23,7 +23,12 @@ def test_every_mutation_fails_closed_before_side_effects(monkeypatch, method, pa
         monkeypatch.setenv('LANCE_ADMIN_TOKEN', token)
     else:
         monkeypatch.delenv('LANCE_ADMIN_TOKEN', raising=False)
-    response = TestClient(app).request(method, path, json={})
+    headers = (
+        {"Origin": "http://testserver", "X-Lance-Admin-Session": "1"}
+        if method == 'POST' and path == '/api/admin/session'
+        else {}
+    )
+    response = TestClient(app).request(method, path, json={}, headers=headers)
     assert response.status_code == status, (method, path, response.text)
     assert 'test-admin-key' not in response.text
 

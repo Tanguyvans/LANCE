@@ -83,6 +83,7 @@ def test_missing_or_empty_server_token_fails_closed_without_db_write(monkeypatch
 
 def test_missing_malformed_and_invalid_authorization_are_401_without_write(monkeypatch):
     monkeypatch.setenv("LANCE_ADMIN_TOKEN", "server-token-r16")
+    monkeypatch.setenv("LANCE_LOGIN_RATE_LIMIT_MAX", "100")
     for header in (None, "Basic server-token-r16", "Bearer", "Bearer other-token", "Bearer server-token-r16 extra"):
         client, db = _client(monkeypatch, reject_db=True)
         headers = {} if header is None else {"Authorization": header}
