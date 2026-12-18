@@ -20,6 +20,78 @@ SESSION_TTL = 8 * 60 * 60
 _sessions = {}
 _sessions_lock = Lock()
 
+# Sliding-window brute-force rate limiter for POST /api/admin/session (uses time.time())
+LOGIN_RATE_LIMIT_MAX = 5
+LOGIN_RATE_LIMIT_WINDOW = 60.0
+_LOGIN_RATE_LIMIT_MAX_KEYS = 1024
+_login_attempts: dict[str, list[float]] = {}
+_login_attempts_lock = Lock()
+
+
+def _login_rate_limits() -> tuple[int, float]:
+    try:
+        max_attempts = max(1, int(os.environ.get("LANCE_LOGIN_RATE_LIMIT_MAX", LOGIN_RATE_LIMIT_MAX)))
+    except (TypeError, ValueError):
+        max_attempts = LOGIN_RATE_LIMIT_MAX
+    try:
+        window_s = max(1.0, float(os.environ.get("LANCE_LOGIN_RATE_LIMIT_WINDOW", LOGIN_RATE_LIMIT_WINDOW)))
+    except (TypeError, ValueError):
+        window_s = LOGIN_RATE_LIMIT_WINDOW
+    return max_attempts, window_s
+
+
+def _client_ip(request: Request) -> str:
+    # Never trust unverified X-Forwarded-For to avoid trivial header-spoofing bypass
+    client = getattr(request, "client", None)
+    return str(getattr(client, "host", None) or "unknown")
+
+
+def check_login_rate_limit(request: Request) -> None:
+    """Reject login attempts with HTTP 429 + Retry-After when sliding-window limit is exceeded."""
+    max_attempts, window_s = _login_rate_limits()
+    ip = _client_ip(request)
+    now = time.time()
+    cutoff = now - window_s
+    with _login_attempts_lock:
+        recent = [ts for ts in _login_attempts.get(ip, []) if ts > cutoff]
+        if recent:
+            _login_attempts[ip] = recent
+        else:
+            _login_attempts.pop(ip, None)
+        if len(recent) >= max_attempts:
+            retry_after = max(1, int(window_s - (now - recent[0])) + 1)
+            raise HTTPException(
+                status_code=429,
+                detail="Trop de tentatives de connexion. Réessayez plus tard.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+def record_login_failure(request: Request) -> None:
+    """Record a failed (401) admin login attempt for the client IP."""
+    _, window_s = _login_rate_limits()
+    ip = _client_ip(request)
+    now = time.time()
+    cutoff = now - window_s
+    with _login_attempts_lock:
+        if len(_login_attempts) >= _LOGIN_RATE_LIMIT_MAX_KEYS and ip not in _login_attempts:
+            for key in list(_login_attempts):
+                if not any(ts > cutoff for ts in _login_attempts[key]):
+                    del _login_attempts[key]
+            if len(_login_attempts) >= _LOGIN_RATE_LIMIT_MAX_KEYS:
+                oldest = min(_login_attempts, key=lambda k: _login_attempts[k][-1] if _login_attempts[k] else 0.0)
+                del _login_attempts[oldest]
+        recent = [ts for ts in _login_attempts.get(ip, []) if ts > cutoff]
+        recent.append(now)
+        _login_attempts[ip] = recent
+
+
+def reset_login_failures(request: Request) -> None:
+    """Clear failed login attempts for the client IP after a successful login."""
+    ip = _client_ip(request)
+    with _login_attempts_lock:
+        _login_attempts.pop(ip, None)
+
 
 def _session_valid(request: Request, expected: str) -> bool:
     session_id = request.cookies.get(SESSION_COOKIE, "")
@@ -163,6 +235,9 @@ def require_mutation_auth(request: Request) -> None:
         if request.method == "OPTIONS" or request.url.path in _AUTH_ALL_EXEMPT_PATHS:
             return
         require_admin_auth(request)
+        return
+    if request.url.path in {"/api/admin/session", "/api/admin/session/"}:
+        # Handled directly by admin_session routes (with login rate-limiting + require_admin_auth).
         return
     if (
         request.method == "POST"

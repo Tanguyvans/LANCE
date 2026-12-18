@@ -1,5 +1,5 @@
 """Opaque, revocable browser sessions. Never return or persist the admin key."""
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from src.api import auth
 
 router = APIRouter()
@@ -7,11 +7,18 @@ router = APIRouter()
 
 @router.post("")
 def login(request: Request, response: Response):
+    auth.check_login_rate_limit(request)
     # Login always requires the key, not an existing cookie (no silent renewal).
-    if not request.headers.get("authorization"):
-        auth._unauthorized()
-    auth.require_admin_auth(request)
+    try:
+        if not request.headers.get("authorization"):
+            auth._unauthorized()
+        auth.require_admin_auth(request)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            auth.record_login_failure(request)
+        raise
     auth.require_session_origin(request)
+    auth.reset_login_failures(request)
     session_id = auth.create_session(auth._server_token())
     auth.revoke_session(request)
     response.set_cookie(auth.SESSION_COOKIE, session_id, max_age=auth.SESSION_TTL,

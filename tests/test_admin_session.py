@@ -10,6 +10,7 @@ from src.api.routes import admin_session
 def client(monkeypatch):
     monkeypatch.setenv("LANCE_ADMIN_TOKEN", "test-admin-key")
     monkeypatch.setattr(auth, "_sessions", {})
+    monkeypatch.setattr(auth, "_login_attempts", {})
     app = FastAPI(dependencies=[Depends(auth.require_mutation_auth)])
     app.include_router(admin_session.router, prefix="/api/admin/session")
 
@@ -70,3 +71,41 @@ def test_invalid_key_and_missing_configuration(client, monkeypatch):
 def test_bad_bearer_does_not_fall_back_to_cookie(client):
     login(client)
     assert client.post("/api/action", headers={"Authorization": "Bearer wrong", "X-Lance-Admin-Session": "1"}).status_code == 401
+
+
+def test_login_rate_limiting_blocks_after_five_failures_and_resets_after_window(client, monkeypatch):
+    now = 1_700_000_000.0
+    monkeypatch.setattr(auth.time, "time", lambda: now)
+
+    bad_headers = {"Authorization": "Bearer wrong", "X-Lance-Admin-Session": "1", "Origin": "https://testserver"}
+    for _ in range(5):
+        r = client.post("/api/admin/session", headers=bad_headers)
+        assert r.status_code == 401
+
+    # 6th attempt must be rate-limited with 429 + Retry-After
+    r_limited = client.post("/api/admin/session", headers=bad_headers)
+    assert r_limited.status_code == 429
+    assert int(r_limited.headers.get("Retry-After", "0")) >= 1
+
+    # Even valid key is blocked until the sliding window expires
+    assert login(client).status_code == 429
+
+    # After window elapses, valid login succeeds and resets failure counter
+    now += auth.LOGIN_RATE_LIMIT_WINDOW + 1.0
+    assert login(client).status_code == 200
+    assert not auth._login_attempts
+
+
+def test_login_rate_limit_ignores_503_and_resets_on_success(client, monkeypatch):
+    bad_headers = {"Authorization": "Bearer wrong", "X-Lance-Admin-Session": "1", "Origin": "https://testserver"}
+    for _ in range(4):
+        assert client.post("/api/admin/session", headers=bad_headers).status_code == 401
+    # Successful login resets attempts
+    assert login(client).status_code == 200
+    assert not auth._login_attempts
+
+    # 503 (unconfigured server) must NOT increment failure counter
+    monkeypatch.delenv("LANCE_ADMIN_TOKEN")
+    for _ in range(6):
+        assert login(client).status_code == 503
+    assert not auth._login_attempts

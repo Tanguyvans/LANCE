@@ -1190,43 +1190,57 @@ document.addEventListener('DOMContentLoaded', async () => {
   initCollapsibleSidebar();
   initAuditTopologyControls();
 
-  // Load active application mode (audit vs lab) before loading lab-only views
-  try {
-    const env = await fetchJSON('/api/environment');
-    window._lanceLaunchAuthRequired = Boolean(env && env.launch_auth_required);
-    if (env && env.mode) applyAppMode(env.mode, env);
-  } catch (e) {
-    console.warn("Environment load failed", e);
-  }
-
-  // Load components independently to avoid one crash blocking everything
-  try {
-    await loadModels();
-  } catch (e) {
-    console.warn("Models load failed", e);
-  }
-
-  if (!isAuditMode()) {
+  async function _bootstrapDashboard() {
+    // Load active application mode (audit vs lab) before loading lab-only views
     try {
-      await loadScenariosConfig();
+      const env = await fetchJSON('/api/environment');
+      window._lanceLaunchAuthRequired = Boolean(env && env.launch_auth_required);
+      window._lanceAuthAllRequired = Boolean(env && env.auth_all_required);
+      if (env && env.mode) applyAppMode(env.mode, env);
     } catch (e) {
-      console.warn("Scenarios config load failed", e);
+      console.warn("Environment load failed", e);
     }
+
+    if (window._lanceAuthAllRequired) {
+      const sess = await fetchJSON('/api/admin/session');
+      if (!sess || !sess.authenticated) {
+        openAdminLoginModal({ required: true, onSuccess: _bootstrapDashboard });
+        return;
+      }
+    }
+
+    // Load components independently to avoid one crash blocking everything
+    try {
+      await loadModels();
+    } catch (e) {
+      console.warn("Models load failed", e);
+    }
+
+    if (!isAuditMode()) {
+      try {
+        await loadScenariosConfig();
+      } catch (e) {
+        console.warn("Scenarios config load failed", e);
+      }
+    }
+
+    try {
+      await loadTopology();
+    } catch (e) {
+      console.error("Topology load failed", e);
+    }
+
+    try {
+      await loadRuns();
+    } catch (e) {
+      console.error("Runs load failed", e);
+    }
+
+    pollStatus();
   }
 
-  try {
-    await loadTopology();
-  } catch (e) {
-    console.error("Topology load failed", e);
-  }
-
-  try {
-    await loadRuns();
-  } catch (e) {
-    console.error("Runs load failed", e);
-  }
-
-  pollStatus();
+  window._lanceBootstrapDashboard = _bootstrapDashboard;
+  await _bootstrapDashboard();
 });
 
 // ── Cytoscape graph ────────────────────────────────────────────────────────
@@ -4244,6 +4258,7 @@ function bmContractCompatible(s) {
 function closeModal(e) {
   if (e && e.target !== document.getElementById('modal-overlay')) return;
   const overlay = document.getElementById('modal-overlay');
+  if (overlay && overlay.dataset.lockClose === '1') return;
   _mgr.openVersion += 1;
   _mgr.managerOpen = false;
   // Never leave a provider-admin credential in the DOM or page memory when
@@ -4847,6 +4862,14 @@ async function fetchJSON(url) {
     const res = await fetch(url);
     if (!res.ok) {
       console.warn(`fetchJSON ${res.status} ${res.statusText}`, url);
+      if (
+        res.status === 401
+        && window._lanceAuthAllRequired
+        && !String(url || '').startsWith('/api/admin/session')
+        && typeof openAdminLoginModal === 'function'
+      ) {
+        openAdminLoginModal({ required: true, onSuccess: window._lanceBootstrapDashboard });
+      }
       return null;
     }
     return await res.json();
@@ -4924,6 +4947,78 @@ async function apiSend(method, url, body, options = {}) {
     return { ok: res.ok, status: res.status, data };
   } catch (err) {
     return { ok: false, status: 0, data: { detail: String(err) } };
+  }
+}
+
+let _adminLoginModalOpen = false;
+function openAdminLoginModal({ required = false, onSuccess = null } = {}) {
+  if (_adminLoginModalOpen) return;
+  const overlay = document.getElementById('modal-overlay');
+  const titleEl = document.getElementById('modal-title');
+  const bodyEl = document.getElementById('modal-body');
+  if (!overlay || !titleEl || !bodyEl) return;
+  _adminLoginModalOpen = true;
+  titleEl.textContent = '🔐 Authentification administrateur requise';
+  bodyEl.innerHTML = `
+    <form id="lance-admin-login-form" style="display:flex;flex-direction:column;gap:12px;padding:8px 0">
+      <p style="margin:0;color:var(--muted);font-size:13px">
+        Cette instance LANCE exige une session administrateur authentifiée (<code>LANCE_REQUIRE_AUTH_ALL=1</code>).
+        La clé n'est jamais enregistrée dans le navigateur : seule une session cookie HttpOnly est créée.
+      </p>
+      <label style="font-size:12px;font-weight:600">Clé administrateur
+        <input id="lance-admin-login-key" type="password" autocomplete="current-password" required
+               placeholder="LANCE_ADMIN_TOKEN"
+               style="width:100%;margin-top:6px;padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text)" />
+      </label>
+      <div id="lance-admin-login-err" style="min-height:18px;font-size:12px;color:var(--danger,#ef4444)"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="submit" class="btn btn-primary" id="lance-admin-login-submit">Se connecter</button>
+      </div>
+    </form>`;
+  overlay.classList.add('open');
+  const form = document.getElementById('lance-admin-login-form');
+  const input = document.getElementById('lance-admin-login-key');
+  const errEl = document.getElementById('lance-admin-login-err');
+  if (input) input.focus();
+  if (form) {
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const token = (input ? input.value : '').trim();
+      if (!token) return;
+      errEl.textContent = '';
+      try {
+        const res = await fetch('/api/admin/session', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'X-Lance-Admin-Session': '1',
+          },
+          redirect: 'error',
+        });
+        if (input) input.value = '';
+        if (res.ok) {
+          _adminLoginModalOpen = false;
+          delete overlay.dataset.lockClose;
+          overlay.classList.remove('open');
+          if (typeof onSuccess === 'function') await onSuccess();
+          return;
+        }
+        if (res.status === 429) {
+          const retry = res.headers.get('Retry-After') || '60';
+          errEl.textContent = `Trop de tentatives. Réessayez dans ${retry} s.`;
+        } else if (res.status === 503) {
+          errEl.textContent = 'Authentification administrateur non configurée côté serveur.';
+        } else {
+          errEl.textContent = 'Clé administrateur invalide.';
+        }
+      } catch (e) {
+        if (input) input.value = '';
+        errEl.textContent = `Erreur réseau : ${e.message || e}`;
+      }
+    });
+  }
+  if (required) {
+    overlay.dataset.lockClose = '1';
   }
 }
 
