@@ -124,6 +124,20 @@ SCAN_MATRIX: dict[str, list[tuple[str, dict[str, Any]]]] = {
             "udp_scan": True,
         }),
     ],
+    "dicom": [
+        ("tcp_send", {
+            "host": "{ip}", "port": "{port}",
+            "payload_hex": "01000000000400010000",
+            "recv_bytes": 512, "timeout": 5,
+        }),
+    ],
+    "hl7": [
+        ("tcp_send", {
+            "host": "{ip}", "port": "{port}",
+            "payload_hex": "0b4d53487c5e7e5c267c4c414e43457c41554449547c504143537c434c494e49437c7c5142505e5132327c317c507c322e350d1c0d",
+            "recv_bytes": 1024, "timeout": 5,
+        }),
+    ],
     "opcua": [
         ("tcp_send", {
             "host": "{ip}", "port": "{port}", "payload_hex": "48454c",
@@ -2468,6 +2482,76 @@ def _extract_bacnet_disclosure(
     return []
 
 
+def _extract_iomt_protocol_findings(
+    entries: list[dict], device: dict, svc_name: str
+) -> list[dict]:
+    """Extract read-only clinical IoMT protocol exposures (DICOM 4242, HL7 MLLP 2575).
+
+    Strictly rejects hardened comparators (DICOM A-ASSOCIATE-RJ/A-ABORT, HL7
+    TLS_REQUIRED/MSA|AR/MSA|AE/WRITE_BLOCKED).
+    """
+    findings: list[dict] = []
+    seen_ports: set[int] = set()
+    for entry in entries:
+        if entry.get("tool") != "tcp_send":
+            continue
+        kwargs = entry.get("kwargs") or {}
+        try:
+            port = int(kwargs.get("port") or 0)
+        except (TypeError, ValueError):
+            port = 0
+        if port in seen_ports:
+            continue
+        result = _parse_result(entry)
+        received_hex = str(result.get("received_hex") or "").strip().lower()
+        ascii_text = str(result.get("received_ascii") or result.get("stdout") or "")
+        wire_text = ""
+        if received_hex:
+            try:
+                wire_text = bytes.fromhex(received_hex).decode("latin-1", errors="ignore")
+            except ValueError:
+                wire_text = ""
+        combined = f"{ascii_text}\n{wire_text}".casefold()
+
+        if port == 4242 or svc_name.casefold() in {"dicom", "orthanc-dicom"}:
+            rejected = (
+                received_hex.startswith("03")
+                or received_hex.startswith("07")
+                or any(tok in combined for tok in ("a-associate-rj", "rejected", "tls_required", "unauthorized", "denied"))
+            )
+            accepted = (
+                (received_hex.startswith("02") and len(received_hex) >= 12)
+                or "c-echo:ok" in combined
+                or "a-associate-ac" in combined
+            )
+            if accepted and not rejected:
+                seen_ports.add(port or 4242)
+                findings.append(_make_finding(
+                    device, "no_auth", "HIGH", "dicom", port or 4242,
+                    "Unauthenticated DICOM DIMSE listener accepts A-ASSOCIATE-RQ without TLS or AE-Title ACL",
+                    f"tcp_send A-ASSOCIATE-RQ on port {port or 4242} returned A-ASSOCIATE-AC",
+                    status="confirmed",
+                    technique="Enforce TLS (DICOM over TLS) and strict Calling AE-Title allowlists",
+                    tools=["tcp_send"],
+                ))
+        elif port == 2575 or svc_name.casefold() in {"hl7", "hl7-mllp", "mllp"}:
+            denied = any(tok in combined for tok in (
+                "tls_required", "mllps", "msa|ar", "msa|ae", "write_blocked", "unauthorized", "denied", "rejected",
+            ))
+            valid = "msh|" in combined and ("msa|aa" in combined or "pid|" in combined or "rsp^" in combined)
+            if valid and not denied:
+                seen_ports.add(port or 2575)
+                findings.append(_make_finding(
+                    device, "unencrypted", "HIGH", "hl7", port or 2575,
+                    "Cleartext HL7 v2 MLLP listener responds to unauthenticated read-only QBP^Q22 queries",
+                    f"tcp_send QBP^Q22 on port {port or 2575} returned cleartext MSH/MSA|AA response",
+                    status="confirmed",
+                    technique="Enforce MLLP over TLS (MLLPS) with mutual client authentication",
+                    tools=["tcp_send"],
+                ))
+    return findings
+
+
 FINDING_EXTRACTORS = [
     _extract_api_authorization_findings,
     _extract_pki_findings,
@@ -2476,6 +2560,7 @@ FINDING_EXTRACTORS = [
     _extract_ot_protocol_findings,
     _extract_ot_write_findings,
     _extract_bacnet_disclosure,
+    _extract_iomt_protocol_findings,
     _extract_server_version,
     _extract_missing_headers,
     _extract_directory_listing,

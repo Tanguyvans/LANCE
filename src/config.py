@@ -72,11 +72,15 @@ DEVICE_DEFAULT_PORTS: dict[str, str] = {
     "ot_hmi":          "8080",
     "ot_opcua_server": "4840,8080",
     "ot_bacnet_server":"47808,8080",
-    "ot_historian":    "8080",
+    "ot_historian":        "8080",
+    "iomt_pacs_server":    "22,4242,8042",
+    "iomt_hl7_mllp":       "22,2575",
+    "iomt_fhir_server":    "22,8080",
+    "iomt_biomed_gateway": "22,8080",
 }
 
 # Fallback port list when no role-specific entry exists
-DEFAULT_PORTS = "22,23,80,443,502,554,1883,3306,4840,6379,8080,8443"
+DEFAULT_PORTS = "22,23,80,443,502,554,1883,2575,3306,4242,4840,6379,8042,8080,8443"
 
 # ── API rate limiting ────────────────────────────────────────────────────────
 

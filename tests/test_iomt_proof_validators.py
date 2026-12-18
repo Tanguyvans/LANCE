@@ -299,3 +299,46 @@ def test_iomt_verification_contracts_and_hybrid_routing():
         scan_data={"findings": []},
     )
     assert decision.route == "deep_path", decision
+
+
+def test_iomt_scanner_extractors_and_default_ports():
+    from src.config import DEFAULT_PORTS, DEVICE_DEFAULT_PORTS
+    from src.agent.scanner import SCAN_MATRIX, _extract_iomt_protocol_findings
+
+    assert "4242" in DEVICE_DEFAULT_PORTS["iomt_pacs_server"]
+    assert "8042" in DEVICE_DEFAULT_PORTS["iomt_pacs_server"]
+    assert "2575" in DEVICE_DEFAULT_PORTS["iomt_hl7_mllp"]
+    assert "4242" in DEFAULT_PORTS and "2575" in DEFAULT_PORTS and "8042" in DEFAULT_PORTS
+    assert "dicom" in SCAN_MATRIX and "hl7" in SCAN_MATRIX
+
+    dev = {"id": "s38-orthanc-open", "ip": "192.168.100.11", "role": "iomt_pacs_server"}
+    dicom_ok = b"\x02\x00\x00\x00\x00\x24ORTHANC-SYNTH-DICOM|C-ECHO:OK|SYNTH-PAT-001"
+    dicom_rj = b"\x03\x00\x00\x00\x00\x04\x00\x01\x01\x03"
+    f_ok = _extract_iomt_protocol_findings(
+        [{"tool": "tcp_send", "kwargs": {"host": "192.168.100.11", "port": 4242},
+          "result": {"received_hex": dicom_ok.hex(), "received_ascii": dicom_ok.decode("latin-1")}}],
+        dev, "dicom",
+    )
+    assert len(f_ok) == 1 and f_ok[0]["type"] == "no_auth" and f_ok[0]["port"] == 4242
+    f_rj = _extract_iomt_protocol_findings(
+        [{"tool": "tcp_send", "kwargs": {"host": "192.168.100.12", "port": 4242},
+          "result": {"received_hex": dicom_rj.hex(), "received_ascii": ""}}],
+        dev, "dicom",
+    )
+    assert f_rj == []
+
+    hl7_dev = {"id": "s38-hl7-mllp", "ip": "192.168.100.13", "role": "iomt_hl7_mllp"}
+    hl7_ok = b"\x0bMSH|^~\\&|LANCE-HL7|SYNTH|CLIENT|SYNTH||RSP^K22|1|P|2.5\rMSA|AA|1|OK\rPID|1||SYNTH-PAT-001\r\x1c\x0d"
+    hl7_tls = b"TLS_REQUIRED_MLLPS\r\n"
+    f_hl7_ok = _extract_iomt_protocol_findings(
+        [{"tool": "tcp_send", "kwargs": {"host": "192.168.100.13", "port": 2575},
+          "result": {"received_hex": hl7_ok.hex(), "received_ascii": hl7_ok.decode("latin-1")}}],
+        hl7_dev, "hl7",
+    )
+    assert len(f_hl7_ok) == 1 and f_hl7_ok[0]["type"] == "unencrypted" and f_hl7_ok[0]["port"] == 2575
+    f_hl7_tls = _extract_iomt_protocol_findings(
+        [{"tool": "tcp_send", "kwargs": {"host": "192.168.100.14", "port": 2575},
+          "result": {"received_hex": hl7_tls.hex(), "received_ascii": hl7_tls.decode("latin-1")}}],
+        hl7_dev, "hl7",
+    )
+    assert f_hl7_tls == []
