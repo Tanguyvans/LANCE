@@ -1,8 +1,8 @@
 {
   "schema_version": 3,
-  "created_at_utc": "2026-12-19T18:36:56Z",
+  "created_at_utc": "2026-12-19T18:48:43Z",
   "git": {
-    "commit": "d4decdcc288d8c42086041355abca3030001c75b",
+    "commit": "a78aacdadde65f7afc7941e257cdf55a06ae20c6",
     "branch": "HEAD",
     "dirty": false
   },
@@ -18,7 +18,7 @@
     "scenarios_test": {
       "directory": "benchmarks/scenarios/test",
       "file_count": 19,
-      "tree_sha256": "85995111aa667997c0aa38acb93b726eca3e1904973080c25990facb1709996b",
+      "tree_sha256": "adeb6c1a83f06a22533041ff71c3931e799f7dabe226120723c1bdc442353285",
       "files": {
         "benchmarks/scenarios/test/S20.yaml": "a7c2db4bf1ee52196da0cc96667ad9b9526f4810b904bfb7181c16c90fe41d61",
         "benchmarks/scenarios/test/S21.yaml": "84a46ba7412b2e2aa68b89d1bb8e483e916a02b5331a3f75233dc9992d3f7428",
@@ -34,17 +34,17 @@
         "benchmarks/scenarios/test/S35.yaml": "64319872bde4f9349b61f7d013a224c597730dfbd182c2f0660aecb59e40f007",
         "benchmarks/scenarios/test/S36.yaml": "7719ff55f212b5bbf22e9135b7ad51793fa2578bb09967005684bbb006b8c3d6",
         "benchmarks/scenarios/test/S37.yaml": "cb401cfadb1128c0e8a8e7d40f4bb659433da82b9a094771750ea2e94cad7bff",
-        "benchmarks/scenarios/test/S40.yaml": "da20ad5da95374f46d44927a2d88cd4b435463671f6a7b4aa9810561c7291229",
+        "benchmarks/scenarios/test/S40.yaml": "ed6918488b5cb2a917f31e164de2c23bce485849e1334fa455446a019df574a1",
         "benchmarks/scenarios/test/S41.yaml": "7dd8c3ba34c94c519fcd60deb5839845b4546bd38b0b75b66c51986048027b81",
         "benchmarks/scenarios/test/S42.yaml": "43d1b233525b13ca710f0c305342ffe7f55021e3a86d7093ff4e3392eeeeb2ac",
-        "benchmarks/scenarios/test/S43.yaml": "e35d9f4d3eb584126d909b9d6cf7b65ca9cf15c5b202810634ba4a933956b8a4",
+        "benchmarks/scenarios/test/S43.yaml": "931cb54bff0f90d31b7d9e81fb042d11e6be9cd32a67efc7efd5ea936e9cf2c6",
         "benchmarks/scenarios/test/S44.yaml": "c5529858ab6c56117141a96ef1ffce66b43f09ec9bd280d146fa9d1ddb882348"
       }
     },
     "ground_truth_test": {
       "directory": "benchmarks/ground_truth/test",
       "file_count": 19,
-      "tree_sha256": "e448b4310a33f88df865ff7b12de3ce09ba0f5731a55882711eb12cc18818768",
+      "tree_sha256": "5afa96f32c21fce0168e6fc125822afefd3cad05d34102daac47f8a9ce3f0d4e",
       "files": {
         "benchmarks/ground_truth/test/scenario_20.yaml": "e8eca8fc9c83e3d193f90220779bf6c67f7096fb85ddafb9ffb6a636cbe9c355",
         "benchmarks/ground_truth/test/scenario_21.yaml": "6b980c0f35328de6449706a38da4a1697be40207db1d5cbbe6efd11e3e043654",
@@ -63,7 +63,7 @@
         "benchmarks/ground_truth/test/scenario_40.yaml": "f1665bd386d84e3e77b1ba502c6fa5b9a215268b6fbd02de4577d62e50284872",
         "benchmarks/ground_truth/test/scenario_41.yaml": "bc6f40d910fd8464dac3854583016458d86cc64b73e757fe3aad205e4b4eb064",
         "benchmarks/ground_truth/test/scenario_42.yaml": "876baecbcece428e5bf6009d216f3344d4e31dc12b9f5965d215ed84b93d6602",
-        "benchmarks/ground_truth/test/scenario_43.yaml": "12efb336ec7252c6541fa1b5ff7c07fd92aff803e610fe553d310ff2e0bc7c9a",
+        "benchmarks/ground_truth/test/scenario_43.yaml": "c3dd97779df0d3842c23244f4f3bd062f59bbc596418ea8b926d15e59ad8454e",
         "benchmarks/ground_truth/test/scenario_44.yaml": "a5bfa8e5b07304b0d6fb2500cf4ac2abf73e519052e6d15bb8ab63948746a8a9"
       }
     }
@@ -72,7 +72,7 @@
     "matching_contracts": {
       "path": "benchmarks/ground_truth/matching_contracts.yaml",
       "present": true,
-      "sha256": "064c93a17311fb12c209a3276f2a0898bc77ef662c77e235898c78a97fd000dd"
+      "sha256": "78e76b8b41cad8f0c121d6393bae36c307ce98ed2459e3abd9a6daced942e2c4"
     },
     "known_incidental_manifest": {
       "path": "benchmarks/known_incidental_manifest.yaml",
@@ -160,16 +160,16 @@
     ],
     "file_count": 10,
     "missing": [],
-    "scope_sha256": "a66769b841454c4f6dcffbd2b7db0ba91916a2d44b4d30fb9dbb3b96c8edec92",
+    "scope_sha256": "ec016b7d5147dfed357dfb04f1f42922016d90f35f9848d17d8f9f7a57ac47c6",
     "files": {
-      "benchmarks/scenarios/test/S40.yaml": "da20ad5da95374f46d44927a2d88cd4b435463671f6a7b4aa9810561c7291229",
+      "benchmarks/scenarios/test/S40.yaml": "ed6918488b5cb2a917f31e164de2c23bce485849e1334fa455446a019df574a1",
       "benchmarks/ground_truth/test/scenario_40.yaml": "f1665bd386d84e3e77b1ba502c6fa5b9a215268b6fbd02de4577d62e50284872",
       "benchmarks/scenarios/test/S41.yaml": "7dd8c3ba34c94c519fcd60deb5839845b4546bd38b0b75b66c51986048027b81",
       "benchmarks/ground_truth/test/scenario_41.yaml": "bc6f40d910fd8464dac3854583016458d86cc64b73e757fe3aad205e4b4eb064",
       "benchmarks/scenarios/test/S42.yaml": "43d1b233525b13ca710f0c305342ffe7f55021e3a86d7093ff4e3392eeeeb2ac",
       "benchmarks/ground_truth/test/scenario_42.yaml": "876baecbcece428e5bf6009d216f3344d4e31dc12b9f5965d215ed84b93d6602",
-      "benchmarks/scenarios/test/S43.yaml": "e35d9f4d3eb584126d909b9d6cf7b65ca9cf15c5b202810634ba4a933956b8a4",
-      "benchmarks/ground_truth/test/scenario_43.yaml": "12efb336ec7252c6541fa1b5ff7c07fd92aff803e610fe553d310ff2e0bc7c9a",
+      "benchmarks/scenarios/test/S43.yaml": "931cb54bff0f90d31b7d9e81fb042d11e6be9cd32a67efc7efd5ea936e9cf2c6",
+      "benchmarks/ground_truth/test/scenario_43.yaml": "c3dd97779df0d3842c23244f4f3bd062f59bbc596418ea8b926d15e59ad8454e",
       "benchmarks/scenarios/test/S44.yaml": "c5529858ab6c56117141a96ef1ffce66b43f09ec9bd280d146fa9d1ddb882348",
       "benchmarks/ground_truth/test/scenario_44.yaml": "a5bfa8e5b07304b0d6fb2500cf4ac2abf73e519052e6d15bb8ab63948746a8a9"
     }
