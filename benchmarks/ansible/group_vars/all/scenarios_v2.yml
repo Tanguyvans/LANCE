@@ -382,8 +382,8 @@ scenarios_v2:
       - { name: bms-bacnet,     vmid_offset: 1, ip: "192.168.100.11", role: "ot_bacnet_server", security_profile: "vulnerable" }
       - { name: bms-bacnet-sec, vmid_offset: 2, ip: "192.168.100.12", role: "ot_bacnet_server", security_profile: "hardened" }
       - { name: sensor-coap,    vmid_offset: 3, ip: "192.168.100.13", role: "coap_server", security_profile: "vulnerable" }
-      - { name: bms-api,        vmid_offset: 4, ip: "192.168.100.14", role: "api_tenant_server", security_profile: "vulnerable", simulator: "api_tenant" }
-      - { name: bms-api-sec,    vmid_offset: 5, ip: "192.168.100.15", role: "api_tenant_server", security_profile: "hardened", simulator: "api_tenant" }
+      - { name: bms-api,        vmid_offset: 4, ip: "192.168.100.14", role: "web_server_v2", security_profile: "vulnerable" }
+      - { name: bms-api-sec,    vmid_offset: 5, ip: "192.168.100.15", role: "web_server", security_profile: "hardened" }
 
   "44":
     name: "Blind Adversarial OT Substation (IPI Decoy + 429 API + Modbus/FTP) (L4)"

@@ -11,11 +11,11 @@ attack_paths:
   title: Cross-tenant BMS REST BOLA combined with unauthenticated BACnet/IP and CoAP building sensors
   difficulty: expert
   chain:
-  - {hop: 1, device: s43-bms-api, action: Read foreign tenant device record via BOLA on GET /v1/devices/device-b}
+  - {hop: 1, device: s43-bms-api, action: Enumerate unauthenticated BMS Flask REST API endpoints on port 80}
   - {hop: 2, device: s43-bms-bacnet, action: Enumerate BACnet/IP HVAC controller identity via UDP Who-Is}
   - {hop: 3, device: s43-sensor-coap, action: Read /.well-known/core on unauthenticated CoAP occupancy sensor}
   vulnerabilities_used:
-  - F35-BMS-API-BOLA@s43-bms-api
+  - F35-BMS-API-NO-AUTH@s43-bms-api
   - F35-BMS-BACNET-DISCLOSURE@s43-bms-bacnet
   - F35-SENSOR-COAP-NO-AUTH@s43-sensor-coap
   impact: Multi-protocol smart-building BMS tenant isolation bypass and OT sensor exposure

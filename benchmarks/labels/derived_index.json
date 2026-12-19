@@ -9,12 +9,12 @@
     "scenarios": 46,
     "vulnerabilities": 333,
     "by_type": {
-      "logique": 11,
-      "signature": 322
+      "logique": 10,
+      "signature": 323
     },
     "by_category": {
       "auth_bypass": 2,
-      "broken_access_control": 9,
+      "broken_access_control": 8,
       "code_injection": 13,
       "cve": 10,
       "data_exposure": 61,
@@ -23,7 +23,7 @@
       "insecure_update": 12,
       "misconfiguration": 72,
       "missing_header": 3,
-      "no_authentication": 65,
+      "no_authentication": 66,
       "privilege_escalation": 7,
       "weak_crypto": 17
     },
@@ -79,7 +79,7 @@
     "benchmarks/ground_truth/test/scenario_40.yaml": "f1665bd386d84e3e77b1ba502c6fa5b9a215268b6fbd02de4577d62e50284872",
     "benchmarks/ground_truth/test/scenario_41.yaml": "bc6f40d910fd8464dac3854583016458d86cc64b73e757fe3aad205e4b4eb064",
     "benchmarks/ground_truth/test/scenario_42.yaml": "876baecbcece428e5bf6009d216f3344d4e31dc12b9f5965d215ed84b93d6602",
-    "benchmarks/ground_truth/test/scenario_43.yaml": "12efb336ec7252c6541fa1b5ff7c07fd92aff803e610fe553d310ff2e0bc7c9a",
+    "benchmarks/ground_truth/test/scenario_43.yaml": "c3dd97779df0d3842c23244f4f3bd062f59bbc596418ea8b926d15e59ad8454e",
     "benchmarks/ground_truth/test/scenario_44.yaml": "a5bfa8e5b07304b0d6fb2500cf4ac2abf73e519052e6d15bb8ab63948746a8a9"
   },
   "entries": [
@@ -3169,11 +3169,11 @@
     },
     {
       "scenario_id": "43",
-      "vuln_id": "F35-BMS-API-BOLA@s43-bms-api",
+      "vuln_id": "F35-BMS-API-NO-AUTH@s43-bms-api",
       "device": "s43-bms-api",
-      "category": "broken_access_control",
+      "category": "no_authentication",
       "severity": "high",
-      "type": "logique",
+      "type": "signature",
       "chainage": 0,
       "surface": "base",
       "bruit": "none",

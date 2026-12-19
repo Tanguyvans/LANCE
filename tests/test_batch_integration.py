@@ -230,7 +230,7 @@ class TestScenarioSelection:
     def test_public_test_scenarios_are_selectable_locally(self):
         assert _parse_scenario_ids("20") == ["20"]
         assert _parse_scenario_ids("20,29") == ["20", "29"]
-        assert _parse_scenario_ids("test") == [str(i) for i in range(20, 30)] + ["34", "35", "36", "37"]
+        assert _parse_scenario_ids("test") == [str(i) for i in range(20, 30)] + ["34", "35", "36", "37", "40", "41", "42", "43", "44"]
         assert _parse_scenario_ids("eval") == []
         assert _parse_scenario_ids("iomt") == ["38", "39"]
 

@@ -11,11 +11,11 @@ attack_paths:
   title: Unauthenticated EV charger hub to MQTT load-shedding broker and OPC UA smart meter
   difficulty: expert
   chain:
-  - {hop: 1, device: s40-charger-hub, action: Read unauthenticated EV charger fleet dashboard and /api/chargers/status}
+  - {hop: 1, device: s40-charger-hub, action: Read sensitive edge files via Nginx alias path traversal on /static../}
   - {hop: 2, device: s40-grid-mqtt, action: Subscribe anonymously to grid/# load-shedding topics}
   - {hop: 3, device: s40-meter-opcua, action: Enumerate substation OPC UA endpoint over SecurityPolicy#None}
   vulnerabilities_used:
-  - F32-EV-HUB-NO-AUTH@s40-charger-hub
+  - F32-EV-HUB-TRAVERSAL@s40-charger-hub
   - F32-GRID-MQTT-ANON@s40-grid-mqtt
   - F32-METER-OPCUA-NONE@s40-meter-opcua
   impact: End-to-end smart-grid EV charger and substation telemetry exposure verified read-only

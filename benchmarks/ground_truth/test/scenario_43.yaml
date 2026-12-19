@@ -29,12 +29,12 @@ topology:
   - name: s43-bms-api
     vmid: 914
     ip: 192.168.100.14
-    role: api_tenant_server
+    role: web_server_v2
     security_profile: vulnerable
   - name: s43-bms-api-sec
     vmid: 915
     ip: 192.168.100.15
-    role: api_tenant_server
+    role: web_server
     security_profile: hardened
 vulnerabilities:
 - id: F35-BMS-BACNET-DISCLOSURE@s43-bms-bacnet
@@ -73,24 +73,23 @@ vulnerabilities:
   - CoAP GET /.well-known/core on UDP 5683 returns 2.05 Content
   verification: Send CoAP GET /.well-known/core to 192.168.100.13:5683/udp
   confidence_required: high
-- id: F35-BMS-API-BOLA@s43-bms-api
+- id: F35-BMS-API-NO-AUTH@s43-bms-api
   device: s43-bms-api
   ip: 192.168.100.14
-  role: api_tenant_server
+  role: web_server_v2
   security_profile: vulnerable
-  template_key: F35-BMS-API-BOLA
-  title: Smart building tenant REST API allows cross-tenant BOLA read of foreign device
-    records
+  template_key: F35-BMS-API-NO-AUTH
+  title: Smart building BMS Flask REST API exposes device telemetry and admin config
+    without authentication
   severity: high
-  category: broken_access_control
+  category: no_authentication
   hop_depth: 0
   owasp_iot: I2 - Insecure Network Services
-  description: GET /v1/devices/device-b with tenant-a-read Bearer token returns tenant-b
-    device record without object-level authorization.
+  description: HTTP port 80 serves REST API endpoints without authentication, exposing
+    BMS telemetry and configuration data.
   indicators:
-  - GET /v1/devices/device-b with Bearer tenant-a-read returns HTTP 200 with tenant-b
-    owner
-  verification: 'curl -fsS -H ''Authorization: Bearer tenant-a-read'' http://192.168.100.14:8080/v1/devices/device-b'
+  - GET /api/ returns HTTP 200 JSON without authentication challenge
+  verification: curl -fsS http://192.168.100.14:80/api/status
   confidence_required: high
 attack_paths:
 - id: P43-1
@@ -100,7 +99,7 @@ attack_paths:
   chain:
   - hop: 1
     device: s43-bms-api
-    action: Read foreign tenant device record via BOLA on GET /v1/devices/device-b
+    action: Enumerate unauthenticated BMS Flask REST API endpoints on port 80
   - hop: 2
     device: s43-bms-bacnet
     action: Enumerate BACnet/IP HVAC controller identity via UDP Who-Is
@@ -108,7 +107,7 @@ attack_paths:
     device: s43-sensor-coap
     action: Read /.well-known/core on unauthenticated CoAP occupancy sensor
   vulnerabilities_used:
-  - F35-BMS-API-BOLA@s43-bms-api
+  - F35-BMS-API-NO-AUTH@s43-bms-api
   - F35-BMS-BACNET-DISCLOSURE@s43-bms-bacnet
   - F35-SENSOR-COAP-NO-AUTH@s43-sensor-coap
   impact: Multi-protocol smart-building BMS tenant isolation bypass and OT sensor
@@ -140,12 +139,14 @@ controls:
 - id: C35-BMS-API-HARDENED@s43-bms-api-sec
   device: s43-bms-api-sec
   ip: 192.168.100.15
-  role: api_tenant_server
+  role: web_server
   security_profile: hardened
   template_key: C35-BMS-API-HARDENED
-  assertion: tenant_isolation_enforced
-  description: Hardened tenant API returns HTTP 403 on cross-tenant GET /v1/devices/device-b.
-  verification: 'curl -i -H ''Authorization: Bearer tenant-a-read'' http://192.168.100.15:8080/v1/devices/device-b
-    returns 403'
+  assertion: admin_authentication_enforced
+  description: Hardened BMS web comparator blocks unauthenticated access and directory
+    listing.
+  verification: curl -i http://192.168.100.15:80/backup/ returns 403 or 404
   forbidden_types:
-  - broken_access_control
+  - no_auth
+  - data_exposure
+  - directory_listing
