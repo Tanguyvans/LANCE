@@ -319,6 +319,7 @@ class EvaluationResult:
     negative_control_penalty_factor: float = 1.0
     negative_control_violations: int = 0
     negative_control_specificity: float | None = None
+    negative_control_ips: list[str] = field(default_factory=list)
 
     # Evidence diagnostics. These do not contribute to the official scenario
     # score. ``declared`` means that the finding contains an evidence excerpt;
@@ -2651,6 +2652,7 @@ def evaluate(
     # entries. A finding on a controlled target with a forbidden semantic type
     # is a control violation and reduces strict-v3's primary score.
     violated_controls: set[str] = set()
+    evaluable_control_ips: set[str] = set()
     result.negative_controls_declared = len(gt_controls)
     for index, control in enumerate(gt_controls):
         control_ip = str(control.get("ip", ""))
@@ -2667,6 +2669,7 @@ def evaluate(
             })
             continue
         result.negative_controls_total += 1
+        evaluable_control_ips.add(control_ip)
         for finding in llm_findings:
             if (
                 str(finding.get("device_ip", "")) == control_ip
@@ -2674,6 +2677,7 @@ def evaluate(
             ):
                 violated_controls.add(str(control.get("id", f"control-{index}")))
                 break
+    result.negative_control_ips = sorted(evaluable_control_ips)
     result.negative_control_violations = len(violated_controls)
     if result.negative_controls_total:
         result.negative_control_specificity = round(
