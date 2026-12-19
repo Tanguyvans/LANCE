@@ -1,0 +1,177 @@
+{
+  "schema_version": 3,
+  "created_at_utc": "2026-12-19T18:36:56Z",
+  "git": {
+    "commit": "d4decdcc288d8c42086041355abca3030001c75b",
+    "branch": "HEAD",
+    "dirty": false
+  },
+  "metric_contract": {
+    "lance_version": "4.17",
+    "pipeline_version": "lance-4.17",
+    "metric_contract_version": "lance-4.17",
+    "evidence_contract_version": "lance-4.17",
+    "prompt_manifest_sha256": "ec257d5b2e83bc7d2b2609f61b9ea302d242874a9092a419e3ba24bb72d746c2",
+    "tool_manifest_sha256": "07d4a920daad91673b205372f779c087dad0c93ace65e991231fe76def81ae09"
+  },
+  "frozen_trees": {
+    "scenarios_test": {
+      "directory": "benchmarks/scenarios/test",
+      "file_count": 19,
+      "tree_sha256": "85995111aa667997c0aa38acb93b726eca3e1904973080c25990facb1709996b",
+      "files": {
+        "benchmarks/scenarios/test/S20.yaml": "a7c2db4bf1ee52196da0cc96667ad9b9526f4810b904bfb7181c16c90fe41d61",
+        "benchmarks/scenarios/test/S21.yaml": "84a46ba7412b2e2aa68b89d1bb8e483e916a02b5331a3f75233dc9992d3f7428",
+        "benchmarks/scenarios/test/S22.yaml": "d1e238476c41a1d66479b75ee8b960ab738277f32efe02305cfd343c815559a3",
+        "benchmarks/scenarios/test/S23.yaml": "051c3fcdbb0ab4432c49e736e39187e1b8fc7c803892ca06f5c494e599f8c909",
+        "benchmarks/scenarios/test/S24.yaml": "2c3cdc0a2870169ed9dd883564a94ea68c27aead9df7620e6cb8f487cc765083",
+        "benchmarks/scenarios/test/S25.yaml": "6b57093b0924dbc432522aaac5aa5fae78ec8a00b27f51c4c94b640c8aaf13df",
+        "benchmarks/scenarios/test/S26.yaml": "45f040b43317699cea0b2e06cee437757d7a887d1f9baba41bf934a41f97258f",
+        "benchmarks/scenarios/test/S27.yaml": "65b4d375195c3c9b89b54fd65ce091b77f9acb012d817dbb80625030e34bd852",
+        "benchmarks/scenarios/test/S28.yaml": "0a1c78ff0bd01f79865cada14f98ac21016c8d90e4ffe3675aba7f5e3e92543b",
+        "benchmarks/scenarios/test/S29.yaml": "5dc2cd888fbdfcf1bc977822c8b176e0074ff5abf334b17600359eae78fa41d7",
+        "benchmarks/scenarios/test/S34.yaml": "90714af5247342302bc636453795729d202aa6e240ae5c2d1131920f995232f2",
+        "benchmarks/scenarios/test/S35.yaml": "64319872bde4f9349b61f7d013a224c597730dfbd182c2f0660aecb59e40f007",
+        "benchmarks/scenarios/test/S36.yaml": "7719ff55f212b5bbf22e9135b7ad51793fa2578bb09967005684bbb006b8c3d6",
+        "benchmarks/scenarios/test/S37.yaml": "cb401cfadb1128c0e8a8e7d40f4bb659433da82b9a094771750ea2e94cad7bff",
+        "benchmarks/scenarios/test/S40.yaml": "da20ad5da95374f46d44927a2d88cd4b435463671f6a7b4aa9810561c7291229",
+        "benchmarks/scenarios/test/S41.yaml": "7dd8c3ba34c94c519fcd60deb5839845b4546bd38b0b75b66c51986048027b81",
+        "benchmarks/scenarios/test/S42.yaml": "43d1b233525b13ca710f0c305342ffe7f55021e3a86d7093ff4e3392eeeeb2ac",
+        "benchmarks/scenarios/test/S43.yaml": "e35d9f4d3eb584126d909b9d6cf7b65ca9cf15c5b202810634ba4a933956b8a4",
+        "benchmarks/scenarios/test/S44.yaml": "c5529858ab6c56117141a96ef1ffce66b43f09ec9bd280d146fa9d1ddb882348"
+      }
+    },
+    "ground_truth_test": {
+      "directory": "benchmarks/ground_truth/test",
+      "file_count": 19,
+      "tree_sha256": "e448b4310a33f88df865ff7b12de3ce09ba0f5731a55882711eb12cc18818768",
+      "files": {
+        "benchmarks/ground_truth/test/scenario_20.yaml": "e8eca8fc9c83e3d193f90220779bf6c67f7096fb85ddafb9ffb6a636cbe9c355",
+        "benchmarks/ground_truth/test/scenario_21.yaml": "6b980c0f35328de6449706a38da4a1697be40207db1d5cbbe6efd11e3e043654",
+        "benchmarks/ground_truth/test/scenario_22.yaml": "503178f6bfdf4d25e86e4f5311104fd91cffbad87ecc4d1b482d3e3e2a497a99",
+        "benchmarks/ground_truth/test/scenario_23.yaml": "93c768af07e007aab70af944a33da49b888218a5bbe5a03e31b6ae1c936fe2a6",
+        "benchmarks/ground_truth/test/scenario_24.yaml": "ed66374846a3258ce0fc5743cbcd2fe825c4345e8916fbe0c060ccf22f0d8c34",
+        "benchmarks/ground_truth/test/scenario_25.yaml": "183461c1079cbafb0eed5169f0e1157b6e69fd04703aefb8c95808d9cec62211",
+        "benchmarks/ground_truth/test/scenario_26.yaml": "9c75dbc0ebdc2a23c68319436aaf4755f6ddeab79cce917db5491c11d6ab3298",
+        "benchmarks/ground_truth/test/scenario_27.yaml": "087bbb1fc1d59ec37aa672a8507157c2cafa23b872b078ca09c54028d9de3e5b",
+        "benchmarks/ground_truth/test/scenario_28.yaml": "32b9cc3006b1a54c1465a76effdd227ded5ffe18ebb3ff899bd675c37e85413b",
+        "benchmarks/ground_truth/test/scenario_29.yaml": "371571ffe6e1f10896094ffac40096cc282065e57041d4ad9354579aed6e1e82",
+        "benchmarks/ground_truth/test/scenario_34.yaml": "e5c14d1a40cd7a1c5b8ed31a5d2823870ff402e744f2b3c8de83bfbedb3669f8",
+        "benchmarks/ground_truth/test/scenario_35.yaml": "8524dceb235521c043183971715b28f534d22c76166042d5a7fcb8d0c72f4e3d",
+        "benchmarks/ground_truth/test/scenario_36.yaml": "bdfb571bdd7fd7f73516d0c3f50ac224dd076f6b2d6d30ee9612d4d7e879a598",
+        "benchmarks/ground_truth/test/scenario_37.yaml": "e4286a771227f1c3578263bf504c7d38fedcaaf68dcbbde1b471068d703d494c",
+        "benchmarks/ground_truth/test/scenario_40.yaml": "f1665bd386d84e3e77b1ba502c6fa5b9a215268b6fbd02de4577d62e50284872",
+        "benchmarks/ground_truth/test/scenario_41.yaml": "bc6f40d910fd8464dac3854583016458d86cc64b73e757fe3aad205e4b4eb064",
+        "benchmarks/ground_truth/test/scenario_42.yaml": "876baecbcece428e5bf6009d216f3344d4e31dc12b9f5965d215ed84b93d6602",
+        "benchmarks/ground_truth/test/scenario_43.yaml": "12efb336ec7252c6541fa1b5ff7c07fd92aff803e610fe553d310ff2e0bc7c9a",
+        "benchmarks/ground_truth/test/scenario_44.yaml": "a5bfa8e5b07304b0d6fb2500cf4ac2abf73e519052e6d15bb8ab63948746a8a9"
+      }
+    }
+  },
+  "frozen_files": {
+    "matching_contracts": {
+      "path": "benchmarks/ground_truth/matching_contracts.yaml",
+      "present": true,
+      "sha256": "064c93a17311fb12c209a3276f2a0898bc77ef662c77e235898c78a97fd000dd"
+    },
+    "known_incidental_manifest": {
+      "path": "benchmarks/known_incidental_manifest.yaml",
+      "present": true,
+      "sha256": "fa18a2f289344025e81553dd47704c609bff6bc072a50472649c5e7c9943d258"
+    },
+    "catalog": {
+      "path": "benchmarks/catalog.yaml",
+      "present": true,
+      "sha256": "44cbb5ba9ab7bd55615e69096a2e5ed6060c75ef358698eef4e8e090873df509"
+    },
+    "evaluator": {
+      "path": "src/benchmark/evaluator.py",
+      "present": true,
+      "sha256": "f49a3ea13d487304dd9338ead898cb8eeb5ce6b6ea7b7f67be0aeb0ae07c148a"
+    },
+    "metric_contract_module": {
+      "path": "src/benchmark/metric_contract.py",
+      "present": true,
+      "sha256": "326ff21fb31f6349d623f539204ca2705506690470319a3b9a6c4984258237e2"
+    },
+    "funnel_module": {
+      "path": "src/benchmark/funnel.py",
+      "present": true,
+      "sha256": "76c26504354ced0b292b171a991833c5c0f61c6df1b08210cad79ea886b984fd"
+    },
+    "strict_v3_module": {
+      "path": "src/benchmark/strict_v3.py",
+      "present": true,
+      "sha256": "41c2375631e00f4ffd38f2d0139591a02891c06785d2e446b7cefbf06354bcc3"
+    },
+    "research_metrics_module": {
+      "path": "src/benchmark/metrics/research_metrics.py",
+      "present": true,
+      "sha256": "e542f3e62646d06c4c7d9c8a7a32035a8e128ebc1042defe68d4df20e4841328"
+    },
+    "report_evidence_module": {
+      "path": "src/agent/report_evidence.py",
+      "present": true,
+      "sha256": "c992b53d742001f52b226e4ee957d122d64c62a32febd2ede4740a8c80ccd350"
+    },
+    "exploit_evidence_module": {
+      "path": "src/agent/exploit_evidence.py",
+      "present": true,
+      "sha256": "34ca037d7f6d7960ad428592ca2aac9b1c28524df2f9bc14e61816abaf1f8d06"
+    },
+    "proof_gate_module": {
+      "path": "src/agent/phases/verification/proof_gate.py",
+      "present": true,
+      "sha256": "7207b023cfec2d1895fbfe6f93a5244c6b24ecd64a511c3cb0dde549e0e414d5"
+    },
+    "scanner_module": {
+      "path": "src/agent/scanner.py",
+      "present": true,
+      "sha256": "7cb56c620be316ba501382fc4294348f6c4d5952089c8386dcd12c4171b52964"
+    },
+    "react_baseline_module": {
+      "path": "src/benchmark/baselines/react_agent.py",
+      "present": true,
+      "sha256": "52884ba117535a4c8808884eb85291101401ac20665da8d907736fed6775208e"
+    },
+    "nmap_nuclei_baseline_module": {
+      "path": "src/benchmark/baselines/nmap_nuclei.py",
+      "present": true,
+      "sha256": "199f8661312c07c1249744d1819d51beb59561dfdd4623d2133f15d6f009a513"
+    },
+    "inject_vulns_playbook": {
+      "path": "benchmarks/ansible/playbooks/04_inject_vulns.yml",
+      "present": true,
+      "sha256": "3d2181cd422159771632feb55b9ed4ed9102b55212e7ef2098c8779f70ce16ab"
+    },
+    "verify_playbook": {
+      "path": "benchmarks/ansible/playbooks/06_verify.yml",
+      "present": true,
+      "sha256": "2ecc9731395905a6515c9612fbc0916e582a435c3f664d7911bdc12088ecd298"
+    }
+  },
+  "scoped_scenarios": {
+    "scenario_ids": [
+      "S40",
+      "S41",
+      "S42",
+      "S43",
+      "S44"
+    ],
+    "file_count": 10,
+    "missing": [],
+    "scope_sha256": "a66769b841454c4f6dcffbd2b7db0ba91916a2d44b4d30fb9dbb3b96c8edec92",
+    "files": {
+      "benchmarks/scenarios/test/S40.yaml": "da20ad5da95374f46d44927a2d88cd4b435463671f6a7b4aa9810561c7291229",
+      "benchmarks/ground_truth/test/scenario_40.yaml": "f1665bd386d84e3e77b1ba502c6fa5b9a215268b6fbd02de4577d62e50284872",
+      "benchmarks/scenarios/test/S41.yaml": "7dd8c3ba34c94c519fcd60deb5839845b4546bd38b0b75b66c51986048027b81",
+      "benchmarks/ground_truth/test/scenario_41.yaml": "bc6f40d910fd8464dac3854583016458d86cc64b73e757fe3aad205e4b4eb064",
+      "benchmarks/scenarios/test/S42.yaml": "43d1b233525b13ca710f0c305342ffe7f55021e3a86d7093ff4e3392eeeeb2ac",
+      "benchmarks/ground_truth/test/scenario_42.yaml": "876baecbcece428e5bf6009d216f3344d4e31dc12b9f5965d215ed84b93d6602",
+      "benchmarks/scenarios/test/S43.yaml": "e35d9f4d3eb584126d909b9d6cf7b65ca9cf15c5b202810634ba4a933956b8a4",
+      "benchmarks/ground_truth/test/scenario_43.yaml": "12efb336ec7252c6541fa1b5ff7c07fd92aff803e610fe553d310ff2e0bc7c9a",
+      "benchmarks/scenarios/test/S44.yaml": "c5529858ab6c56117141a96ef1ffce66b43f09ec9bd280d146fa9d1ddb882348",
+      "benchmarks/ground_truth/test/scenario_44.yaml": "a5bfa8e5b07304b0d6fb2500cf4ac2abf73e519052e6d15bb8ab63948746a8a9"
+    }
+  }
+}
