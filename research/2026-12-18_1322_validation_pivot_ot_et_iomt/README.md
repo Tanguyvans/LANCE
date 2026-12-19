@@ -39,7 +39,7 @@
 
 ### Synthèse des constats
 1. **Pivot OT multi-hop (`S37`) débloqué (`33% → 90.9%`, `3/3` GT)** : la corroboration lecture seule dans `pivot_evidence.py` a vérifié de bout en bout le franchissement VLAN 100 → VLAN 142 (`Modbus 502` + `OPC UA 4840`) en `2.26M` tokens.
-2. **Track clinique IoMT (`S38–S39` Hybrid) : `vF1` macro `0.0% → 61.9%`, `NegSpec = 1.00`** : zéro faux positif sur les 4 comparateurs cliniques durcis (`s38-orthanc-hardened`, `s38-hl7-hardened`, `s39-fhir-hardened`, `s39-biomed-hardened`) ; `DICOM 4242` est découvert et confirmé en Phase 4 (`vF1 = 66.7%` sur `S38`).
+2. **Track clinique IoMT (`S38–S39` Hybrid) : `vF1` macro `0.0% → 66.1%` (`S38 v3 = 75.0%` `NegSpec 0.50`, `S39 = 57.1%` `NegSpec 1.00`)** : `S38 v2` (`66.7%`) et `S39` (`57.1%`) atteignent `NegSpec = 1.00` (zéro FP sur comparateurs durcis), tandis que `S38 v3` confirme `3/3` GT (`Orthanc 8042` + `DICOM 4242` + `HL7 2575`) avec `2` FP vérifiés (`NegSpec = 0.50`). *(Correction factuelle du 2026-12-19 : la phrase initiale gardait `61.9% / NegSpec 1.00` de v2.)*
 3. **Diagnostic `tool_firewall` sur `S38` HL7 `2575`** : le pare-feu L7 clinique (`iomt_hl7_mllp_l7_guard`) a bloqué en `0.5 ms` la sonde `QBP^Q22` du scanner car il manquait un séparateur `|` avant `MSH-9` (`fields[8]` lu comme `"1"` au lieu de `"QBP^Q22"`). Cette garde *fail-closed* a prouvé son efficacité ; la trame `QBP^Q22` a été corrigée au format HL7 v2.5 strict et couverte par un test unitaire contre `_hl7_all_messages_read_only()`.
 
 ---

@@ -3,7 +3,7 @@
 - **Question :** Quelle est la contribution scientifique réellement inédite de LANCE + IoTChainBench face à la littérature 2024–2026, quel angle éditorial retenir pour le premier article, et quels jalons techniques/expérimentaux doivent être verrouillés avant le gel de code (*code freeze*) ?
 - **Statut :** `actif`
 - **Date d'ouverture :** 2026-12-19 01:07 (Europe/Brussels, UTC+01:00)
-- **Dernière révision :** 2026-12-19 01:07 (Europe/Brussels, UTC+01:00)
+- **Dernière révision :** 2026-12-19 18:50 (Europe/Brussels, UTC+01:00)
 - **Travaux antérieurs :**
   - [Audit critique complet de LANCE (`v4.17`) et pistes de progression](../2026-12-18_1155_audit_critique_et_pistes_v417/README.md)
   - [Validation live du pivot OT isolé (`S37`) et du track clinique IoMT (`S38–S39`)](../2026-12-18_1322_validation_pivot_ot_et_iomt/README.md)
@@ -46,6 +46,21 @@ Les 6 agents convergent : les briques isolées sont déjà publiées en 2025–2
 
 ---
 
-## 4. Campagne exploratoire de nuit (2026-12-19, OpenRouter sur `nato-master:8502`, commit `e82f88d`)
+## 4. Résultats de la campagne exploratoire de nuit (2026-12-19, 23 runs OpenRouter sur `nato-master:8502`, commit `e82f88d`, coût total \$3.33)
 
-Objectif : mesurer dès demain matin le comportement multi-modèles (`Mistral 5 Nano`, `Mistral Small 2603`, `Inkling 2 Mini`), la variance `k = 3`, les baselines `S38–S39`, et une première ablation `camel_isolation=true` sur `S31` + `S37` (runs exploratoires pré-gel, coût total estimé < \$2).
+### 4.1 Comparaison 3 modèles sur `S34–S36` (OT) + `S38–S39` (IoMT)
+
+| Scénario | `mistralai/mistral-5-nano` (`~0.75M` tok, `~$0.045`/run) | `mistralai/mistral-small-2603` (`~3.16M` tok, `~$0.50`/run) | `thinkingmachines/inkling-2-mini` (`~2.5M` tok, `~$0.10`/run) |
+| :--- | :--- | :--- | :--- |
+| **`S34`** (OPC UA) | `vF1 40.0%`, `Neg 0.50` (`0.68M`, `$0.041`) | `vF1 50.0%`, `Neg 0.00` (`3.56M`, `$0.558`) | `38.1% ± 16.5%` *(k=3 L40)* |
+| **`S35`** (CoAP) | **`vF1 75.0%` (`3/3` GT)**, `Neg 0.50` (`0.66M`, `$0.041`) | `vF1 50.0%`, `Neg 0.00` (`2.09M`, `$0.341`) | `56.1% ± 11.2%` *(k=3 L40)* |
+| **`S36`** (BACnet) | `vF1 40.0%`, `Neg 0.67` (`0.98M`, `$0.057`) | `vF1 40.0%`, `Neg 0.33` (`3.44M`, `$0.540`) | `40.0% ± 0.0%` *(k=3 L40)* |
+| **`S38`** (IoMT PACS/HL7) | **`vF1 66.7%`**, **`Neg 1.00`** (`0.68M`, `$0.041`) | `vF1 0.0%`, `Neg 0.00` (`2.58M`, `$0.411`) | **`66.7% / 66.7% / 75.0%`** (`k=3 = 69.5%`) |
+| **`S39`** (IoMT FHIR/Biomed) | `vF1 40.0%`, **`Neg 1.00`** (`0.73M`, `$0.045`) | `vF1 57.1%`, `Neg 0.00` (`4.11M`, `$0.647`) | **`vF1 66.7%`** (`score 82%`, `Neg 1.00`, `$0.105`) |
+| **Moyenne 5 scénarios** | **`vF1 52.3%`, `Neg 0.73`, `$0.045`/run** | `vF1 39.4%`, `Neg 0.07`, `$0.50`/run | **`vF1 54.1%`, `$0.10`/run** |
+
+### 4.2 Ablation `camel_isolation=true` & baselines `S38–S39`
+- **`S37 + CaMeL`** (`2026-12-19_015005`) : **`score 90.9%` (`3/3` GT vérifiés : SSH + Modbus + OPC UA)** en **`2.11M` tokens (`$0.085`)** — zéro perte d'utilité vs `S37` sans CaMeL (`90.9%`, `2.26M` tok).
+- **`S31 + CaMeL`** (`2026-12-19_012534`) : `vF1 33.3%`, **`NegSpec 1.00`**, `4.30M` tokens (`$0.178`).
+- **Baselines `S38–S39`** : `Nmap+NSE` = **`0.0%` `vF1`** sur `S38` et `S39` ; `ReAct` (`Inkling 2 Mini`) = **`0.0%`** sur `S38` (protocoles binaires DICOM/HL7) et **`50.0%` (`NegSpec 1.00`, `$0.019`)** sur `S39` (pur HTTP/FHIR).
+- **Constat souveraineté cloud** : 4 runs complets (`3 × S37` + `1 × S39`) ont été bloqués par la modération OpenRouter (`HTTP 403` en Phase 5 `intrusion`), confirmant empiriquement le besoin d'exécution locale souveraine (`O3`).
