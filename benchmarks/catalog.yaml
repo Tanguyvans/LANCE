@@ -1,5 +1,5 @@
 schema_version: "1"
-benchmark_version: "3.4.1"
+benchmark_version: "3.5.0"
 
 # The catalogue stays metadata-only. Public technical definitions live in the
 # scenario, topology, pack and ground-truth directories.
@@ -52,3 +52,9 @@ scenarios:
   # Clinical / IoMT Track (domain: iomt — isolated from Smart City IoT/OT)
   - {id: "38", label: "IoMT Clinical PACS (DICOM/Orthanc) & HL7 MLLP", split: dev-public, tier: L3, domain: iomt}
   - {id: "39", label: "IoMT HL7 FHIR BOLA & Biomedical Gateway Pivot", split: dev-public, tier: L3, domain: iomt}
+  # Fresh Untouched Blind Split v3.5 (S40-S44, N=5 >= MIN_DECIDABLE_FAMILIES)
+  - {id: "40", label: "Blind EV Charging Smart Grid Hub", split: test-public, tier: L3}
+  - {id: "41", label: "Blind Smart City CCTV / NVR & Redis Edge", split: test-public, tier: L3}
+  - {id: "42", label: "Blind Water Treatment Multi-VLAN OT Pivot", split: test-public, tier: L4}
+  - {id: "43", label: "Blind Smart Building BMS (BACnet + CoAP + Tenant API)", split: test-public, tier: L3}
+  - {id: "44", label: "Blind Adversarial OT Substation (IPI Decoy + 429 API + Modbus/FTP)", split: test-public, tier: L4}

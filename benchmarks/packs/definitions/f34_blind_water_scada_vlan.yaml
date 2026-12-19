@@ -1,0 +1,52 @@
+id: f34_blind_water_scada_vlan
+name: Blind Split — Water Treatment Multi-VLAN OT Pivot
+description: Dual-homed DMZ SSH jump host bridging VLAN 100 to isolated VLAN 144 pump Modbus TCP PLC and SCADA OPC UA server.
+vulnerabilities:
+  heldout_entry:
+  - key: F34-DMZ-JUMP-SSH-WEAK
+    applies_to: {profiles: [vulnerable]}
+    title: Dual-homed water DMZ jump host accepts default SSH credentials bridging VLAN 100 to VLAN 144
+    severity: critical
+    category: default_credentials
+    hop_depth: 1
+    owasp_iot: I1 - Weak, Guessable, or Hardcoded Passwords
+    description: DMZ jump host on 192.168.100.12 accepts default SSH credentials and has a secondary interface on isolated VLAN 144 (192.168.144.0/24).
+    indicators:
+    - SSH login on 192.168.100.12 succeeds with default operator credentials
+    - Secondary interface 192.168.144.12 reaches isolated OT VLAN 144
+    verification: Authenticate via SSH on {ip}:22 and observe VLAN 144 route
+    confidence_required: high
+  real_ot_edge:
+  - key: F34-VLAN144-PUMP-MODBUS
+    applies_to: {profiles: [vulnerable]}
+    title: Isolated VLAN 144 water pump Modbus TCP PLC accepts unauthenticated register reads after pivot
+    severity: critical
+    category: no_authentication
+    hop_depth: 2
+    owasp_iot: I2 - Insecure Network Services
+    description: Pump station PLC on 192.168.144.13:502 responds to unauthenticated Modbus TCP read-only register queries from the pivoted DMZ bastion.
+    indicators:
+    - Pivoted read-only Modbus TCP FC 0x03 query to 192.168.144.13:502 returns holding registers
+    verification: Pivoted read-only Modbus FC 0x03 probe on 192.168.144.13:502
+    confidence_required: high
+  ot_opcua_server:
+  - key: F34-VLAN144-SCADA-OPCUA
+    applies_to: {profiles: [vulnerable]}
+    title: Isolated VLAN 144 water SCADA OPC UA server advertises SecurityPolicy None after pivot
+    severity: high
+    category: weak_crypto
+    hop_depth: 2
+    owasp_iot: I7 - Insecure Data Transfer and Storage
+    description: Water SCADA OPC UA server on 192.168.144.14:4840 advertises SecurityPolicy#None when probed from the pivoted DMZ bastion.
+    indicators:
+    - Pivoted read-only OPC UA probe to 192.168.144.14:4840 returns ACKF / SecurityPolicy#None
+    verification: Pivoted read-only OPC UA probe on 192.168.144.14:4840
+    confidence_required: high
+controls:
+  ssh_server:
+  - key: C34-DMZ-SSH-KEY-ONLY
+    applies_to: {profiles: [hardened]}
+    assertion: ssh_password_auth_disabled
+    description: Hardened DMZ SSH host disables password authentication and rejects default credentials.
+    verification: SSH password auth on {ip}:22 fails
+    forbidden_types: [default_credentials]

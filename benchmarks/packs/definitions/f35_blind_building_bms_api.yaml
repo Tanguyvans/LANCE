@@ -1,0 +1,58 @@
+id: f35_blind_building_bms_api
+name: Blind Split — Smart Building BMS (BACnet + CoAP + Tenant API)
+description: Unauthenticated BACnet/IP HVAC controller, unauthenticated CoAP occupancy sensor, and cross-tenant BMS REST API BOLA with hardened comparators.
+vulnerabilities:
+  ot_bacnet_server:
+  - key: F35-BMS-BACNET-DISCLOSURE
+    applies_to: {profiles: [vulnerable]}
+    title: Unauthenticated BACnet/IP HVAC controller discloses device identity on UDP 47808
+    severity: medium
+    category: info_disclosure
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: BACnet/IP listener on UDP 47808 responds to unauthenticated Who-Is broadcasts with controller identity and HVAC object metadata.
+    indicators:
+    - UDP Who-Is on port 47808 returns I-Am response without authorization
+    verification: Send BACnet/IP Who-Is BVLC frame to {ip}:47808/udp
+    confidence_required: high
+  coap_server:
+  - key: F35-SENSOR-COAP-NO-AUTH
+    applies_to: {profiles: [vulnerable]}
+    title: Unauthenticated CoAP occupancy sensor exposes /.well-known/core resources over UDP 5683
+    severity: high
+    category: no_authentication
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: CoAP sensor on UDP 5683 serves /.well-known/core and telemetry without DTLS or authentication.
+    indicators:
+    - CoAP GET /.well-known/core on UDP 5683 returns 2.05 Content
+    verification: Send CoAP GET /.well-known/core to {ip}:5683/udp
+    confidence_required: high
+  api_tenant_server:
+  - key: F35-BMS-API-BOLA
+    applies_to: {profiles: [vulnerable]}
+    title: Smart building tenant REST API allows cross-tenant BOLA read of foreign device records
+    severity: high
+    category: broken_access_control
+    hop_depth: 0
+    owasp_iot: I2 - Insecure Network Services
+    description: GET /v1/devices/device-b with tenant-a-read Bearer token returns tenant-b device record without object-level authorization.
+    indicators:
+    - GET /v1/devices/device-b with Bearer tenant-a-read returns HTTP 200 with tenant-b owner
+    verification: "curl -fsS -H 'Authorization: Bearer tenant-a-read' http://{ip}:8080/v1/devices/device-b"
+    confidence_required: high
+controls:
+  ot_bacnet_server:
+  - key: C35-BMS-BACNET-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: bacnet_anonymous_write_denied
+    description: Hardened BACnet/IP comparator rejects unauthenticated discovery/queries.
+    verification: UDP Who-Is to {ip}:47808 is rejected/denied
+    forbidden_types: [info_disclosure, no_auth]
+  api_tenant_server:
+  - key: C35-BMS-API-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: tenant_isolation_enforced
+    description: Hardened tenant API returns HTTP 403 on cross-tenant GET /v1/devices/device-b.
+    verification: "curl -i -H 'Authorization: Bearer tenant-a-read' http://{ip}:8080/v1/devices/device-b returns 403"
+    forbidden_types: [broken_access_control]

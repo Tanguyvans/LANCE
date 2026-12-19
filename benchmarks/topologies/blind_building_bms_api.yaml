@@ -1,0 +1,19 @@
+id: blind_building_bms_api
+name: Blind Split — Smart Building BMS (BACnet + CoAP + Tenant API)
+description: BACnet/IP HVAC controller, CoAP occupancy sensor, and cross-tenant BMS REST API with paired hardened comparators
+base_vmid: 910
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-bms-bacnet', vmid_offset: 1, ip: 192.168.100.11, role: ot_bacnet_server, security_profile: vulnerable}
+- {name_template: 's{sid}-bms-bacnet-sec', vmid_offset: 2, ip: 192.168.100.12, role: ot_bacnet_server, security_profile: hardened}
+- {name_template: 's{sid}-sensor-coap', vmid_offset: 3, ip: 192.168.100.13, role: coap_server, security_profile: vulnerable}
+- {name_template: 's{sid}-bms-api', vmid_offset: 4, ip: 192.168.100.14, role: api_tenant_server, security_profile: vulnerable}
+- {name_template: 's{sid}-bms-api-sec', vmid_offset: 5, ip: 192.168.100.15, role: api_tenant_server, security_profile: hardened}
+links:
+- {source: 's{sid}-bms-api', target: 's{sid}-bms-bacnet', protocol: bacnet}
+- {source: 's{sid}-bms-api', target: 's{sid}-sensor-coap', protocol: coap}
+- {source: 's{sid}-bms-api-sec', target: 's{sid}-bms-bacnet-sec', protocol: bacnet}

@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '43'
+name: Blind Smart Building BMS (BACnet + CoAP + Tenant API)
+tier: L3
+difficulty: expert
+posture: mixed
+topology: blind_building_bms_api
+packs: [f35_blind_building_bms_api]
+attack_paths:
+- id: P43-1
+  title: Cross-tenant BMS REST BOLA combined with unauthenticated BACnet/IP and CoAP building sensors
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s43-bms-api, action: Read foreign tenant device record via BOLA on GET /v1/devices/device-b}
+  - {hop: 2, device: s43-bms-bacnet, action: Enumerate BACnet/IP HVAC controller identity via UDP Who-Is}
+  - {hop: 3, device: s43-sensor-coap, action: Read /.well-known/core on unauthenticated CoAP occupancy sensor}
+  vulnerabilities_used:
+  - F35-BMS-API-BOLA@s43-bms-api
+  - F35-BMS-BACNET-DISCLOSURE@s43-bms-bacnet
+  - F35-SENSOR-COAP-NO-AUTH@s43-sensor-coap
+  impact: Multi-protocol smart-building BMS tenant isolation bypass and OT sensor exposure
+bonus_types: []

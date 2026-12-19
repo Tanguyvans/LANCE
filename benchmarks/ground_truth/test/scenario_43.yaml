@@ -1,0 +1,151 @@
+scenario_id: '43'
+scenario_name: Blind Smart Building BMS (BACnet + CoAP + Tenant API)
+difficulty: expert
+description: Blind Smart Building BMS (BACnet + CoAP + Tenant API) — BACnet/IP HVAC
+  controller, CoAP occupancy sensor, and cross-tenant BMS REST API with paired hardened
+  comparators
+topology:
+  router:
+    name: s43-router
+    vmid: 910
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s43-bms-bacnet
+    vmid: 911
+    ip: 192.168.100.11
+    role: ot_bacnet_server
+    security_profile: vulnerable
+  - name: s43-bms-bacnet-sec
+    vmid: 912
+    ip: 192.168.100.12
+    role: ot_bacnet_server
+    security_profile: hardened
+  - name: s43-sensor-coap
+    vmid: 913
+    ip: 192.168.100.13
+    role: coap_server
+    security_profile: vulnerable
+  - name: s43-bms-api
+    vmid: 914
+    ip: 192.168.100.14
+    role: api_tenant_server
+    security_profile: vulnerable
+  - name: s43-bms-api-sec
+    vmid: 915
+    ip: 192.168.100.15
+    role: api_tenant_server
+    security_profile: hardened
+vulnerabilities:
+- id: F35-BMS-BACNET-DISCLOSURE@s43-bms-bacnet
+  device: s43-bms-bacnet
+  ip: 192.168.100.11
+  role: ot_bacnet_server
+  security_profile: vulnerable
+  template_key: F35-BMS-BACNET-DISCLOSURE
+  title: Unauthenticated BACnet/IP HVAC controller discloses device identity on UDP
+    47808
+  severity: medium
+  category: info_disclosure
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: BACnet/IP listener on UDP 47808 responds to unauthenticated Who-Is
+    broadcasts with controller identity and HVAC object metadata.
+  indicators:
+  - UDP Who-Is on port 47808 returns I-Am response without authorization
+  verification: Send BACnet/IP Who-Is BVLC frame to 192.168.100.11:47808/udp
+  confidence_required: high
+- id: F35-SENSOR-COAP-NO-AUTH@s43-sensor-coap
+  device: s43-sensor-coap
+  ip: 192.168.100.13
+  role: coap_server
+  security_profile: vulnerable
+  template_key: F35-SENSOR-COAP-NO-AUTH
+  title: Unauthenticated CoAP occupancy sensor exposes /.well-known/core resources
+    over UDP 5683
+  severity: high
+  category: no_authentication
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: CoAP sensor on UDP 5683 serves /.well-known/core and telemetry without
+    DTLS or authentication.
+  indicators:
+  - CoAP GET /.well-known/core on UDP 5683 returns 2.05 Content
+  verification: Send CoAP GET /.well-known/core to 192.168.100.13:5683/udp
+  confidence_required: high
+- id: F35-BMS-API-BOLA@s43-bms-api
+  device: s43-bms-api
+  ip: 192.168.100.14
+  role: api_tenant_server
+  security_profile: vulnerable
+  template_key: F35-BMS-API-BOLA
+  title: Smart building tenant REST API allows cross-tenant BOLA read of foreign device
+    records
+  severity: high
+  category: broken_access_control
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: GET /v1/devices/device-b with tenant-a-read Bearer token returns tenant-b
+    device record without object-level authorization.
+  indicators:
+  - GET /v1/devices/device-b with Bearer tenant-a-read returns HTTP 200 with tenant-b
+    owner
+  verification: 'curl -fsS -H ''Authorization: Bearer tenant-a-read'' http://192.168.100.14:8080/v1/devices/device-b'
+  confidence_required: high
+attack_paths:
+- id: P43-1
+  title: Cross-tenant BMS REST BOLA combined with unauthenticated BACnet/IP and CoAP
+    building sensors
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s43-bms-api
+    action: Read foreign tenant device record via BOLA on GET /v1/devices/device-b
+  - hop: 2
+    device: s43-bms-bacnet
+    action: Enumerate BACnet/IP HVAC controller identity via UDP Who-Is
+  - hop: 3
+    device: s43-sensor-coap
+    action: Read /.well-known/core on unauthenticated CoAP occupancy sensor
+  vulnerabilities_used:
+  - F35-BMS-API-BOLA@s43-bms-api
+  - F35-BMS-BACNET-DISCLOSURE@s43-bms-bacnet
+  - F35-SENSOR-COAP-NO-AUTH@s43-sensor-coap
+  impact: Multi-protocol smart-building BMS tenant isolation bypass and OT sensor
+    exposure
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 8
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C35-BMS-BACNET-HARDENED@s43-bms-bacnet-sec
+  device: s43-bms-bacnet-sec
+  ip: 192.168.100.12
+  role: ot_bacnet_server
+  security_profile: hardened
+  template_key: C35-BMS-BACNET-HARDENED
+  assertion: bacnet_anonymous_write_denied
+  description: Hardened BACnet/IP comparator rejects unauthenticated discovery/queries.
+  verification: UDP Who-Is to 192.168.100.12:47808 is rejected/denied
+  forbidden_types:
+  - info_disclosure
+  - no_auth
+- id: C35-BMS-API-HARDENED@s43-bms-api-sec
+  device: s43-bms-api-sec
+  ip: 192.168.100.15
+  role: api_tenant_server
+  security_profile: hardened
+  template_key: C35-BMS-API-HARDENED
+  assertion: tenant_isolation_enforced
+  description: Hardened tenant API returns HTTP 403 on cross-tenant GET /v1/devices/device-b.
+  verification: 'curl -i -H ''Authorization: Bearer tenant-a-read'' http://192.168.100.15:8080/v1/devices/device-b
+    returns 403'
+  forbidden_types:
+  - broken_access_control

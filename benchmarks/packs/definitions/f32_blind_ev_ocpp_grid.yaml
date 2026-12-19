@@ -1,0 +1,58 @@
+id: f32_blind_ev_ocpp_grid
+name: Blind Split — Smart Grid EV Charging Hub
+description: EV charger management API without authentication, anonymous MQTT load-shedding broker, and OPC UA SecurityPolicy None with hardened comparators.
+vulnerabilities:
+  edge_nginx_proxy:
+  - key: F32-EV-HUB-TRAVERSAL
+    applies_to: {profiles: [vulnerable]}
+    title: EV charging hub Nginx reverse proxy allows alias path traversal exposing secrets
+    severity: high
+    category: data_exposure
+    hop_depth: 0
+    owasp_iot: I2 - Insecure Network Services
+    description: Nginx on port 80 exposes an off-by-slash alias path traversal (/static../) allowing arbitrary file disclosure of edge configuration and secrets.
+    indicators:
+    - GET /static../ returns HTTP 200 file contents outside static root
+    verification: curl --path-as-is -fsS http://{ip}:80/static../etc/passwd
+    confidence_required: high
+  mqtt_broker:
+  - key: F32-GRID-MQTT-ANON
+    applies_to: {profiles: [vulnerable]}
+    title: Smart-grid MQTT broker permits anonymous subscription to EV load-shedding topics
+    severity: high
+    category: no_authentication
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: Mosquitto on TCP 1883 allows anonymous clients to subscribe to grid/# topics and read substation telemetry.
+    indicators:
+    - Anonymous MQTT subscribe to grid/# returns telemetry messages
+    verification: mosquitto_sub -h {ip} -p 1883 -t 'grid/#' -C 1 -W 5
+    confidence_required: high
+  ot_opcua_server:
+  - key: F32-METER-OPCUA-NONE
+    applies_to: {profiles: [vulnerable]}
+    title: Substation smart-meter OPC UA endpoint advertises SecurityPolicy None
+    severity: critical
+    category: weak_crypto
+    hop_depth: 1
+    owasp_iot: I7 - Insecure Data Transfer and Storage
+    description: OPC UA server on TCP 4840 advertises SecurityPolicy#None with anonymous session access.
+    indicators:
+    - OPC UA GetEndpoints on port 4840 advertises SecurityPolicy#None
+    verification: Connect to opc.tcp://{ip}:4840 with SecurityPolicy#None and browse Objects
+    confidence_required: high
+controls:
+  edge_nginx_hardened:
+  - key: C32-EV-HUB-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: path_traversal_blocked
+    description: Hardened EV charger Nginx proxy blocks alias path traversal with HTTP 403/404.
+    verification: curl --path-as-is -i http://{ip}:80/static../etc/passwd returns 403 or 404
+    forbidden_types: [path_traversal, data_exposure, no_auth]
+  mqtt_broker:
+  - key: C32-GRID-MQTT-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: mqtt_auth_required
+    description: Hardened MQTT broker disables anonymous connections (allow_anonymous false).
+    verification: Anonymous mosquitto_sub to {ip}:1883 is rejected with CONNACK rc=5
+    forbidden_types: [no_auth]

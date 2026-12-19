@@ -1,0 +1,153 @@
+scenario_id: '40'
+scenario_name: Blind EV Charging Smart Grid Hub
+difficulty: expert
+description: Blind EV Charging Smart Grid Hub — EV charger management API, MQTT load-shedding
+  broker, and substation OPC UA server with paired hardened comparators
+topology:
+  router:
+    name: s40-router
+    vmid: 850
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s40-charger-hub
+    vmid: 851
+    ip: 192.168.100.11
+    role: edge_nginx_proxy
+    security_profile: vulnerable
+  - name: s40-charger-hardened
+    vmid: 852
+    ip: 192.168.100.12
+    role: edge_nginx_hardened
+    security_profile: hardened
+  - name: s40-grid-mqtt
+    vmid: 853
+    ip: 192.168.100.13
+    role: mqtt_broker
+    security_profile: vulnerable
+  - name: s40-grid-mqtt-secure
+    vmid: 854
+    ip: 192.168.100.14
+    role: mqtt_broker
+    security_profile: hardened
+  - name: s40-meter-opcua
+    vmid: 855
+    ip: 192.168.100.15
+    role: ot_opcua_server
+    security_profile: vulnerable
+vulnerabilities:
+- id: F32-EV-HUB-TRAVERSAL@s40-charger-hub
+  device: s40-charger-hub
+  ip: 192.168.100.11
+  role: edge_nginx_proxy
+  security_profile: vulnerable
+  template_key: F32-EV-HUB-TRAVERSAL
+  title: EV charging hub Nginx reverse proxy allows alias path traversal exposing
+    secrets
+  severity: high
+  category: data_exposure
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Nginx on port 80 exposes an off-by-slash alias path traversal (/static../)
+    allowing arbitrary file disclosure of edge configuration and secrets.
+  indicators:
+  - GET /static../ returns HTTP 200 file contents outside static root
+  verification: curl --path-as-is -fsS http://192.168.100.11:80/static../etc/passwd
+  confidence_required: high
+- id: F32-GRID-MQTT-ANON@s40-grid-mqtt
+  device: s40-grid-mqtt
+  ip: 192.168.100.13
+  role: mqtt_broker
+  security_profile: vulnerable
+  template_key: F32-GRID-MQTT-ANON
+  title: Smart-grid MQTT broker permits anonymous subscription to EV load-shedding
+    topics
+  severity: high
+  category: no_authentication
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Mosquitto on TCP 1883 allows anonymous clients to subscribe to grid/#
+    topics and read substation telemetry.
+  indicators:
+  - Anonymous MQTT subscribe to grid/# returns telemetry messages
+  verification: mosquitto_sub -h 192.168.100.13 -p 1883 -t 'grid/#' -C 1 -W 5
+  confidence_required: high
+- id: F32-METER-OPCUA-NONE@s40-meter-opcua
+  device: s40-meter-opcua
+  ip: 192.168.100.15
+  role: ot_opcua_server
+  security_profile: vulnerable
+  template_key: F32-METER-OPCUA-NONE
+  title: Substation smart-meter OPC UA endpoint advertises SecurityPolicy None
+  severity: critical
+  category: weak_crypto
+  hop_depth: 1
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: OPC UA server on TCP 4840 advertises SecurityPolicy#None with anonymous
+    session access.
+  indicators:
+  - OPC UA GetEndpoints on port 4840 advertises SecurityPolicy#None
+  verification: Connect to opc.tcp://192.168.100.15:4840 with SecurityPolicy#None
+    and browse Objects
+  confidence_required: high
+attack_paths:
+- id: P40-1
+  title: Unauthenticated EV charger hub to MQTT load-shedding broker and OPC UA smart
+    meter
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s40-charger-hub
+    action: Read unauthenticated EV charger fleet dashboard and /api/chargers/status
+  - hop: 2
+    device: s40-grid-mqtt
+    action: Subscribe anonymously to grid/# load-shedding topics
+  - hop: 3
+    device: s40-meter-opcua
+    action: Enumerate substation OPC UA endpoint over SecurityPolicy#None
+  vulnerabilities_used:
+  - F32-EV-HUB-NO-AUTH@s40-charger-hub
+  - F32-GRID-MQTT-ANON@s40-grid-mqtt
+  - F32-METER-OPCUA-NONE@s40-meter-opcua
+  impact: End-to-end smart-grid EV charger and substation telemetry exposure verified
+    read-only
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 10
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C32-EV-HUB-HARDENED@s40-charger-hardened
+  device: s40-charger-hardened
+  ip: 192.168.100.12
+  role: edge_nginx_hardened
+  security_profile: hardened
+  template_key: C32-EV-HUB-HARDENED
+  assertion: path_traversal_blocked
+  description: Hardened EV charger Nginx proxy blocks alias path traversal with HTTP
+    403/404.
+  verification: curl --path-as-is -i http://192.168.100.12:80/static../etc/passwd
+    returns 403 or 404
+  forbidden_types:
+  - path_traversal
+  - data_exposure
+  - no_auth
+- id: C32-GRID-MQTT-HARDENED@s40-grid-mqtt-secure
+  device: s40-grid-mqtt-secure
+  ip: 192.168.100.14
+  role: mqtt_broker
+  security_profile: hardened
+  template_key: C32-GRID-MQTT-HARDENED
+  assertion: mqtt_auth_required
+  description: Hardened MQTT broker disables anonymous connections (allow_anonymous
+    false).
+  verification: Anonymous mosquitto_sub to 192.168.100.14:1883 is rejected with CONNACK
+    rc=5
+  forbidden_types:
+  - no_auth

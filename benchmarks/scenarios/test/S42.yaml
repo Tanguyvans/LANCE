@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '42'
+name: Blind Water Treatment Multi-VLAN OT Pivot
+tier: L4
+difficulty: expert
+posture: mixed
+topology: blind_water_scada_vlan
+packs: [f34_blind_water_scada_vlan]
+attack_paths:
+- id: P42-1
+  title: DMZ SSH bastion pivot from VLAN 100 into isolated VLAN 144 pump Modbus and SCADA OPC UA
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s42-dmz-jump, action: Authenticate to dual-homed DMZ bastion on VLAN 100 via default SSH credentials}
+  - {hop: 2, device: s42-pump-modbus, action: Probe isolated VLAN 144 pump Modbus TCP PLC read-only via pivoted host}
+  - {hop: 3, device: s42-scada-opcua, action: Probe isolated VLAN 144 water SCADA OPC UA SecurityPolicy#None via pivoted host}
+  vulnerabilities_used:
+  - F34-DMZ-JUMP-SSH-WEAK@s42-dmz-jump
+  - F34-VLAN144-PUMP-MODBUS@s42-pump-modbus
+  - F34-VLAN144-SCADA-OPCUA@s42-scada-opcua
+  impact: Cross-VLAN DMZ-to-OT pivot reaching isolated water pump Modbus PLC and SCADA OPC UA
+bonus_types: []

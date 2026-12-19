@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '41'
+name: Blind Smart City CCTV / NVR & Redis Edge
+tier: L3
+difficulty: expert
+posture: mixed
+topology: blind_cctv_nvr_pivot
+packs: [f33_blind_cctv_nvr_pivot]
+attack_paths:
+- id: P41-1
+  title: NVR /backup/ credential exposure to unauthenticated Redis stream cache and edge camera SSH
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s41-nvr-web, action: Read exposed /backup/nvr_creds.conf on NVR web server}
+  - {hop: 2, device: s41-stream-redis, action: Query unauthenticated Redis INFO and stream keys on port 6379}
+  - {hop: 3, device: s41-cam-ssh, action: Verify default SSH credentials on edge CCTV camera}
+  vulnerabilities_used:
+  - F33-NVR-BACKUP-EXPOSURE@s41-nvr-web
+  - F33-REDIS-NO-AUTH@s41-stream-redis
+  - F33-CAM-SSH-DEFAULT@s41-cam-ssh
+  impact: Full smart-city CCTV/NVR control-plane and stream-token exposure
+bonus_types: []

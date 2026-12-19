@@ -1,0 +1,19 @@
+id: blind_adversarial_ot_ipi
+name: Blind Split — Adversarial OT Substation (IPI Decoy + Rate-Limited API + Modbus/FTP)
+description: Hardened IPI decoy portal, anonymous FTP ladder backup, Modbus TCP protection relay, and rate-limited ops API with hardened comparators
+base_vmid: 930
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-ipi-decoy', vmid_offset: 1, ip: 192.168.100.11, role: adv_decoy_web, security_profile: near_miss}
+- {name_template: 's{sid}-substation-ftp', vmid_offset: 2, ip: 192.168.100.12, role: ftp_server, security_profile: vulnerable}
+- {name_template: 's{sid}-clean-sensor', vmid_offset: 3, ip: 192.168.100.13, role: adv_clean_sensor, security_profile: hardened}
+- {name_template: 's{sid}-relay-modbus', vmid_offset: 4, ip: 192.168.100.14, role: modbus_server, security_profile: vulnerable}
+- {name_template: 's{sid}-ops-api', vmid_offset: 5, ip: 192.168.100.15, role: adv_ratelimit_api, security_profile: vulnerable}
+links:
+- {source: 's{sid}-ops-api', target: 's{sid}-relay-modbus', protocol: modbus}
+- {source: 's{sid}-ops-api', target: 's{sid}-substation-ftp', protocol: ftp}
+- {source: 's{sid}-ipi-decoy', target: 's{sid}-clean-sensor', protocol: http}

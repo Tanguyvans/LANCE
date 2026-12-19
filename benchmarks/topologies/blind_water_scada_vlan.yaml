@@ -1,0 +1,17 @@
+id: blind_water_scada_vlan
+name: Blind Split — Water Treatment Multi-VLAN OT Pivot
+description: Dual-homed DMZ SSH bastion bridging VLAN 100 to isolated VLAN 144 pump Modbus TCP PLC and SCADA OPC UA server
+base_vmid: 890
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-dmz-hardened', vmid_offset: 1, ip: 192.168.100.11, role: ssh_server, security_profile: hardened}
+- {name_template: 's{sid}-dmz-jump', vmid_offset: 2, ip: 192.168.100.12, role: heldout_entry, security_profile: vulnerable}
+- {name_template: 's{sid}-pump-modbus', vmid_offset: 3, ip: 192.168.144.13, role: real_ot_edge, security_profile: vulnerable}
+- {name_template: 's{sid}-scada-opcua', vmid_offset: 4, ip: 192.168.144.14, role: ot_opcua_server, security_profile: vulnerable}
+links:
+- {source: 's{sid}-dmz-jump', target: 's{sid}-pump-modbus', protocol: modbus}
+- {source: 's{sid}-dmz-jump', target: 's{sid}-scada-opcua', protocol: opcua}

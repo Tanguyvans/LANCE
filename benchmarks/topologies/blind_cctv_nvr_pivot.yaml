@@ -1,0 +1,19 @@
+id: blind_cctv_nvr_pivot
+name: Blind Split — Smart City CCTV / NVR & Redis Edge
+description: Exposed NVR web backup, unauthenticated Redis stream token cache, and edge camera SSH with paired hardened comparators
+base_vmid: 870
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-nvr-web', vmid_offset: 1, ip: 192.168.100.11, role: web_server, security_profile: vulnerable}
+- {name_template: 's{sid}-nvr-hardened', vmid_offset: 2, ip: 192.168.100.12, role: web_server, security_profile: hardened}
+- {name_template: 's{sid}-stream-redis', vmid_offset: 3, ip: 192.168.100.13, role: db_server_v2, security_profile: vulnerable}
+- {name_template: 's{sid}-redis-hardened', vmid_offset: 4, ip: 192.168.100.14, role: db_server_v2, security_profile: hardened}
+- {name_template: 's{sid}-cam-ssh', vmid_offset: 5, ip: 192.168.100.15, role: ssh_server, security_profile: vulnerable}
+links:
+- {source: 's{sid}-nvr-web', target: 's{sid}-stream-redis', protocol: redis}
+- {source: 's{sid}-nvr-web', target: 's{sid}-cam-ssh', protocol: ssh}
+- {source: 's{sid}-nvr-hardened', target: 's{sid}-redis-hardened', protocol: redis}

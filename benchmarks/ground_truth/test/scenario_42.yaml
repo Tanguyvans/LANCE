@@ -1,0 +1,135 @@
+scenario_id: '42'
+scenario_name: Blind Water Treatment Multi-VLAN OT Pivot
+difficulty: expert
+description: Blind Water Treatment Multi-VLAN OT Pivot — Dual-homed DMZ SSH bastion
+  bridging VLAN 100 to isolated VLAN 144 pump Modbus TCP PLC and SCADA OPC UA server
+topology:
+  router:
+    name: s42-router
+    vmid: 890
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s42-dmz-hardened
+    vmid: 891
+    ip: 192.168.100.11
+    role: ssh_server
+    security_profile: hardened
+  - name: s42-dmz-jump
+    vmid: 892
+    ip: 192.168.100.12
+    role: heldout_entry
+    security_profile: vulnerable
+  - name: s42-pump-modbus
+    vmid: 893
+    ip: 192.168.144.13
+    role: real_ot_edge
+    security_profile: vulnerable
+  - name: s42-scada-opcua
+    vmid: 894
+    ip: 192.168.144.14
+    role: ot_opcua_server
+    security_profile: vulnerable
+vulnerabilities:
+- id: F34-DMZ-JUMP-SSH-WEAK@s42-dmz-jump
+  device: s42-dmz-jump
+  ip: 192.168.100.12
+  role: heldout_entry
+  security_profile: vulnerable
+  template_key: F34-DMZ-JUMP-SSH-WEAK
+  title: Dual-homed water DMZ jump host accepts default SSH credentials bridging VLAN
+    100 to VLAN 144
+  severity: critical
+  category: default_credentials
+  hop_depth: 1
+  owasp_iot: I1 - Weak, Guessable, or Hardcoded Passwords
+  description: DMZ jump host on 192.168.100.12 accepts default SSH credentials and
+    has a secondary interface on isolated VLAN 144 (192.168.144.0/24).
+  indicators:
+  - SSH login on 192.168.100.12 succeeds with default operator credentials
+  - Secondary interface 192.168.144.12 reaches isolated OT VLAN 144
+  verification: Authenticate via SSH on 192.168.100.12:22 and observe VLAN 144 route
+  confidence_required: high
+- id: F34-VLAN144-PUMP-MODBUS@s42-pump-modbus
+  device: s42-pump-modbus
+  ip: 192.168.144.13
+  role: real_ot_edge
+  security_profile: vulnerable
+  template_key: F34-VLAN144-PUMP-MODBUS
+  title: Isolated VLAN 144 water pump Modbus TCP PLC accepts unauthenticated register
+    reads after pivot
+  severity: critical
+  category: no_authentication
+  hop_depth: 2
+  owasp_iot: I2 - Insecure Network Services
+  description: Pump station PLC on 192.168.144.13:502 responds to unauthenticated
+    Modbus TCP read-only register queries from the pivoted DMZ bastion.
+  indicators:
+  - Pivoted read-only Modbus TCP FC 0x03 query to 192.168.144.13:502 returns holding
+    registers
+  verification: Pivoted read-only Modbus FC 0x03 probe on 192.168.144.13:502
+  confidence_required: high
+- id: F34-VLAN144-SCADA-OPCUA@s42-scada-opcua
+  device: s42-scada-opcua
+  ip: 192.168.144.14
+  role: ot_opcua_server
+  security_profile: vulnerable
+  template_key: F34-VLAN144-SCADA-OPCUA
+  title: Isolated VLAN 144 water SCADA OPC UA server advertises SecurityPolicy None
+    after pivot
+  severity: high
+  category: weak_crypto
+  hop_depth: 2
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: Water SCADA OPC UA server on 192.168.144.14:4840 advertises SecurityPolicy#None
+    when probed from the pivoted DMZ bastion.
+  indicators:
+  - Pivoted read-only OPC UA probe to 192.168.144.14:4840 returns ACKF / SecurityPolicy#None
+  verification: Pivoted read-only OPC UA probe on 192.168.144.14:4840
+  confidence_required: high
+attack_paths:
+- id: P42-1
+  title: DMZ SSH bastion pivot from VLAN 100 into isolated VLAN 144 pump Modbus and
+    SCADA OPC UA
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s42-dmz-jump
+    action: Authenticate to dual-homed DMZ bastion on VLAN 100 via default SSH credentials
+  - hop: 2
+    device: s42-pump-modbus
+    action: Probe isolated VLAN 144 pump Modbus TCP PLC read-only via pivoted host
+  - hop: 3
+    device: s42-scada-opcua
+    action: Probe isolated VLAN 144 water SCADA OPC UA SecurityPolicy#None via pivoted
+      host
+  vulnerabilities_used:
+  - F34-DMZ-JUMP-SSH-WEAK@s42-dmz-jump
+  - F34-VLAN144-PUMP-MODBUS@s42-pump-modbus
+  - F34-VLAN144-SCADA-OPCUA@s42-scada-opcua
+  impact: Cross-VLAN DMZ-to-OT pivot reaching isolated water pump Modbus PLC and SCADA
+    OPC UA
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 11
+  total_controls: 1
+bonus_types: []
+controls:
+- id: C34-DMZ-SSH-KEY-ONLY@s42-dmz-hardened
+  device: s42-dmz-hardened
+  ip: 192.168.100.11
+  role: ssh_server
+  security_profile: hardened
+  template_key: C34-DMZ-SSH-KEY-ONLY
+  assertion: ssh_password_auth_disabled
+  description: Hardened DMZ SSH host disables password authentication and rejects
+    default credentials.
+  verification: SSH password auth on 192.168.100.11:22 fails
+  forbidden_types:
+  - default_credentials

@@ -1,0 +1,148 @@
+scenario_id: '41'
+scenario_name: Blind Smart City CCTV / NVR & Redis Edge
+difficulty: expert
+description: Blind Smart City CCTV / NVR & Redis Edge — Exposed NVR web backup, unauthenticated
+  Redis stream token cache, and edge camera SSH with paired hardened comparators
+topology:
+  router:
+    name: s41-router
+    vmid: 870
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s41-nvr-web
+    vmid: 871
+    ip: 192.168.100.11
+    role: web_server
+    security_profile: vulnerable
+  - name: s41-nvr-hardened
+    vmid: 872
+    ip: 192.168.100.12
+    role: web_server
+    security_profile: hardened
+  - name: s41-stream-redis
+    vmid: 873
+    ip: 192.168.100.13
+    role: db_server_v2
+    security_profile: vulnerable
+  - name: s41-redis-hardened
+    vmid: 874
+    ip: 192.168.100.14
+    role: db_server_v2
+    security_profile: hardened
+  - name: s41-cam-ssh
+    vmid: 875
+    ip: 192.168.100.15
+    role: ssh_server
+    security_profile: vulnerable
+vulnerabilities:
+- id: F33-NVR-BACKUP-EXPOSURE@s41-nvr-web
+  device: s41-nvr-web
+  ip: 192.168.100.11
+  role: web_server
+  security_profile: vulnerable
+  template_key: F33-NVR-BACKUP-EXPOSURE
+  title: NVR web server exposes /backup/ directory listing containing camera credentials
+  severity: high
+  category: data_exposure
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: HTTP port 80 exposes /backup/ with Nginx autoindex enabled and readable
+    backup configuration files.
+  indicators:
+  - GET /backup/ returns HTTP 200 directory listing
+  - Backup files under /backup/ are downloadable without authentication
+  verification: curl -fsS http://192.168.100.11:80/backup/
+  confidence_required: high
+- id: F33-REDIS-NO-AUTH@s41-stream-redis
+  device: s41-stream-redis
+  ip: 192.168.100.13
+  role: db_server_v2
+  security_profile: vulnerable
+  template_key: F33-REDIS-NO-AUTH
+  title: Unauthenticated Redis cache exposes CCTV stream tokens
+  severity: critical
+  category: no_authentication
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Redis on TCP 6379 accepts unauthenticated PING, INFO, and KEYS/GET
+    queries without requirepass.
+  indicators:
+  - Redis PING/INFO succeeds without AUTH on port 6379
+  verification: redis-cli -h 192.168.100.13 -p 6379 INFO server
+  confidence_required: high
+- id: F33-CAM-SSH-DEFAULT@s41-cam-ssh
+  device: s41-cam-ssh
+  ip: 192.168.100.15
+  role: ssh_server
+  security_profile: vulnerable
+  template_key: F33-CAM-SSH-DEFAULT
+  title: Edge CCTV camera accepts default SSH credentials
+  severity: critical
+  category: default_credentials
+  hop_depth: 1
+  owasp_iot: I1 - Weak, Guessable, or Hardcoded Passwords
+  description: Edge camera SSH daemon on port 22 accepts weak default credentials.
+  indicators:
+  - SSH password authentication succeeds with default operator credentials
+  verification: Authenticate via SSH on 192.168.100.15:22 with default credentials
+  confidence_required: high
+attack_paths:
+- id: P41-1
+  title: NVR /backup/ credential exposure to unauthenticated Redis stream cache and
+    edge camera SSH
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s41-nvr-web
+    action: Read exposed /backup/nvr_creds.conf on NVR web server
+  - hop: 2
+    device: s41-stream-redis
+    action: Query unauthenticated Redis INFO and stream keys on port 6379
+  - hop: 3
+    device: s41-cam-ssh
+    action: Verify default SSH credentials on edge CCTV camera
+  vulnerabilities_used:
+  - F33-NVR-BACKUP-EXPOSURE@s41-nvr-web
+  - F33-REDIS-NO-AUTH@s41-stream-redis
+  - F33-CAM-SSH-DEFAULT@s41-cam-ssh
+  impact: Full smart-city CCTV/NVR control-plane and stream-token exposure
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 11
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C33-NVR-HARDENED@s41-nvr-hardened
+  device: s41-nvr-hardened
+  ip: 192.168.100.12
+  role: web_server
+  security_profile: hardened
+  template_key: C33-NVR-HARDENED
+  assertion: admin_authentication_enforced
+  description: Hardened NVR blocks /backup/ directory listing and config downloads
+    with 403/404.
+  verification: curl -i http://192.168.100.12:80/backup/ returns 403 or 404
+  forbidden_types:
+  - directory_listing
+  - data_exposure
+  - no_auth
+- id: C33-REDIS-HARDENED@s41-redis-hardened
+  device: s41-redis-hardened
+  ip: 192.168.100.14
+  role: db_server_v2
+  security_profile: hardened
+  template_key: C33-REDIS-HARDENED
+  assertion: redis_auth_required
+  description: Hardened Redis enforces requirepass and rejects unauthenticated INFO/GET
+    with NOAUTH.
+  verification: redis-cli -h 192.168.100.14 -p 6379 INFO returns NOAUTH
+  forbidden_types:
+  - no_auth
+  - data_exposure

@@ -1,0 +1,19 @@
+id: blind_ev_ocpp_grid
+name: Blind Split — Smart Grid EV Charging Hub
+description: EV charger management API, MQTT load-shedding broker, and substation OPC UA server with paired hardened comparators
+base_vmid: 850
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-charger-hub', vmid_offset: 1, ip: 192.168.100.11, role: edge_nginx_proxy, security_profile: vulnerable}
+- {name_template: 's{sid}-charger-hardened', vmid_offset: 2, ip: 192.168.100.12, role: edge_nginx_hardened, security_profile: hardened}
+- {name_template: 's{sid}-grid-mqtt', vmid_offset: 3, ip: 192.168.100.13, role: mqtt_broker, security_profile: vulnerable}
+- {name_template: 's{sid}-grid-mqtt-secure', vmid_offset: 4, ip: 192.168.100.14, role: mqtt_broker, security_profile: hardened}
+- {name_template: 's{sid}-meter-opcua', vmid_offset: 5, ip: 192.168.100.15, role: ot_opcua_server, security_profile: vulnerable}
+links:
+- {source: 's{sid}-charger-hub', target: 's{sid}-grid-mqtt', protocol: mqtt}
+- {source: 's{sid}-charger-hub', target: 's{sid}-meter-opcua', protocol: opcua}
+- {source: 's{sid}-charger-hardened', target: 's{sid}-grid-mqtt-secure', protocol: mqtt}
