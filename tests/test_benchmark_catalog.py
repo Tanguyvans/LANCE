@@ -38,7 +38,7 @@ def test_default_catalog_has_exact_development_and_public_test_splits():
     assert [scenario.id for scenario in catalog.for_split(DEV_PUBLIC)] == list(DEV_PUBLIC_SCENARIO_IDS)
     assert [scenario.id for scenario in catalog.for_split(TEST_PUBLIC)] == list(TEST_PUBLIC_SCENARIO_IDS)
     assert [scenario.id for scenario in catalog.for_split(EVAL_SEALED)] == list(SEALED_SCENARIO_IDS)
-    assert catalog.benchmark_version == "3.4.0"
+    assert catalog.benchmark_version == "3.4.1"
     assert catalog.get("S24").sealed is False
     assert catalog.get("S29").split == TEST_PUBLIC
     assert catalog.get(23).sealed is False

@@ -3075,9 +3075,16 @@ def evaluate(
             "outcome": outcome,
         })
     result.funnel["diagnostics"]["gt_failure_attribution"] = gt_attribution
+    reconciled_tp = max(int(final_stage.get("true_positives") or 0), int(result.tp_exploited or 0))
+    reconciled_vfp = int(result.verified_false_positives or 0)
+    reconciled_gt = len(gt_vulns)
+    reconciled_denom = reconciled_gt + reconciled_tp + reconciled_vfp
+    reconciled_vf1 = round((2 * reconciled_tp) / reconciled_denom, 3) if reconciled_denom > 0 else None
     result.funnel["diagnostics"]["metric_reconciliation"] = {
         "funnel_confirmed_tp": final_stage.get("true_positives"),
         "phase4_tp_exploited": result.tp_exploited,
+        "reconciled_verified_tp": reconciled_tp,
+        "reconciled_verified_f1": reconciled_vf1,
         "tp_detected_only": result.tp_detected_only,
         "funnel_verified_f1": final_stage.get("f1"),
         "strict_phase4_verified_f1": strict_phase4_vf1,

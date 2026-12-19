@@ -1,5 +1,5 @@
 schema_version: "1"
-benchmark_version: "3.4.0"
+benchmark_version: "3.4.1"
 
 # The catalogue stays metadata-only. Public technical definitions live in the
 # scenario, topology, pack and ground-truth directories.

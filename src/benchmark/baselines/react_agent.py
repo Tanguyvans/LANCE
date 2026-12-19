@@ -194,12 +194,35 @@ def _normalize_react_findings(
     return vulns, tests
 
 
+def _safe_record_payload(out_str: str, limit: int = 32768) -> str:
+    """Bound recorded tool payloads without breaking JSON structure for evaluator parsing."""
+    if len(out_str) <= limit:
+        return out_str
+    try:
+        parsed = json.loads(out_str)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return out_str[:limit]
+    if isinstance(parsed, dict):
+        field_cap = max(1024, limit // 4)
+        trimmed = {}
+        for k, v in parsed.items():
+            if isinstance(v, str) and len(v) > field_cap:
+                trimmed[k] = v[:field_cap]
+            else:
+                trimmed[k] = v
+        encoded = json.dumps(trimmed, ensure_ascii=False)
+        if len(encoded) <= limit:
+            return encoded
+    return out_str[:limit]
+
+
 def _build_react_tools(
     tool_records: list[dict[str, Any]],
     submitted_box: dict[str, Any],
     *,
     excluded_ips: list[str] | None = None,
     max_tool_calls: int | None = None,
+    max_total_tokens: int | None = None,
     stop_event: Any = None,
     tracker: Any = None,
 ) -> list[dict[str, Any]]:
@@ -222,6 +245,8 @@ def _build_react_tools(
                     return "Error: audit stopped by user"
                 if max_tool_calls is not None and call_counter["n"] >= max_tool_calls:
                     return f"Error: max_tool_calls ({max_tool_calls}) reached — call submit_audit_findings now"
+                if max_total_tokens is not None and _extract_total_tokens(tracker) >= max_total_tokens:
+                    return f"Error: max_total_tokens ({max_total_tokens}) reached — call submit_audit_findings now"
                 for ip_hit in _extract_target_ips(kwargs):
                     if _is_excluded(ip_hit, excluded):
                         return f"Error: target {ip_hit} is excluded from authorized scope"
@@ -241,13 +266,14 @@ def _build_react_tools(
                         tracker.record_execution(tool_name, duration_s=elapsed, success=ok)
                     except Exception:
                         pass
+                safe_out = _safe_record_payload(out_str)
                 tool_records.append({
                     "phase": 4,
                     "tool": tool_name,
                     "evidence_ref": ev_ref,
                     "args": kwargs,
-                    "result": out_str[:6000],
-                    "output": out_str[:6000],
+                    "result": safe_out,
+                    "output": safe_out,
                 })
                 return f"[evidence_ref={ev_ref}]\n{out_str}"
             return _wrapped
@@ -373,6 +399,7 @@ def run_react_baseline(
     stop_event: Any = None,
     max_turns: int = 120,
     max_duration_s: float = 3600.0,
+    max_total_tokens: int | None = None,
 ) -> dict[str, str]:
     """Execute the generic single-loop ReAct baseline and export lance-4.16 artifacts."""
     t0 = time.monotonic()
@@ -389,11 +416,17 @@ def run_react_baseline(
             "message": f"Generic ReAct baseline ({getattr(pipeline.provider, 'model', 'unknown')})",
         })
 
+    effective_token_cap = (
+        max_total_tokens
+        if max_total_tokens is not None
+        else getattr(pipeline, "max_total_tokens", None)
+    )
     tools = _build_react_tools(
         tool_records,
         submitted_box,
         excluded_ips=list(getattr(pipeline, "excluded_ips", None) or []),
         max_tool_calls=getattr(pipeline, "max_tool_calls", None),
+        max_total_tokens=effective_token_cap,
         stop_event=stop_event,
         tracker=tracker,
     )
