@@ -199,6 +199,9 @@ def evaluate_proof_gate(
     verified = bool(test_record.get("verified"))
     if not verified and status != "CONFIRMED":
         return {"passed": True, "verdict": status or "INCONCLUSIVE", "reason": "not_claiming_confirmed", "differential": None}
+    import os
+    if os.environ.get("LANCE_DISABLE_PROOF_GATE") == "1":
+        return {"passed": True, "verdict": "CONFIRMED", "reason": "ablation_proof_gate_disabled", "differential": None}
 
     # 1. Require at least one concrete evidence reference or structured proof
     evidence_refs = test_record.get("evidence_refs") or []

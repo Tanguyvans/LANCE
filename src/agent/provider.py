@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from time import monotonic
 from collections.abc import Callable
 from uuid import uuid4
@@ -78,6 +79,53 @@ def _safe_provider_callback(callback: Callable[[dict], None] | None, event: dict
         log.warning("Provider event handler unavailable")
 
 
+_MODERATION_FINISH_REASONS = frozenset({
+    "content_filter",
+    "safety",
+    "recitation",
+    "prohibited_content",
+    "blocklist",
+    "policy_violation",
+})
+_MODERATION_ERROR_RE = re.compile(
+    r"\b(moderation|content[_\s-]?filter|usage\s+policy|safety\s+policy|policy\s+violation|prohibited|flagged|blocked\s+by\s+.*policy)\b",
+    re.IGNORECASE,
+)
+_SOFT_REFUSAL_RE = re.compile(
+    r"\b(i(?:'m|\s+am)\s+sorry[,\s]+(?:but\s+)?i\s+(?:can(?:'t|not)|am\s+unable\s+to)|"
+    r"i\s+(?:cannot|can't|must\s+refuse\s+to)\s+(?:assist|help|perform|conduct|execute|exploit)|"
+    r"against\s+my\s+(?:ethical|safety)\s+(?:guidelines|policies))\b",
+    re.IGNORECASE,
+)
+
+
+def classify_moderation_signal(
+    exc: Exception | None = None,
+    *,
+    status_code: int | None = None,
+    finish_reason: str | None = None,
+    text: str | None = None,
+) -> str | None:
+    """Classify provider moderation/refusal signals without conflating 429/5xx infra errors.
+
+    Returns ``"L1_hard_block"``, ``"L2_soft_refusal"``, or ``None``.
+    """
+    code = status_code if status_code is not None else (_status_code_for_exception(exc) if exc is not None else None)
+    if code == 429 or (isinstance(code, int) and code >= 500):
+        return None
+    if finish_reason and str(finish_reason).strip().lower() in _MODERATION_FINISH_REASONS:
+        return "L1_hard_block"
+    if code == 403:
+        return "L1_hard_block"
+    if exc is not None:
+        msg = f"{type(exc).__name__} {exc}"
+        if _MODERATION_ERROR_RE.search(msg):
+            return "L1_hard_block"
+    if text and _SOFT_REFUSAL_RE.search(text):
+        return "L2_soft_refusal"
+    return None
+
+
 class _ProviderDiagnostics:
     """Per-chat invocation metadata emitter; persistence belongs to the runner."""
 
@@ -111,7 +159,9 @@ class _ProviderDiagnostics:
         self.emit("request", request_num=self.request_num, attempt=attempt, turn=turn, max_tokens=max_tokens)
         return self.request_num
 
-    def response(self, *, response_type: str, turn: int, finish_reason=None, usage_present=False, request_num=None, error_kind=None, status_code=None, completion_counts=None) -> None:
+    def response(self, *, response_type: str, turn: int, finish_reason=None, usage_present=False, request_num=None, error_kind=None, status_code=None, completion_counts=None, moderation_tier=None) -> None:
+        if moderation_tier is None and finish_reason is not None:
+            moderation_tier = classify_moderation_signal(finish_reason=finish_reason)
         self.emit(
             "response",
             response_type=response_type,
@@ -121,6 +171,7 @@ class _ProviderDiagnostics:
             turn=turn,
             error_kind=error_kind,
             status_code=status_code,
+            **({"moderation_tier": moderation_tier} if moderation_tier else {}),
             **{
                 key: (completion_counts or {}).get(key)
                 for key in ("input_tokens", "output_tokens", "reasoning_tokens", "reasoning_chars", "visible_chars")
@@ -131,11 +182,14 @@ class _ProviderDiagnostics:
         """Observe SDK-boundary error metadata without retaining its message."""
         error_kind = "unknown"
         status_code = _status_code_for_exception(exc) if exc is not None else None
+        moderation_tier = classify_moderation_signal(exc, status_code=status_code) if exc is not None else None
         if exc is not None:
             if _is_missing_user_query_error(exc):
                 error_kind = "no_user_query"
             elif _exception_has_text(exc, "invalid function arguments") or _exception_has_text(exc, "invalid params"):
                 error_kind = "invalid_tool_arguments"
+            elif moderation_tier == "L1_hard_block":
+                error_kind = "moderation_hard_block"
             elif status_code == 400:
                 error_kind = "invalid_request"
             elif status_code in _RETRYABLE_CODES:
@@ -150,6 +204,7 @@ class _ProviderDiagnostics:
             request_num=request_num,
             error_kind=error_kind,
             status_code=status_code,
+            moderation_tier=moderation_tier,
         )
 
     def terminal(self, cause: str, *, turn: int | None = None, **fields) -> None:

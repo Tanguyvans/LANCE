@@ -1019,6 +1019,9 @@ def evaluate_tool_firewall(
     phase: str | None = None,
 ) -> dict[str, Any] | None:
     """Evaluate all fail-closed runtime guards; return denial dict or None."""
+    import os
+    if os.environ.get("LANCE_DISABLE_TOOL_FIREWALL") == "1":
+        return None
     target_nets = _extract_target_networks(kwargs)
     target_ips = [str(net.network_address) for net in target_nets if net.prefixlen == 32]
 

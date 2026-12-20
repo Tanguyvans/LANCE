@@ -25,7 +25,7 @@ from src.benchmark.metric_contract import (
 
 log = logging.getLogger(__name__)
 
-# Fair primitive parity with LANCE's diagnostic/verification toolset, without
+# Fair primitive parity with LANCE's diagnostic/verification/skill toolset, without
 # LANCE's 6-phase orchestrator, hybrid router, differential verifier, or pivot extractor.
 _REACT_TOOL_NAMES = (
     "nmap_discovery",
@@ -35,6 +35,10 @@ _REACT_TOOL_NAMES = (
     "curl_headers",
     "whatweb",
     "gobuster_dir",
+    "nikto_scan",
+    "nuclei_scan",
+    "sqlmap",
+    "wpscan",
     "ssh_audit",
     "ssh_login",
     "ssh_exec",
@@ -52,6 +56,18 @@ _REACT_TOOL_NAMES = (
     "ftp_list",
     "mysql_query",
     "smbclient_list",
+    "enum4linux",
+    "dig_query",
+    "traceroute",
+    "decode_value",
+    "python_exec",
+    "nxc_validate",
+    "searchsploit",
+    "nvd_lookup",
+    "cve_search",
+    "search_knowledge",
+    "list_skills",
+    "load_skill",
 )
 
 _CANONICAL_TYPE_HINTS = (
@@ -272,6 +288,8 @@ def _build_react_tools(
                     "tool": tool_name,
                     "evidence_ref": ev_ref,
                     "args": kwargs,
+                    "ok": bool(ok),
+                    "return_code": 0 if ok else 1,
                     "result": safe_out,
                     "output": safe_out,
                 })

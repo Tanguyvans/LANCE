@@ -98,6 +98,21 @@ def parse_nuclei_jsonl(jsonl_text: str) -> list[dict[str, Any]]:
         ip, port, service, endpoint = _extract_host_port_service(entry)
 
         cves = sorted({m.upper() for m in re.findall(r"\bCVE-\d{4}-\d{4,7}\b", f"{template_id} {name}", re.IGNORECASE)})
+        extracted = entry.get("extracted-results")
+        extracted_str = ", ".join(str(x) for x in extracted[:5]) if isinstance(extracted, list) and extracted else ""
+        matcher_name = str(entry.get("matcher-name") or "").strip()
+        matched_at = str(entry.get("matched-at") or "").strip()
+        resp_snippet = str(entry.get("response") or "")[:400].strip()
+        ev_parts = [p for p in (matcher_name, matched_at, extracted_str, resp_snippet) if p]
+        evidence_text = " | ".join(ev_parts) if ev_parts else template_id
+        # Active Nuclei proof: non-INFO template returning extracted results, response body,
+        # or non-version/non-banner matcher on an active HTTP/protocol probe.
+        is_banner_only_matcher = bool(
+            matcher_name and re.search(r"\b(version|banner|detect|tech)\b", matcher_name, re.IGNORECASE)
+        ) and not extracted_str and not resp_snippet
+        active_nuclei_proof = severity != "INFO" and (
+            bool(extracted_str) or bool(resp_snippet) or (bool(matcher_name or matched_at) and not is_banner_only_matcher)
+        )
         vuln: dict[str, Any] = {
             "id": f"NUCLEI-{idx:04d}",
             "device_id": f"host-{ip.replace('.', '-')}",
@@ -109,10 +124,11 @@ def parse_nuclei_jsonl(jsonl_text: str) -> list[dict[str, Any]]:
             "severity": severity,
             "title": name,
             "details": str(info.get("description") or name),
-            "evidence": str(entry.get("matcher-name") or entry.get("matched-at") or template_id),
+            "evidence": evidence_text,
             "source_tool": "nuclei",
             "template_id": template_id,
             "cve_ids": cves,
+            "active_nuclei_proof": active_nuclei_proof,
         }
         if cves:
             vuln["cve"] = cves[0]
@@ -143,9 +159,14 @@ def export_nmap_nuclei_run(
         source = str(v.get("source_tool") or "nuclei")
         ev_ref = str(v.get("evidence_ref") or f"{source}-{idx:04d}")
         # Version-only / INFO detections stay E1/DETECTED; active Nuclei/NSE matches
-        # carrying concrete response evidence are promoted to E2/CONFIRMED so
-        # evaluator.py judges them through the same validated_indices gate as LANCE.
-        is_version_only = v["type"] in {"known_cve", "version_leak"} or v["severity"] == "INFO"
+        # carrying concrete response evidence (including active CVE PoC templates)
+        # are promoted to E2/CONFIRMED so evaluator.py judges them fairly.
+        has_active_nuclei = source == "nuclei" and bool(v.get("active_nuclei_proof"))
+        is_version_only = (
+            v["severity"] == "INFO"
+            or v["type"] == "version_leak"
+            or (v["type"] == "known_cve" and not has_active_nuclei)
+        )
         evidence_level = 1 if is_version_only else 2
         has_active_proof = (not is_version_only) and bool(str(v.get("evidence") or "").strip())
         tests.append({
