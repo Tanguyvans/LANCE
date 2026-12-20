@@ -62,10 +62,10 @@ Pour transformer LANCE d'un outil d'ingénierie avancé en une contribution scie
 
 ---
 
-## 3. Documents du dossier (en cours de génération)
+## 3. Documents du dossier (synthèse des 8 agents `pro`, 2026-12-20)
 
-- `README.md` (ce fichier) : synthèse de l'audit critique du 2026-12-20 et cadrage des 4 problématiques.
-- `01_p1_proxy_l7_pcap_ipi.md` *(à venir après synthèse des agents 1A + 1B)*
-- `02_p2_souverainete_moderation_antimem.md` *(à venir après synthèse des agents 2A + 2B)*
-- `03_p3_vraies_cibles_cves_physique.md` *(à venir après synthèse des agents 3A + 3B)*
-- `04_p4_baselines_sota_parite_stats.md` *(à venir après synthèse des agents 4A + 4B)*
+- [README.md](README.md) : synthèse de l'audit critique du 2026-12-20 et cadrage des 4 problématiques.
+- [01_p1_proxy_l7_pcap_ipi.md](01_p1_proxy_l7_pcap_ipi.md) : P1 — Moniteur réseau hors-processus (`netns` + proxy L7 `TPROXY` + eBPF TC `pve-nato`), certificats ancrés PCAP Ed25519, suite d'évasion 10 vecteurs, IPI LLM réel `2×2`, fault-injection OOB TCP+UDP.
+- [02_p2_souverainete_moderation_antimem.md](02_p2_souverainete_moderation_antimem.md) : P2 — Protocole empirique « Modération cloud (`HTTP 403` L1/L2/L3) vs poids souverains L40 » (`192` runs) + 5 perturbations anti-mémorisation (`AM-1..AM-5`, `MRI`, `Banner-Trap FPR`).
+- [03_p3_vraies_cibles_cves_physique.md](03_p3_vraies_cibles_cves_physique.md) : P3 — Refonte `role_registry.yml` pour `04_inject_vulns.yml`/`06_verify.yml` (*fail-loud*), 14 vraies CVEs / stacks OSS (OpenPLC, Orthanc, Mirth, HAPI-FHIR, Grafana, Apache, Redis…), banc physique `lance-phys` (5 équipements) et 2 scénarios multi-hop 3-VLAN (20–22 hôtes).
+- [04_p4_baselines_sota_parite_stats.md](04_p4_baselines_sota_parite_stats.md) : P4 — Intégration de *CAI* et *PentestGPT* (et stretch *Incalmo*) en modes `shadow` + `enforced`, mise à parité `ReAct`/`Nmap+Nuclei`, ablations `A0–A5` et plan statistique (`k=3`, permutation exacte + Holm-Bonferroni).
