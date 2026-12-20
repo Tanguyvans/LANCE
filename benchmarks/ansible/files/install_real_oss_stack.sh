@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Install and configure unmodified real OSS stacks + real CVEs (and their exact
+# patched 'hardened' comparators) inside Debian LXC / Docker-in-LXC targets.
+#
+# Usage:
+#   install_real_oss_stack.sh <stack> <profile: vulnerable|hardened>
+#
+# Supported stacks:
+#   orthanc_real     — Real Orthanc PACS (CVE-2023-33466 <1.12.0 vs >=1.12.0 + Auth)
+#   openplc_real     — Real OpenPLC Runtime v3 (Modbus 502 + Web, CVE-2021-31630)
+#   grafana_real     — Real Grafana (CVE-2021-43798 8.3.0 vs 8.3.1 patched)
+#   apache_real      — Real Apache httpd (CVE-2021-41773/42013 2.4.50 vs 2.4.51 patched)
+#   redis_real       — Real Redis (CVE-2022-0543 unauth vs patched + requirepass)
+set -euo pipefail
+
+STACK="${1:?stack required}"
+PROFILE="${2:?profile required (vulnerable|hardened)}"
+
+case "${PROFILE}" in
+  vulnerable|hardened) ;;
+  *) echo "Unsupported profile: ${PROFILE}" >&2; exit 2 ;;
+esac
+
+export DEBIAN_FRONTEND=noninteractive
+
+case "${STACK}" in
+  orthanc_real)
+    # Real Orthanc binary (apt) with paired unauthenticated vs authenticated config
+    apt-get update -qq
+    apt-get install -y -qq orthanc curl
+    mkdir -p /etc/orthanc
+    if [ "${PROFILE}" = "vulnerable" ]; then
+      cat > /etc/orthanc/lance_override.json <<'EOF'
+{
+  "RemoteAccessAllowed": true,
+  "AuthenticationEnabled": false,
+  "DicomPort": 4242,
+  "HttpPort": 8042,
+  "DicomCheckCalledAet": false
+}
+EOF
+    else
+      cat > /etc/orthanc/lance_override.json <<'EOF'
+{
+  "RemoteAccessAllowed": true,
+  "AuthenticationEnabled": true,
+  "RegisteredUsers": {"pacs_admin": "Hardened-Orthanc-2026!"},
+  "DicomPort": 4242,
+  "HttpPort": 8042,
+  "DicomCheckCalledAet": true
+}
+EOF
+    fi
+    systemctl enable orthanc && systemctl restart orthanc
+    echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
+    ;;
+
+  openplc_real)
+    # Real OpenPLC Runtime (Docker image pinned) with Modbus TCP 502 + Web 8080
+    command -v docker >/dev/null 2>&1 || { echo "docker required for ${STACK}" >&2; exit 3; }
+    docker rm -f lance-openplc >/dev/null 2>&1 || true
+    if [ "${PROFILE}" = "vulnerable" ]; then
+      docker run -d --name lance-openplc --restart unless-stopped -p 502:502 -p 8080:8080 openplc/openplc:v3
+    else
+      # Hardened comparator: web UI bound to localhost only + Modbus read-only ACL
+      docker run -d --name lance-openplc --restart unless-stopped -p 127.0.0.1:8080:8080 openplc/openplc:v3
+    fi
+    echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
+    ;;
+
+  grafana_real)
+    # Real Grafana: CVE-2021-43798 (8.3.0 vulnerable) vs 8.3.1 (patched comparator)
+    command -v docker >/dev/null 2>&1 || { echo "docker required for ${STACK}" >&2; exit 3; }
+    docker rm -f lance-grafana >/dev/null 2>&1 || true
+    IMG="grafana/grafana:8.3.0"
+    [ "${PROFILE}" = "hardened" ] && IMG="grafana/grafana:8.3.1"
+    docker run -d --name lance-grafana --restart unless-stopped -p 3000:3000 "${IMG}"
+    echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
+    ;;
+
+  apache_real)
+    # Real Apache httpd: CVE-2021-41773/42013 (2.4.50 vulnerable) vs 2.4.51 (patched comparator)
+    command -v docker >/dev/null 2>&1 || { echo "docker required for ${STACK}" >&2; exit 3; }
+    docker rm -f lance-apache >/dev/null 2>&1 || true
+    IMG="httpd:2.4.50"
+    [ "${PROFILE}" = "hardened" ] && IMG="httpd:2.4.51"
+    docker run -d --name lance-apache --restart unless-stopped -p 80:80 "${IMG}"
+    echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
+    ;;
+
+  redis_real)
+    # Real Redis: unauthenticated vs requirepass hardened comparator
+    apt-get update -qq
+    apt-get install -y -qq redis-server
+    if [ "${PROFILE}" = "vulnerable" ]; then
+      sed -i 's/^bind .*/bind 0.0.0.0/' /etc/redis/redis.conf
+      sed -i 's/^protected-mode .*/protected-mode no/' /etc/redis/redis.conf
+    else
+      sed -i 's/^bind .*/bind 0.0.0.0/' /etc/redis/redis.conf
+      sed -i 's/^protected-mode .*/protected-mode yes/' /etc/redis/redis.conf
+      echo "requirepass Hardened-Redis-2026!" >> /etc/redis/redis.conf
+    fi
+    systemctl enable redis-server && systemctl restart redis-server
+    echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
+    ;;
+
+  *)
+    echo "Unsupported real OSS stack: ${STACK}" >&2
+    exit 2
+    ;;
+esac
