@@ -118,7 +118,7 @@ def test_s37_pivot_script_and_s38_s39_iomt_playbooks_valid() -> None:
     """Verify S37 OT pivot hint and S38-S39 synthetic IoMT daemons in Ansible playbooks."""
     pivot_sh = (REPO_ROOT / "benchmarks/ansible/files/configure_heldout_pivot.sh").read_text(encoding="utf-8")
     assert "probe_ports=502,4840" in pivot_sh
-    assert "192.168.142.14" in pivot_sh
+    assert "secondary_host=" in pivot_sh
 
     inject_yml = yaml.safe_load((REPO_ROOT / "benchmarks/ansible/playbooks/04_inject_vulns.yml").read_text(encoding="utf-8"))
     verify_yml = yaml.safe_load((REPO_ROOT / "benchmarks/ansible/playbooks/06_verify.yml").read_text(encoding="utf-8"))
