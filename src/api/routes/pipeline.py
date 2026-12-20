@@ -218,7 +218,7 @@ class StartRequest(BaseModel):
             raise ValueError("Paramètres de comparaison inconnus.")
         return value
 
-    runner_kind: Literal["lance", "rules", "scripted", "comparison", "nmap_nuclei", "react_baseline"] = "lance"
+    runner_kind: Literal["lance", "rules", "scripted", "comparison", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"] = "lance"
     comparison_order: Literal["rules-first", "llm-first"] | None = None
     model: str | None = None
     provider: str | None = None
@@ -252,6 +252,7 @@ class StartRequest(BaseModel):
     execution_profile: Literal["auto", "compact", "full"] = "auto"
     hybrid_routing: bool = False
     camel_isolation: bool = False
+    netmon_mode: Literal["enforced", "shadow"] = "enforced"
     roe_signed: dict[str, Any] | str | None = None
     submitted_by: str | None = None
     enqueue_if_busy: bool = False
@@ -297,13 +298,13 @@ class StartRequest(BaseModel):
                 raise ValueError("nmap_nuclei baseline does not accept a model, provider, hybrid_routing or deploy_only")
             self.execution_profile = "full"
             return self
-        if self.runner_kind == "react_baseline":
+        if self.runner_kind in {"react_baseline", "cai_baseline", "pentestgpt_baseline"}:
             if self.scenario_id is None and self.target_network is None:
-                raise ValueError("react_baseline requires a scenario_id or target_network")
+                raise ValueError(f"{self.runner_kind} requires a scenario_id or target_network")
             if not (self.model and self.provider):
-                raise ValueError("react_baseline requires an explicit provider and model")
+                raise ValueError(f"{self.runner_kind} requires an explicit provider and model")
             if self.script_id is not None or self.deploy_only or self.hybrid_routing:
-                raise ValueError("react_baseline does not accept script_id, deploy_only or hybrid_routing")
+                raise ValueError(f"{self.runner_kind} does not accept script_id, deploy_only or hybrid_routing")
             self.execution_profile = "full"
             return self
         if self.runner_kind == "rules":
@@ -561,8 +562,8 @@ def _pipeline_thread(req: StartRequest):
             hybrid_routing=req.hybrid_routing if req.runner_kind == "lance" else False,
             camel_isolation=req.camel_isolation if req.runner_kind in {"lance", "react_baseline"} else False,
             roe_policy=roe_policy,
-            max_tool_calls=req.max_tool_calls if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline"} else None,
-            max_duration_s=req.max_duration_s if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline"} else None,
+            max_tool_calls=req.max_tool_calls if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"} else None,
+            max_duration_s=req.max_duration_s if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"} else None,
             # Interactive launches are not bounded by the per-device analysis
             # deadline; controlled experiments keep their recorded limits.
             **({"unlimited_device_timeout": True}
@@ -793,7 +794,7 @@ def _launch_validated_request(
             _state["comparison_id"] = runner.id
             target, argument = _comparison_thread, runner
         else:
-            target = _pipeline_thread if req.runner_kind in {"lance", "rules", "nmap_nuclei", "react_baseline"} else _simple_runner_thread
+            target = _pipeline_thread if req.runner_kind in {"lance", "rules", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"} else _simple_runner_thread
             argument = req
         thread = threading.Thread(target=target, args=(argument,), daemon=True)
         thread.start()
@@ -834,7 +835,7 @@ def _drain_next_queued_run() -> None:
                     )
                 profile_name = None
                 profile_policy = None
-                if queued_req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline"}:
+                if queued_req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"}:
                     from src.agent.execution_profiles import resolve_execution_profile_for_model
                     resolution = resolve_execution_profile_for_model(
                         queued_req.execution_profile, queued_req.model
@@ -972,7 +973,7 @@ async def start_pipeline(req: StartRequest):
         if not any(item["id"] == req.model and item["provider"] == req.provider and item.get("available")
                    for item in list_models()["models"]):
             raise HTTPException(422, "Le modèle sélectionné n’est pas disponible dans le registre.")
-    if req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline"}:
+    if req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"}:
         from src.agent.execution_profiles import resolve_execution_profile_for_model
         resolution = resolve_execution_profile_for_model(req.execution_profile, req.model)
         profile_name = resolution.profile.name

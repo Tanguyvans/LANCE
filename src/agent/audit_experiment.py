@@ -99,8 +99,8 @@ def validate_configuration(*, decision_policy, experiment_scope, inventory,
                            max_duration_s, max_cost_usd, incompatible=False,
                            scenario_rules=False, comparison_unlimited=False):
     """Validate before constructing a provider or creating execution artifacts."""
-    if decision_policy not in {"rules", "llm", "nmap_nuclei", "react_baseline"}:
-        raise ValueError("decision_policy must be rules, llm, nmap_nuclei or react_baseline")
+    if decision_policy not in {"rules", "llm", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"}:
+        raise ValueError("decision_policy must be rules, llm, nmap_nuclei, react_baseline, cai_baseline or pentestgpt_baseline")
     positive_limit(max_tool_calls, "max_tool_calls", integer=True)
     positive_limit(max_duration_s, "max_duration_s")
     if comparison_unlimited and (experiment_scope != EXPERIMENT_SCOPE or incompatible
@@ -115,7 +115,7 @@ def validate_configuration(*, decision_policy, experiment_scope, inventory,
             if max_cost_usd is not None:
                 raise ValueError("Scenario rules audits require no model budget")
             return None
-        if decision_policy in {"nmap_nuclei", "react_baseline"} and inventory is None:
+        if decision_policy in {"nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"} and inventory is None:
             return None
         if decision_policy != "llm" or inventory is not None:
             raise ValueError("rules and audit_inventory require experiment_scope=analysis-verification")

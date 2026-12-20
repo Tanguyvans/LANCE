@@ -550,7 +550,7 @@ def make_runner(
     execution_profile="auto", script_id=None, output_dir=None, **pipeline_kwargs,
 ):
     """Build one execution strategy; simple baselines require explicit scope."""
-    if kind in {"lance", "rules", "nmap_nuclei", "react_baseline"}:
+    if kind in {"lance", "rules", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"}:
         if script_id is not None:
             raise ValueError("script_id applies only to scripted runs")
         if kind == "nmap_nuclei":
@@ -562,12 +562,12 @@ def make_runner(
             pipeline_kwargs["hybrid_routing"] = False
             pipeline_kwargs["phases"] = [3, 4]
             execution_profile = "full"
-        elif kind == "react_baseline":
+        elif kind in {"react_baseline", "cai_baseline", "pentestgpt_baseline"}:
             if provider is None:
-                raise ValueError("react_baseline requires an explicit model provider")
+                raise ValueError(f"{kind} requires an explicit model provider")
             if pipeline_kwargs.get("hybrid_routing"):
-                raise ValueError("react_baseline does not accept hybrid_routing")
-            pipeline_kwargs["decision_policy"] = "react_baseline"
+                raise ValueError(f"{kind} does not accept hybrid_routing")
+            pipeline_kwargs["decision_policy"] = kind
             pipeline_kwargs["hybrid_routing"] = False
             pipeline_kwargs["phases"] = [2, 3, 4]
             execution_profile = "full"

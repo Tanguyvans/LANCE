@@ -132,7 +132,7 @@ class Pipeline(
                               or execution_context is not None or phase_models or dry_run
                               or benchmark_split is not None or target_network is not None),
         )
-        if decision_policy in {"llm", "react_baseline"} and provider is None:
+        if decision_policy in {"llm", "react_baseline", "cai_baseline", "pentestgpt_baseline"} and provider is None:
             raise ValueError(f"The {decision_policy} policy requires a provider")
         if decision_policy in {"rules", "nmap_nuclei"} and provider is not None:
             raise ValueError(f"The {decision_policy} policy must not receive a provider")
@@ -836,6 +836,13 @@ class Pipeline(
             from src.benchmark.baselines.react_agent import run_react_baseline
             self._run_results.update(
                 run_react_baseline(self, stream_callback=stream_callback, stop_event=stop_event)
+            )
+            return self._run_results
+        if self.decision_policy in {"cai_baseline", "pentestgpt_baseline"}:
+            from src.benchmark.baselines.external_harness import run_external_pipeline_baseline
+            agent_name = "cai" if self.decision_policy == "cai_baseline" else "pentestgpt"
+            self._run_results.update(
+                run_external_pipeline_baseline(self, agent_name, stream_callback=stream_callback, stop_event=stop_event)
             )
             return self._run_results
 

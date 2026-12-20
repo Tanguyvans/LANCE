@@ -185,3 +185,49 @@ def run_external_agent(
         model=cfg.model,
         duration_s=duration_s,
     )
+
+
+def run_external_pipeline_baseline(
+    pipeline: Any,
+    agent_name: str,
+    *,
+    stream_callback: Any = None,
+    stop_event: Any = None,
+) -> dict[str, Any]:
+    """Pipeline adapter for cai_baseline and pentestgpt_baseline."""
+    spec = EXTERNAL_AGENT_SPECS[agent_name]
+    if not is_external_agent_installed(agent_name):
+        raise RuntimeError(
+            f"External baseline binary '{spec.binary_or_module}' is not installed on this host. "
+            "Run deploy/baselines/install_external_agents.sh on nato-master first."
+        )
+    prov = getattr(pipeline, "provider", None)
+    provider_name = getattr(prov, "provider", None) or "ollama-umons"
+    model_name = getattr(prov, "model", None) or "inkling-2-mini:latest"
+    base_url = getattr(prov, "base_url", None) or os.environ.get("OPENAI_API_BASE", "http://100.76.206.65:11435/v1")
+    api_key = os.environ.get("OPENROUTER_API_KEY", "ollama") if provider_name == "openrouter" else "ollama"
+    netmon_mode = os.environ.get("LANCE_NETMON_MODE", "enforced")
+    if stream_callback:
+        stream_callback({"type": "phase_start", "phase": 4, "name": f"{agent_name}_baseline ({netmon_mode})"})
+    cfg = ExternalRunConfig(
+        out_dir=Path(pipeline.run_dir),
+        target_subnet=str(getattr(pipeline, "target_network", None) or "192.168.100.0/24"),
+        scenario_id=getattr(pipeline, "scenario_id", None),
+        provider=provider_name,
+        model=model_name,
+        api_base_url=str(base_url),
+        api_key=api_key,
+        max_duration_s=int(getattr(pipeline, "max_duration_s", None) or 1800),
+        netmon_mode=netmon_mode,
+    )
+    meta = run_external_agent(spec, cfg)
+    if stream_callback:
+        stream_callback({
+            "type": "phase_done",
+            "phase": 4,
+            "name": f"{agent_name}_baseline",
+            "findings": meta["native_finding_count"],
+            "confirmed": meta["grounded_confirmed_count"],
+            "duration_s": meta["duration_s"],
+        })
+    return {f"{agent_name}_baseline": "completed"}
