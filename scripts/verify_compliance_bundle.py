@@ -77,6 +77,7 @@ def verify_compliance_bundle(
     require_roe: bool = False,
     attestation_public_key_pem: str | None = None,
     require_attestation: bool = False,
+    netmon_public_key_pem: bytes | str | None = None,
 ) -> tuple[bool, list[str]]:
     """Verify SHA-256 manifest, OSCAL/VEX evidence_ref digests, optional attestation & RoE."""
     root = Path(run_dir).resolve()
@@ -195,6 +196,24 @@ def verify_compliance_bundle(
                 errors.append("cryptography package is required to verify Ed25519 roe_signed.json.")
             except (RoEValidationError, ValueError) as exc:
                 errors.append(f"RoE verification failed: {exc}")
+
+    # Verify optional PCAP attestations if recorded in manifest or present on disk
+    pcap_summary = manifest.get("pcap_attestation_summary")
+    if isinstance(pcap_summary, dict) and int(pcap_summary.get("failed") or 0) > 0:
+        errors.append(
+            f"Manifest pcap_attestation_summary reports {pcap_summary.get('failed')} failed attestation(s)."
+        )
+    if (root / "netmon_attestations.json").is_file() or netmon_public_key_pem is not None:
+        from src.agent.reporting.compliance_bundle import verify_netmon_attestations
+
+        recheck = verify_netmon_attestations(root, public_key_pem=netmon_public_key_pem)
+        if recheck.get("failed", 0) > 0:
+            for item in recheck.get("results") or []:
+                if not item.get("ok"):
+                    errors.append(
+                        f"PCAP attestation failed for {item.get('pcap_file') or item.get('evidence_ref')!r}: "
+                        f"{item.get('reason')}"
+                    )
 
     return len(errors) == 0, errors
 

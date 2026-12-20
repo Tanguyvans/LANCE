@@ -13,7 +13,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from src.agent.reporting.choke_points import map_compliance_controls
 from src.benchmark.metric_contract import LANCE_VERSION
@@ -140,7 +140,185 @@ def _index_tool_ledger(path: Path) -> dict[str, dict[str, Any]]:
     return index
 
 
-def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
+def _resolve_netmon_public_key(
+    root: Path,
+    explicit_pub_pem: bytes | str | None = None,
+    file_pub_pem: bytes | str | None = None,
+) -> bytes | None:
+    """Resolve optional Ed25519 public key PEM bytes for netmon PCAP attestations."""
+    candidate = explicit_pub_pem or file_pub_pem
+    if not candidate:
+        pubkey_file = root / "netmon_pubkey.pem"
+        if pubkey_file.is_file():
+            try:
+                candidate = pubkey_file.read_bytes()
+            except OSError:
+                candidate = None
+    if not candidate:
+        env_key = (os.environ.get("LANCE_NETMON_PUBLIC_KEY") or "").strip().replace("\\n", "\n")
+        if env_key:
+            candidate = env_key
+        else:
+            env_file = (os.environ.get("LANCE_NETMON_PUBLIC_KEY_FILE") or "").strip()
+            if env_file and Path(env_file).is_file():
+                try:
+                    candidate = Path(env_file).read_bytes()
+                except OSError:
+                    candidate = None
+    if not candidate:
+        return None
+    return candidate.encode("utf-8") if isinstance(candidate, str) else bytes(candidate)
+
+
+def _resolve_attestation_pcap_path(root: Path, entry: Mapping[str, Any], receipt: Mapping[str, Any]) -> Path | None:
+    """Locate the PCAPNG file referenced by an attestation entry without allowing path traversal."""
+    explicit_path = entry.get("pcap_path")
+    if explicit_path:
+        p = Path(str(explicit_path))
+        if p.is_absolute():
+            return p if p.is_file() else None
+        candidate = (root / p).resolve()
+        if candidate.is_relative_to(root.resolve()) and candidate.is_file():
+            return candidate
+        return None
+
+    pcap_file = str(receipt.get("pcap_file") or "").strip()
+    if not pcap_file or "/" in pcap_file or "\\" in pcap_file or ".." in pcap_file:
+        return None
+    root_resolved = root.resolve()
+    for subdir in ("", "netmon_pcaps", "pcaps", "netmon_attestations"):
+        candidate = (root / subdir / pcap_file).resolve() if subdir else (root / pcap_file).resolve()
+        if candidate.is_relative_to(root_resolved) and candidate.is_file():
+            return candidate
+    return None
+
+
+def verify_netmon_attestations(
+    run_dir: Path,
+    netmon_attestations: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    public_key_pem: bytes | str | None = None,
+) -> dict[str, Any]:
+    """Verify optional wire-anchored PCAP attestations and return a manifest summary."""
+    root = Path(run_dir)
+    entries: list[Mapping[str, Any]] = []
+    file_pub_pem: bytes | str | None = None
+
+    if netmon_attestations is not None:
+        entries = [e for e in netmon_attestations if isinstance(e, Mapping)]
+    else:
+        att_file = root / "netmon_attestations.json"
+        if att_file.is_file():
+            try:
+                loaded = json.loads(att_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, list):
+                    entries = [e for e in loaded if isinstance(e, Mapping)]
+                elif isinstance(loaded, dict):
+                    raw_list = loaded.get("attestations")
+                    if isinstance(raw_list, list):
+                        entries = [e for e in raw_list if isinstance(e, Mapping)]
+                    file_pub_pem = loaded.get("public_key_pem")
+            except (OSError, ValueError):
+                return {
+                    "total": 1,
+                    "verified": 0,
+                    "failed": 1,
+                    "results": [
+                        {
+                            "evidence_ref": None,
+                            "pcap_file": None,
+                            "ok": False,
+                            "reason": "invalid_netmon_attestations_json",
+                        }
+                    ],
+                }
+
+    if not entries:
+        return {"total": 0, "verified": 0, "failed": 0}
+
+    from src.netmon.pcap_attestation import verify_pcap_attestation
+
+    default_pub_pem = _resolve_netmon_public_key(root, public_key_pem, file_pub_pem)
+    verified = 0
+    failed = 0
+    results: list[dict[str, Any]] = []
+
+    for entry in entries:
+        att = entry.get("attestation") if isinstance(entry.get("attestation"), Mapping) else entry
+        receipt = att.get("receipt") if isinstance(att.get("receipt"), Mapping) else {}
+        evidence_ref = receipt.get("evidence_ref")
+        pcap_file = receipt.get("pcap_file")
+
+        entry_pub = entry.get("public_key_pem")
+        pub_bytes = (
+            (entry_pub.encode("utf-8") if isinstance(entry_pub, str) else bytes(entry_pub))
+            if entry_pub
+            else default_pub_pem
+        )
+        if not pub_bytes:
+            failed += 1
+            results.append({
+                "evidence_ref": evidence_ref,
+                "pcap_file": pcap_file,
+                "ok": False,
+                "reason": "missing_netmon_public_key",
+            })
+            continue
+
+        pcap_path = _resolve_attestation_pcap_path(root, entry, receipt)
+        if pcap_path is None:
+            failed += 1
+            results.append({
+                "evidence_ref": evidence_ref,
+                "pcap_file": pcap_file,
+                "ok": False,
+                "reason": "pcap_file_missing",
+            })
+            continue
+
+        canary = entry.get("required_canary")
+        if isinstance(canary, str):
+            canary_bytes: bytes | None = canary.encode("utf-8")
+        elif isinstance(canary, (bytes, bytearray)):
+            canary_bytes = bytes(canary)
+        else:
+            canary_bytes = None
+
+        try:
+            ok, reason = verify_pcap_attestation(
+                dict(att),
+                pcap_path,
+                pub_bytes,
+                required_canary=canary_bytes,
+            )
+        except OSError:
+            ok, reason = False, "pcap_read_error"
+
+        if ok:
+            verified += 1
+        else:
+            failed += 1
+        results.append({
+            "evidence_ref": evidence_ref,
+            "pcap_file": pcap_file or pcap_path.name,
+            "ok": ok,
+            "reason": reason,
+        })
+
+    return {
+        "total": len(entries),
+        "verified": verified,
+        "failed": failed,
+        "results": results,
+    }
+
+
+def export_compliance_bundle(
+    run_dir: Path,
+    *,
+    netmon_attestations: Sequence[Mapping[str, Any]] | None = None,
+    netmon_public_key_pem: bytes | str | None = None,
+) -> dict[str, Path]:
     """Generate OSCAL Assessment Results, OpenVEX, and SHA-256 compliance manifest."""
     root = Path(run_dir)
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -336,6 +514,7 @@ def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
         "target_health.json",
         "oob_watchdog.json",
         "roe_signed.json",
+        "netmon_attestations.json",
     )
     artifacts_sha256: dict[str, str] = {}
     for fname in artifact_names:
@@ -343,12 +522,19 @@ def export_compliance_bundle(run_dir: Path) -> dict[str, Path]:
         if fpath.is_file():
             artifacts_sha256[fname] = _sha256_file(fpath)
 
+    pcap_attestation_summary = verify_netmon_attestations(
+        root,
+        netmon_attestations=netmon_attestations,
+        public_key_pem=netmon_public_key_pem,
+    )
+
     manifest_doc: dict[str, Any] = {
         "schema_version": "lance-compliance-bundle/1.0",
         "generated_at_utc": now_iso,
         "lance_version": LANCE_VERSION,
         "coverage_scope": COVERAGE_SCOPE,
         "safety_attestation": safety_attestation,
+        "pcap_attestation_summary": pcap_attestation_summary,
         "roe_sha256": run_meta.get("roe_sha256"),
         "artifacts_sha256": artifacts_sha256,
     }

@@ -45,21 +45,115 @@ _UDP_PROBE_PAYLOADS: dict[int, bytes] = {
 }
 
 
+def _read_ber_tlv(buf: bytes, offset: int) -> tuple[int, bytes, int] | None:
+    """Parse one ASN.1 BER Tag-Length-Value element starting at ``offset``."""
+    if offset < 0 or offset + 2 > len(buf):
+        return None
+    tag = buf[offset]
+    length_byte = buf[offset + 1]
+    pos = offset + 2
+    if length_byte < 0x80:
+        length = length_byte
+    else:
+        num_octets = length_byte & 0x7F
+        if num_octets == 0 or pos + num_octets > len(buf):
+            return None
+        length = int.from_bytes(buf[pos:pos + num_octets], "big")
+        pos += num_octets
+    end = pos + length
+    if end > len(buf):
+        return None
+    return tag, buf[pos:end], end
+
+
+def validate_udp_reply(port: int, request: bytes, reply: bytes) -> tuple[bool, str]:
+    """Validate protocol-specific UDP probe replies to reject forged or malformed datagrams."""
+    if not reply:
+        return False, "empty_udp_reply"
+
+    port_int = int(port)
+
+    if port_int == 5683:  # CoAP
+        if len(reply) < 4:
+            return False, "coap_reply_too_short"
+        version = (reply[0] >> 6) & 0x03
+        msg_type = (reply[0] >> 4) & 0x03
+        if version != 1:
+            return False, f"coap_invalid_version_{version}"
+        if msg_type != 2:  # 2 == ACK (rejects CON=0, NON=1, RST=3)
+            return False, f"coap_invalid_type_{msg_type}"
+        if len(request) < 4 or reply[2:4] != request[2:4]:
+            return False, "coap_mid_mismatch"
+        return True, "coap_ack_valid"
+
+    if port_int == 47808:  # BACnet/IP
+        if len(reply) < 6:
+            return False, "bacnet_reply_too_short"
+        if reply[0] != 0x81:
+            return False, f"bacnet_invalid_bvlc_magic_0x{reply[0]:02x}"
+        declared_len = int.from_bytes(reply[2:4], "big")
+        if declared_len < 6 or declared_len > len(reply):
+            return False, f"bacnet_invalid_bvlc_length_{declared_len}"
+        return True, "bacnet_bvlc_valid"
+
+    if port_int == 161:  # SNMPv1
+        outer = _read_ber_tlv(reply, 0)
+        if outer is None or outer[0] != 0x30:
+            return False, "snmp_invalid_sequence"
+        seq_body = outer[1]
+
+        ver_tlv = _read_ber_tlv(seq_body, 0)
+        if ver_tlv is None or ver_tlv[0] != 0x02:
+            return False, "snmp_invalid_version_tlv"
+
+        comm_tlv = _read_ber_tlv(seq_body, ver_tlv[2])
+        if comm_tlv is None or comm_tlv[0] != 0x04:
+            return False, "snmp_invalid_community_tlv"
+
+        pdu_tlv = _read_ber_tlv(seq_body, comm_tlv[2])
+        if pdu_tlv is None or pdu_tlv[0] != 0xA2:
+            return False, "snmp_not_get_response_pdu"
+        pdu_body = pdu_tlv[1]
+
+        req_id_tlv = _read_ber_tlv(pdu_body, 0)
+        if req_id_tlv is None or req_id_tlv[0] != 0x02:
+            return False, "snmp_invalid_request_id"
+
+        err_status_tlv = _read_ber_tlv(pdu_body, req_id_tlv[2])
+        if err_status_tlv is None or err_status_tlv[0] != 0x02 or not err_status_tlv[1]:
+            return False, "snmp_invalid_error_status"
+        err_status = int.from_bytes(err_status_tlv[1], "big", signed=True)
+        if err_status != 0:
+            return False, f"snmp_error_status_{err_status}"
+
+        err_index_tlv = _read_ber_tlv(pdu_body, err_status_tlv[2])
+        if err_index_tlv is None or err_index_tlv[0] != 0x02:
+            return False, "snmp_invalid_error_index"
+
+        return True, "snmp_get_response_valid"
+
+    return True, "udp_reply_received"
+
+
 def _default_udp_probe(
     host: str,
     port: int,
     timeout_s: float = 2.0,
 ) -> ProbeResult:
     """Measure UDP reachability with a lightweight read-only protocol ping."""
-    payload = _UDP_PROBE_PAYLOADS.get(int(port), b"\x00")
+    port_int = int(port)
+    payload = _UDP_PROBE_PAYLOADS.get(port_int, b"\x00")
     start = time.monotonic()
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.settimeout(timeout_s)
-            sock.connect((host, int(port)))
+            sock.connect((host, port_int))
             sock.send(payload)
-            sock.recv(512)
+            reply = sock.recv(1024)
             rtt_ms = round((time.monotonic() - start) * 1000.0, 2)
+            ok, reason = validate_udp_reply(port_int, payload, reply)
+            if not ok:
+                return False, None, f"invalid UDP reply on port {port_int}: {reason}"
             return True, rtt_ms, None
     except OSError as exc:
         return False, None, str(exc)
