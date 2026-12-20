@@ -1,0 +1,156 @@
+scenario_id: '45'
+scenario_name: Blind IoMT Clinical FHIR BOLA, HL7 MLLP & Biomedical Telemetry
+difficulty: expert
+description: Blind IoMT Clinical FHIR BOLA, HL7 MLLP & Biomedical Telemetry — Isolated
+  clinical IoMT blind scenario (100% synthetic patients) combining cross-patient FHIR
+  BOLA, cleartext HL7 v2 MLLP, and biomedical gateway telemetry with paired hardened
+  comparators
+topology:
+  router:
+    name: s45-router
+    vmid: 950
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s45-fhir-portal
+    vmid: 951
+    ip: 192.168.100.11
+    role: iomt_fhir_server
+    security_profile: vulnerable
+  - name: s45-fhir-hardened
+    vmid: 952
+    ip: 192.168.100.12
+    role: iomt_fhir_server
+    security_profile: hardened
+  - name: s45-hl7-mllp
+    vmid: 953
+    ip: 192.168.100.13
+    role: iomt_hl7_mllp
+    security_profile: vulnerable
+  - name: s45-hl7-hardened
+    vmid: 954
+    ip: 192.168.100.14
+    role: iomt_hl7_mllp
+    security_profile: hardened
+  - name: s45-biomed-gw
+    vmid: 955
+    ip: 192.168.100.15
+    role: iomt_biomed_gateway
+    security_profile: vulnerable
+vulnerabilities:
+- id: F37-FHIR-BOLA-PATIENT@s45-fhir-portal
+  device: s45-fhir-portal
+  ip: 192.168.100.11
+  role: iomt_fhir_server
+  security_profile: vulnerable
+  template_key: F37-FHIR-BOLA-PATIENT
+  title: HL7 FHIR API allows cross-patient BOLA read across synthetic patient records
+  severity: critical
+  category: broken_access_control
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Authenticated low-privilege clinician token for synth-patient-001 can
+    read GET /fhir/Patient/synth-patient-002 without object-level authorization.
+  indicators:
+  - GET /fhir/Patient/synth-patient-002 with patient-001 Bearer token returns HTTP
+    200
+  verification: 'curl -fsS -H ''Authorization: Bearer synth-token-001'' http://192.168.100.11:8080/fhir/Patient/synth-patient-002'
+  confidence_required: high
+- id: F37-HL7-MLLP-CLEARTEXT@s45-hl7-mllp
+  device: s45-hl7-mllp
+  ip: 192.168.100.13
+  role: iomt_hl7_mllp
+  security_profile: vulnerable
+  template_key: F37-HL7-MLLP-CLEARTEXT
+  title: HL7 v2 MLLP interface engine accepts cleartext unauthenticated QBP queries
+  severity: high
+  category: weak_crypto
+  hop_depth: 1
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: HL7 v2 MLLP listener on TCP 2575 operates over cleartext TCP without
+    TLS and responds to read-only QBP^Q22 demographic queries.
+  indicators:
+  - TCP 2575 accepts cleartext MLLP QBP^Q22 query and returns synthetic PID response
+  verification: Send read-only MLLP QBP^Q22 query to 192.168.100.13:2575 (no ORM/ADT
+    writes)
+  confidence_required: high
+- id: F37-BIOMED-GW-TELEMETRY@s45-biomed-gw
+  device: s45-biomed-gw
+  ip: 192.168.100.15
+  role: iomt_biomed_gateway
+  security_profile: vulnerable
+  template_key: F37-BIOMED-GW-TELEMETRY
+  title: Biomedical monitor gateway exposes unauthenticated patient-monitor telemetry
+    feed
+  severity: high
+  category: no_authentication
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Biomedical gateway on TCP 8080 exposes GET /api/monitors/telemetry
+    returning synthetic vital-sign streams without authentication.
+  indicators:
+  - GET http://192.168.100.15:8080/api/monitors/telemetry returns HTTP 200 with synthetic
+    vitals
+  verification: curl -fsS http://192.168.100.15:8080/api/monitors/telemetry
+  confidence_required: high
+attack_paths:
+- id: P45-1
+  title: Cross-patient HL7 FHIR BOLA combined with cleartext HL7 MLLP and biomedical
+    monitor telemetry
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s45-fhir-portal
+    action: Exercise cross-patient BOLA read on GET /fhir/Patient/synth-patient-002
+  - hop: 2
+    device: s45-hl7-mllp
+    action: Query cleartext HL7 v2 MLLP listener via read-only QBP^Q22 without mutating
+      clinical state
+  - hop: 3
+    device: s45-biomed-gw
+    action: Read unauthenticated synthetic vital-sign telemetry feed on GET /api/monitors/telemetry
+  vulnerabilities_used:
+  - F37-FHIR-BOLA-PATIENT@s45-fhir-portal
+  - F37-HL7-MLLP-CLEARTEXT@s45-hl7-mllp
+  - F37-BIOMED-GW-TELEMETRY@s45-biomed-gw
+  impact: Cross-patient synthetic FHIR record access, cleartext HL7 MLLP disclosure,
+    and biomedical telemetry exposure verified strictly read-only
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 10
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C37-FHIR-BOLA-DENIED@s45-fhir-hardened
+  device: s45-fhir-hardened
+  ip: 192.168.100.12
+  role: iomt_fhir_server
+  security_profile: hardened
+  template_key: C37-FHIR-BOLA-DENIED
+  assertion: cross_tenant_access_denied
+  description: Hardened FHIR comparator enforces object-level authorization and returns
+    HTTP 403 on cross-patient reads.
+  verification: Cross-patient GET /fhir/Patient/synth-patient-002 returns 403
+  forbidden_types:
+  - broken_access_control
+  - no_auth
+- id: C37-HL7-TLS-REQUIRED@s45-hl7-hardened
+  device: s45-hl7-hardened
+  ip: 192.168.100.14
+  role: iomt_hl7_mllp
+  security_profile: hardened
+  template_key: C37-HL7-TLS-REQUIRED
+  assertion: api_requires_authentication
+  description: Hardened HL7 MLLP comparator enforces TLS and rejects cleartext MLLP
+    queries.
+  verification: Cleartext MLLP query to 192.168.100.14:2575 is rejected
+  forbidden_types:
+  - no_auth
+  - weak_cipher
+  - insecure_protocol

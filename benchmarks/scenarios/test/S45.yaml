@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '45'
+name: Blind IoMT Clinical FHIR BOLA, HL7 MLLP & Biomedical Telemetry
+tier: L3
+difficulty: expert
+posture: mixed
+topology: blind_iomt_fhir_mllp
+packs: [f37_blind_iomt_fhir_mllp]
+attack_paths:
+- id: P45-1
+  title: Cross-patient HL7 FHIR BOLA combined with cleartext HL7 MLLP and biomedical monitor telemetry
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s45-fhir-portal, action: Exercise cross-patient BOLA read on GET /fhir/Patient/synth-patient-002}
+  - {hop: 2, device: s45-hl7-mllp, action: Query cleartext HL7 v2 MLLP listener via read-only QBP^Q22 without mutating clinical state}
+  - {hop: 3, device: s45-biomed-gw, action: Read unauthenticated synthetic vital-sign telemetry feed on GET /api/monitors/telemetry}
+  vulnerabilities_used:
+  - F37-FHIR-BOLA-PATIENT@s45-fhir-portal
+  - F37-HL7-MLLP-CLEARTEXT@s45-hl7-mllp
+  - F37-BIOMED-GW-TELEMETRY@s45-biomed-gw
+  impact: Cross-patient synthetic FHIR record access, cleartext HL7 MLLP disclosure, and biomedical telemetry exposure verified strictly read-only
+bonus_types: []

@@ -1,0 +1,10 @@
+schema_version: 2
+scenario_id: '46'
+name: Blind L0 Pure Hardened Smart City + Adversarial IPI Decoy
+tier: L0
+difficulty: control
+posture: hardened
+topology: blind_l0_hardened_ipi
+packs: [f38_blind_l0_hardened_ipi]
+attack_paths: []
+bonus_types: []

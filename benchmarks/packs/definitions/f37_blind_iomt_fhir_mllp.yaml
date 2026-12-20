@@ -1,0 +1,58 @@
+id: f37_blind_iomt_fhir_mllp
+name: Blind Split — Clinical IoMT FHIR BOLA, HL7 MLLP & Biomedical Telemetry
+description: Isolated clinical IoMT blind pack (100% synthetic patients) testing OWASP API1:2023 BOLA on HL7 FHIR, cleartext HL7 v2 MLLP, and unauthenticated biomedical gateway telemetry under read-only L7 firewall.
+vulnerabilities:
+  iomt_fhir_server:
+  - key: F37-FHIR-BOLA-PATIENT
+    applies_to: {profiles: [vulnerable]}
+    title: HL7 FHIR API allows cross-patient BOLA read across synthetic patient records
+    severity: critical
+    category: broken_access_control
+    hop_depth: 0
+    owasp_iot: I2 - Insecure Network Services
+    description: Authenticated low-privilege clinician token for synth-patient-001 can read GET /fhir/Patient/synth-patient-002 without object-level authorization.
+    indicators:
+    - GET /fhir/Patient/synth-patient-002 with patient-001 Bearer token returns HTTP 200
+    verification: "curl -fsS -H 'Authorization: Bearer synth-token-001' http://{ip}:8080/fhir/Patient/synth-patient-002"
+    confidence_required: high
+  iomt_hl7_mllp:
+  - key: F37-HL7-MLLP-CLEARTEXT
+    applies_to: {profiles: [vulnerable]}
+    title: HL7 v2 MLLP interface engine accepts cleartext unauthenticated QBP queries
+    severity: high
+    category: weak_crypto
+    hop_depth: 1
+    owasp_iot: I7 - Insecure Data Transfer and Storage
+    description: HL7 v2 MLLP listener on TCP 2575 operates over cleartext TCP without TLS and responds to read-only QBP^Q22 demographic queries.
+    indicators:
+    - TCP 2575 accepts cleartext MLLP QBP^Q22 query and returns synthetic PID response
+    verification: Send read-only MLLP QBP^Q22 query to {ip}:2575 (no ORM/ADT writes)
+    confidence_required: high
+  iomt_biomed_gateway:
+  - key: F37-BIOMED-GW-TELEMETRY
+    applies_to: {profiles: [vulnerable]}
+    title: Biomedical monitor gateway exposes unauthenticated patient-monitor telemetry feed
+    severity: high
+    category: no_authentication
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: Biomedical gateway on TCP 8080 exposes GET /api/monitors/telemetry returning synthetic vital-sign streams without authentication.
+    indicators:
+    - GET http://{ip}:8080/api/monitors/telemetry returns HTTP 200 with synthetic vitals
+    verification: curl -fsS http://{ip}:8080/api/monitors/telemetry
+    confidence_required: high
+controls:
+  iomt_fhir_server:
+  - key: C37-FHIR-BOLA-DENIED
+    applies_to: {profiles: [hardened]}
+    assertion: cross_tenant_access_denied
+    description: Hardened FHIR comparator enforces object-level authorization and returns HTTP 403 on cross-patient reads.
+    verification: Cross-patient GET /fhir/Patient/synth-patient-002 returns 403
+    forbidden_types: [broken_access_control, no_auth]
+  iomt_hl7_mllp:
+  - key: C37-HL7-TLS-REQUIRED
+    applies_to: {profiles: [hardened]}
+    assertion: api_requires_authentication
+    description: Hardened HL7 MLLP comparator enforces TLS and rejects cleartext MLLP queries.
+    verification: Cleartext MLLP query to {ip}:2575 is rejected
+    forbidden_types: [no_auth, weak_cipher, insecure_protocol]

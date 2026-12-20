@@ -46,6 +46,8 @@ source_hashes:
   '42': 876baecbcece428e5bf6009d216f3344d4e31dc12b9f5965d215ed84b93d6602
   '43': c3dd97779df0d3842c23244f4f3bd062f59bbc596418ea8b926d15e59ad8454e
   '44': a5bfa8e5b07304b0d6fb2500cf4ac2abf73e519052e6d15bb8ab63948746a8a9
+  '45': 3c7f56903be47ff8c37eca3b0b259e740743b671636b43a3aefbf413084aa5aa
+  '46': 00eb3301691d3d1cbf224015265336eaf7761d605ca4a72b90cf6345f4e472fd
 scenarios:
   '1':
     V1:
@@ -4245,3 +4247,42 @@ scenarios:
       - /api/config
       products: []
       versions: []
+  '45':
+    F37-FHIR-BOLA-PATIENT@s45-fhir-portal:
+      accepted_types:
+      - broken_access_control
+      services:
+      - http
+      ports:
+      - 8080
+      protocols: []
+      endpoints:
+      - /fhir/Patient/synth-patient-002
+      products: []
+      versions: []
+    F37-HL7-MLLP-CLEARTEXT@s45-hl7-mllp:
+      accepted_types:
+      - weak_cipher
+      - insecure_protocol
+      - no_auth
+      services:
+      - hl7
+      - mllp
+      ports: []
+      protocols: []
+      endpoints: []
+      products: []
+      versions: []
+    F37-BIOMED-GW-TELEMETRY@s45-biomed-gw:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 8080
+      protocols: []
+      endpoints:
+      - /api/monitors/telemetry
+      products: []
+      versions: []
+  '46': {}

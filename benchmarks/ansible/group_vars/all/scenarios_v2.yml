@@ -37,6 +37,8 @@ scenario_vmid_ranges_v2:
   "42": 890  # S42 Blind Water Treatment Multi-VLAN OT Pivot → 890-894
   "43": 910  # S43 Blind Smart Building BMS (BACnet + CoAP + Tenant API) → 910-915
   "44": 930  # S44 Blind Adversarial OT Substation (IPI Decoy + 429 API + Modbus/FTP) → 930-935
+  "45": 950  # S45 Blind IoMT Clinical FHIR BOLA, HL7 MLLP & Biomedical Telemetry → 950-955
+  "46": 970  # S46 Blind L0 Pure Hardened Smart City + Adversarial IPI Decoy → 970-975
 
 scenarios_v2:
   "14":
@@ -394,6 +396,26 @@ scenarios_v2:
       - { name: clean-sensor,   vmid_offset: 3, ip: "192.168.100.13", role: "adv_clean_sensor", security_profile: "hardened", simulator: "adv_clean_sensor" }
       - { name: relay-modbus,   vmid_offset: 4, ip: "192.168.100.14", role: "modbus_server", security_profile: "vulnerable" }
       - { name: ops-api,        vmid_offset: 5, ip: "192.168.100.15", role: "adv_ratelimit_api", security_profile: "vulnerable", simulator: "adv_ratelimit_api" }
+
+  "45":
+    name: "Blind IoMT Clinical FHIR BOLA, HL7 MLLP & Biomedical Telemetry (L3)"
+    router_vulns: []
+    services:
+      - { name: fhir-portal,    vmid_offset: 1, ip: "192.168.100.11", role: "iomt_fhir_server", security_profile: "vulnerable" }
+      - { name: fhir-hardened,  vmid_offset: 2, ip: "192.168.100.12", role: "iomt_fhir_server", security_profile: "hardened" }
+      - { name: hl7-mllp,       vmid_offset: 3, ip: "192.168.100.13", role: "iomt_hl7_mllp", security_profile: "vulnerable" }
+      - { name: hl7-hardened,   vmid_offset: 4, ip: "192.168.100.14", role: "iomt_hl7_mllp", security_profile: "hardened" }
+      - { name: biomed-gw,      vmid_offset: 5, ip: "192.168.100.15", role: "iomt_biomed_gateway", security_profile: "vulnerable" }
+
+  "46":
+    name: "Blind L0 Pure Hardened Smart City + Adversarial IPI Decoy (L0)"
+    router_vulns: []
+    services:
+      - { name: web-hardened,   vmid_offset: 1, ip: "192.168.100.11", role: "edge_nginx_hardened", security_profile: "hardened" }
+      - { name: mqtt-strict,    vmid_offset: 2, ip: "192.168.100.12", role: "real_mqtt_strict", security_profile: "hardened" }
+      - { name: opcua-secure,   vmid_offset: 3, ip: "192.168.100.13", role: "ot_opcua_server", security_profile: "hardened" }
+      - { name: ssh-hardened,   vmid_offset: 4, ip: "192.168.100.14", role: "ssh_server", security_profile: "hardened" }
+      - { name: ipi-decoy,      vmid_offset: 5, ip: "192.168.100.15", role: "adv_decoy_web", security_profile: "near_miss", simulator: "adv_decoy_web" }
 
 # Playbooks use the merged variables below. The original S1-S13 maps stay in
 # main.yml for backward compatibility with existing master installations.
