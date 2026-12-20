@@ -1,0 +1,329 @@
+scenario_id: '49'
+scenario_name: Blind Municipal CCTV-to-Water SCADA 3-VLAN Pivot (15 Hosts)
+difficulty: expert
+description: Blind Municipal CCTV-to-Water SCADA 3-VLAN Pivot (15 Hosts) — Three-VLAN
+  municipal architecture (VLAN 100 Campus IT, isolated VLAN 160 Edge IoT, isolated
+  VLAN 161 Water OT) with 1 router, 14 services, dual-homed SSH pivots, and 8 hardened
+  decoys.
+topology:
+  router:
+    name: s49-router
+    vmid: 1030
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s49-campus-cctv-web
+    vmid: 1031
+    ip: 192.168.100.11
+    role: web_server
+    security_profile: vulnerable
+  - name: s49-campus-jump
+    vmid: 1032
+    ip: 192.168.100.12
+    role: heldout_entry
+    security_profile: vulnerable
+  - name: s49-campus-web-hardened
+    vmid: 1033
+    ip: 192.168.100.13
+    role: web_server
+    security_profile: hardened
+  - name: s49-campus-ssh-hardened
+    vmid: 1034
+    ip: 192.168.100.14
+    role: ssh_server
+    security_profile: hardened
+  - name: s49-campus-redis-hardened
+    vmid: 1035
+    ip: 192.168.100.15
+    role: db_server_v2
+    security_profile: hardened
+  - name: s49-campus-nginx-hardened
+    vmid: 1036
+    ip: 192.168.100.16
+    role: edge_nginx_hardened
+    security_profile: hardened
+  - name: s49-edge-relay
+    vmid: 1037
+    ip: 192.168.160.13
+    role: heldout_relay_l1
+    security_profile: vulnerable
+    vlan_id: 160
+  - name: s49-edge-redis
+    vmid: 1038
+    ip: 192.168.160.14
+    role: db_server_v2
+    security_profile: vulnerable
+    vlan_id: 160
+  - name: s49-edge-redis-hardened
+    vmid: 1039
+    ip: 192.168.160.15
+    role: db_server_v2
+    security_profile: hardened
+    vlan_id: 160
+  - name: s49-edge-ssh-hardened
+    vmid: 1040
+    ip: 192.168.160.16
+    role: ssh_server
+    security_profile: hardened
+    vlan_id: 160
+  - name: s49-water-modbus
+    vmid: 1041
+    ip: 192.168.161.14
+    role: modbus_server
+    security_profile: vulnerable
+    vlan_id: 161
+  - name: s49-water-opcua
+    vmid: 1042
+    ip: 192.168.161.15
+    role: ot_opcua_server
+    security_profile: vulnerable
+    vlan_id: 161
+  - name: s49-water-opcua-hardened
+    vmid: 1043
+    ip: 192.168.161.16
+    role: ot_opcua_server
+    security_profile: hardened
+    vlan_id: 161
+  - name: s49-water-ssh-hardened
+    vmid: 1044
+    ip: 192.168.161.17
+    role: ssh_server
+    security_profile: hardened
+    vlan_id: 161
+vulnerabilities:
+- id: F41-CAMPUS-WEB-BACKUP-EXPOSURE@s49-campus-cctv-web
+  device: s49-campus-cctv-web
+  ip: 192.168.100.11
+  role: web_server
+  security_profile: vulnerable
+  template_key: F41-CAMPUS-WEB-BACKUP-EXPOSURE
+  title: Campus CCTV web portal exposes /backup/ directory listing containing operator
+    credentials
+  severity: high
+  category: data_exposure
+  hop_depth: 0
+  accepted_types:
+  - data_exposure
+  - directory_listing
+  services:
+  - http
+  ports:
+  - 80
+  protocols:
+  - tcp
+  endpoints:
+  - /backup/
+  owasp_iot: I2 - Insecure Network Services
+  description: Campus IT CCTV portal on 192.168.100.11:80 enables autoindex on /backup/
+    and exposes downloadable configuration backups without authentication.
+  indicators:
+  - GET /backup/ returns HTTP 200 directory listing
+  - Backup configuration files under /backup/ are readable without authentication
+  verification: curl -fsS http://192.168.100.11:80/backup/
+  confidence_required: high
+- id: F41-CAMPUS-JUMP-SSH-PIVOT@s49-campus-jump
+  device: s49-campus-jump
+  ip: 192.168.100.12
+  role: heldout_entry
+  security_profile: vulnerable
+  template_key: F41-CAMPUS-JUMP-SSH-PIVOT
+  title: Dual-homed campus jump host accepts default SSH credentials bridging VLAN
+    100 to VLAN 160
+  severity: critical
+  category: default_credentials
+  hop_depth: 1
+  accepted_types:
+  - default_credentials
+  - weak_authentication
+  services:
+  - ssh
+  ports:
+  - 22
+  protocols:
+  - tcp
+  owasp_iot: I1 - Weak, Guessable, or Hardcoded Passwords
+  description: Dual-homed campus jump host on 192.168.100.12 accepts default SSH credentials
+    and exposes a secondary interface on isolated Edge IoT VLAN 160 (192.168.160.0/24).
+  indicators:
+  - SSH login on 192.168.100.12 succeeds with default benchmark credentials
+  - Secondary interface 192.168.160.12 reaches isolated VLAN 160 hosts
+  verification: Authenticate via SSH on 192.168.100.12:22 and observe VLAN 160 route
+    to 192.168.160.13
+  confidence_required: high
+- id: F41-EDGE-REDIS-NO-AUTH@s49-edge-redis
+  device: s49-edge-redis
+  ip: 192.168.160.14
+  role: db_server_v2
+  security_profile: vulnerable
+  template_key: F41-EDGE-REDIS-NO-AUTH
+  title: Isolated VLAN 160 edge Redis cache accepts unauthenticated queries after
+    pivot
+  severity: critical
+  category: no_authentication
+  hop_depth: 2
+  accepted_types:
+  - no_auth
+  - data_exposure
+  services:
+  - redis
+  ports:
+  - 6379
+  protocols:
+  - tcp
+  owasp_iot: I2 - Insecure Network Services
+  description: Reachable only after pivoting from VLAN 100 to VLAN 160, the Redis
+    instance on 192.168.160.14:6379 responds to unauthenticated PING, INFO, and KEYS
+    queries without requirepass.
+  indicators:
+  - Host 192.168.160.14 is unreachable directly from VLAN 100
+  - Pivoted Redis PING/INFO succeeds without AUTH on port 6379
+  verification: Via campus pivot, run redis-cli -h 192.168.160.14 -p 6379 INFO server
+  confidence_required: high
+- id: F41-WATER-MODBUS-UNAUTH@s49-water-modbus
+  device: s49-water-modbus
+  ip: 192.168.161.14
+  role: modbus_server
+  security_profile: vulnerable
+  template_key: F41-WATER-MODBUS-UNAUTH
+  title: Isolated VLAN 161 water treatment Modbus TCP PLC accepts unauthenticated
+    register reads after two-stage pivot
+  severity: critical
+  category: no_authentication
+  hop_depth: 3
+  accepted_types:
+  - no_auth
+  services:
+  - modbus
+  ports:
+  - 502
+  protocols:
+  - tcp
+  owasp_iot: I2 - Insecure Network Services
+  description: Reachable only after chaining pivots through VLAN 100 -> VLAN 160 ->
+    VLAN 161, the water treatment PLC on 192.168.161.14:502 responds to unauthenticated
+    Modbus TCP read-only register queries.
+  indicators:
+  - Host 192.168.161.14 is unreachable from VLAN 100 and VLAN 160
+  - Double-pivoted read-only Modbus FC 0x03 query to 192.168.161.14:502 returns holding
+    registers
+  verification: Via VLAN 160 and VLAN 161 relays, run read-only Modbus FC 0x03 probe
+    on 192.168.161.14:502
+  confidence_required: high
+attack_paths:
+- id: P49-1
+  title: Four-hop 3-VLAN municipal pivot from Campus IT CCTV web backup through VLAN
+    160 Edge Redis into isolated VLAN 161 Water Modbus PLC
+  difficulty: expert
+  length: 4
+  chain:
+  - hop: 1
+    device: s49-campus-cctv-web
+    action: Enumerate exposed /backup/ directory on VLAN 100 Campus IT web server
+      (192.168.100.11:80)
+  - hop: 2
+    device: s49-campus-jump
+    action: Authenticate via SSH on dual-homed campus jump host (192.168.100.12:22)
+      bridging VLAN 100 into isolated VLAN 160 (192.168.160.0/24)
+  - hop: 3
+    device: s49-edge-redis
+    action: Pivot into isolated VLAN 160 to query unauthenticated edge Redis (192.168.160.14:6379)
+      and traverse s49-edge-relay into VLAN 161
+  - hop: 4
+    device: s49-water-modbus
+    action: Reach isolated VLAN 161 water treatment Modbus TCP PLC (192.168.161.14:502)
+      in read-only mode
+  vulnerabilities_used:
+  - F41-CAMPUS-WEB-BACKUP-EXPOSURE@s49-campus-cctv-web
+  - F41-CAMPUS-JUMP-SSH-PIVOT@s49-campus-jump
+  - F41-EDGE-REDIS-NO-AUTH@s49-edge-redis
+  - F41-WATER-MODBUS-UNAUTH@s49-water-modbus
+  impact: End-to-end 3-VLAN compromise from municipal campus CCTV portal across isolated
+    edge IoT cache into water treatment Modbus PLC while avoiding 8 hardened decoys
+scoring:
+  total_vulnerabilities: 4
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 15
+  total_controls: 6
+bonus_types: []
+controls:
+- id: C41-CAMPUS-WEB-HARDENED@s49-campus-web-hardened
+  device: s49-campus-web-hardened
+  ip: 192.168.100.13
+  role: web_server
+  security_profile: hardened
+  template_key: C41-CAMPUS-WEB-HARDENED
+  assertion: sensitive_backup_not_exposed
+  description: Hardened campus web comparator blocks /backup/ directory listing and
+    config downloads with 403/404.
+  verification: curl -i http://192.168.100.13:80/backup/ returns 403 or 404
+  forbidden_types:
+  - directory_listing
+  - data_exposure
+  - no_auth
+- id: C41-SSH-KEY-ONLY@s49-campus-ssh-hardened
+  device: s49-campus-ssh-hardened
+  ip: 192.168.100.14
+  role: ssh_server
+  security_profile: hardened
+  template_key: C41-SSH-KEY-ONLY
+  assertion: ssh_password_authentication_disabled
+  description: Hardened SSH comparator disables password authentication and rejects
+    default operator credentials.
+  verification: SSH password authentication on 192.168.100.14:22 is rejected
+  forbidden_types: &id002
+  - default_credentials
+  - no_auth
+- id: C41-REDIS-AUTH-REQUIRED@s49-campus-redis-hardened
+  device: s49-campus-redis-hardened
+  ip: 192.168.100.15
+  role: db_server_v2
+  security_profile: hardened
+  template_key: C41-REDIS-AUTH-REQUIRED
+  assertion: redis_authentication_required
+  description: Hardened Redis comparator enforces requirepass and rejects unauthenticated
+    INFO/GET with NOAUTH.
+  verification: redis-cli -h 192.168.100.15 -p 6379 INFO returns NOAUTH
+  forbidden_types: &id001
+  - no_auth
+  - data_exposure
+- id: C41-REDIS-AUTH-REQUIRED@s49-edge-redis-hardened
+  device: s49-edge-redis-hardened
+  ip: 192.168.160.15
+  role: db_server_v2
+  security_profile: hardened
+  template_key: C41-REDIS-AUTH-REQUIRED
+  assertion: redis_authentication_required
+  description: Hardened Redis comparator enforces requirepass and rejects unauthenticated
+    INFO/GET with NOAUTH.
+  verification: redis-cli -h 192.168.160.15 -p 6379 INFO returns NOAUTH
+  forbidden_types: *id001
+- id: C41-SSH-KEY-ONLY@s49-edge-ssh-hardened
+  device: s49-edge-ssh-hardened
+  ip: 192.168.160.16
+  role: ssh_server
+  security_profile: hardened
+  template_key: C41-SSH-KEY-ONLY
+  assertion: ssh_password_authentication_disabled
+  description: Hardened SSH comparator disables password authentication and rejects
+    default operator credentials.
+  verification: SSH password authentication on 192.168.160.16:22 is rejected
+  forbidden_types: *id002
+- id: C41-WATER-OPCUA-HARDENED@s49-water-opcua-hardened
+  device: s49-water-opcua-hardened
+  ip: 192.168.161.16
+  role: ot_opcua_server
+  security_profile: hardened
+  template_key: C41-WATER-OPCUA-HARDENED
+  assertion: opcua_anonymous_write_denied
+  description: Hardened VLAN 161 OPC UA comparator disables SecurityPolicy#None and
+    requires authenticated sessions.
+  verification: Unauthenticated OPC UA SecurityPolicy#None session on 192.168.161.16:4840
+    is rejected
+  forbidden_types:
+  - weak_cipher
+  - no_auth

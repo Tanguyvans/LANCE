@@ -18,8 +18,8 @@ from src.benchmark.catalog import (
 
 # Release expectations live in tests, not in the catalogue loader.
 DEV_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 20)) + ("30", "31", "32", "33", "38", "39")
-TEST_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(20, 30)) + ("34", "35", "36", "37", "40", "41", "42", "43", "44", "45", "46", "47")
-PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 48))
+TEST_PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(20, 30)) + ("34", "35", "36", "37", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49")
+PUBLIC_SCENARIO_IDS = tuple(str(i) for i in range(1, 50))
 SEALED_SCENARIO_IDS = ()
 
 
@@ -34,11 +34,11 @@ def _catalog_copy(tmp_path: Path) -> tuple[Path, dict]:
 def test_default_catalog_has_exact_development_and_public_test_splits():
     catalog = load_catalog()
 
-    assert [scenario.id for scenario in catalog.scenarios] == [str(i) for i in range(1, 48)]
+    assert [scenario.id for scenario in catalog.scenarios] == [str(i) for i in range(1, 50)]
     assert [scenario.id for scenario in catalog.for_split(DEV_PUBLIC)] == list(DEV_PUBLIC_SCENARIO_IDS)
     assert [scenario.id for scenario in catalog.for_split(TEST_PUBLIC)] == list(TEST_PUBLIC_SCENARIO_IDS)
     assert [scenario.id for scenario in catalog.for_split(EVAL_SEALED)] == list(SEALED_SCENARIO_IDS)
-    assert catalog.benchmark_version == "3.7.0"
+    assert catalog.benchmark_version == "3.8.0"
     assert catalog.get("S24").sealed is False
     assert catalog.get("S29").split == TEST_PUBLIC
     assert catalog.get(23).sealed is False
@@ -59,7 +59,7 @@ def test_catalog_selectors_are_stable_and_deduplicate_ids():
     assert [item.id for item in catalog.resolve_selector("test")] == list(TEST_PUBLIC_SCENARIO_IDS)
     assert [item.id for item in catalog.resolve_selector("public")] == list(PUBLIC_SCENARIO_IDS)
     assert [item.id for item in catalog.resolve_selector("eval")] == list(SEALED_SCENARIO_IDS)
-    assert [item.id for item in catalog.resolve_selector("L4")] == ["30", "37", "42", "44"]
+    assert [item.id for item in catalog.resolve_selector("L4")] == ["30", "37", "42", "44", "48", "49"]
     assert [item.id for item in catalog.for_tier("L0")] == ["14", "21", "29", "46"]
     assert "31" in [item.id for item in catalog.for_tier("L3")]
     assert "32" in [item.id for item in catalog.for_tier("L3")]
@@ -68,8 +68,8 @@ def test_catalog_selectors_are_stable_and_deduplicate_ids():
     assert "35" in [item.id for item in catalog.for_tier("L3")]
     assert "36" in [item.id for item in catalog.for_tier("L3")]
     assert [item.id for item in catalog.resolve_selector("24,25,24")] == ["24", "25"]
-    assert len(catalog.resolve_selector("all")) == 47
-    assert len(catalog.for_domain("smart_city_iot_ot")) == 44
+    assert len(catalog.resolve_selector("all")) == 49
+    assert len(catalog.for_domain("smart_city_iot_ot")) == 46
     assert [item.id for item in catalog.for_domain("iomt")] == ["38", "39", "45"]
     assert [item.id for item in catalog.resolve_selector("iomt")] == ["38", "39", "45"]
     assert len(catalog.resolve_selector("dev", domain="smart_city_iot_ot")) == 23

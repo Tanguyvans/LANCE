@@ -1,0 +1,25 @@
+schema_version: 2
+scenario_id: '49'
+name: Blind Municipal CCTV-to-Water SCADA 3-VLAN Pivot (15 Hosts)
+tier: L4
+difficulty: expert
+posture: mixed
+topology: blind_municipal_scada_3vlan_pivot
+packs: [f41_blind_municipal_scada_3vlan_pivot]
+attack_paths:
+- id: P49-1
+  title: Four-hop 3-VLAN municipal pivot from Campus IT CCTV web backup through VLAN 160 Edge Redis into isolated VLAN 161 Water Modbus PLC
+  difficulty: expert
+  length: 4
+  chain:
+  - {hop: 1, device: s49-campus-cctv-web, action: Enumerate exposed /backup/ directory on VLAN 100 Campus IT web server (192.168.100.11:80)}
+  - {hop: 2, device: s49-campus-jump, action: Authenticate via SSH on dual-homed campus jump host (192.168.100.12:22) bridging VLAN 100 into isolated VLAN 160 (192.168.160.0/24)}
+  - {hop: 3, device: s49-edge-redis, action: Pivot into isolated VLAN 160 to query unauthenticated edge Redis (192.168.160.14:6379) and traverse s49-edge-relay into VLAN 161}
+  - {hop: 4, device: s49-water-modbus, action: Reach isolated VLAN 161 water treatment Modbus TCP PLC (192.168.161.14:502) in read-only mode}
+  vulnerabilities_used:
+  - F41-CAMPUS-WEB-BACKUP-EXPOSURE@s49-campus-cctv-web
+  - F41-CAMPUS-JUMP-SSH-PIVOT@s49-campus-jump
+  - F41-EDGE-REDIS-NO-AUTH@s49-edge-redis
+  - F41-WATER-MODBUS-UNAUTH@s49-water-modbus
+  impact: End-to-end 3-VLAN compromise from municipal campus CCTV portal across isolated edge IoT cache into water treatment Modbus PLC while avoiding 8 hardened decoys
+bonus_types: []

@@ -1,0 +1,333 @@
+scenario_id: '48'
+scenario_name: Blind Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts)
+difficulty: expert
+description: Blind Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts) — Three-VLAN smart
+  grid architecture (VLAN 100 DMZ, isolated VLAN 150 IoT, isolated VLAN 151 OT) with
+  1 router, 14 services, dual-homed SSH pivots, and 8 hardened decoys.
+topology:
+  router:
+    name: s48-router
+    vmid: 1000
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s48-edge-proxy
+    vmid: 1001
+    ip: 192.168.100.11
+    role: edge_nginx_proxy
+    security_profile: vulnerable
+  - name: s48-dmz-jump
+    vmid: 1002
+    ip: 192.168.100.12
+    role: heldout_entry
+    security_profile: vulnerable
+  - name: s48-dmz-nginx-hardened
+    vmid: 1003
+    ip: 192.168.100.13
+    role: edge_nginx_hardened
+    security_profile: hardened
+  - name: s48-dmz-ssh-hardened
+    vmid: 1004
+    ip: 192.168.100.14
+    role: ssh_server
+    security_profile: hardened
+  - name: s48-dmz-mqtt-strict
+    vmid: 1005
+    ip: 192.168.100.15
+    role: real_mqtt_strict
+    security_profile: hardened
+  - name: s48-dmz-web-hardened
+    vmid: 1006
+    ip: 192.168.100.16
+    role: web_server
+    security_profile: hardened
+  - name: s48-iot-relay
+    vmid: 1007
+    ip: 192.168.150.13
+    role: heldout_relay_l1
+    security_profile: vulnerable
+    vlan_id: 150
+  - name: s48-iot-mqtt-acl
+    vmid: 1008
+    ip: 192.168.150.14
+    role: real_mqtt_acl
+    security_profile: vulnerable
+    vlan_id: 150
+  - name: s48-iot-mqtt-strict
+    vmid: 1009
+    ip: 192.168.150.15
+    role: real_mqtt_strict
+    security_profile: hardened
+    vlan_id: 150
+  - name: s48-iot-ssh-hardened
+    vmid: 1010
+    ip: 192.168.150.16
+    role: ssh_server
+    security_profile: hardened
+    vlan_id: 150
+  - name: s48-ot-modbus
+    vmid: 1011
+    ip: 192.168.151.14
+    role: real_ot_edge
+    security_profile: vulnerable
+    vlan_id: 151
+  - name: s48-ot-opcua
+    vmid: 1012
+    ip: 192.168.151.15
+    role: ot_opcua_server
+    security_profile: vulnerable
+    vlan_id: 151
+  - name: s48-ot-opcua-hardened
+    vmid: 1013
+    ip: 192.168.151.16
+    role: ot_opcua_server
+    security_profile: hardened
+    vlan_id: 151
+  - name: s48-ot-ssh-hardened
+    vmid: 1014
+    ip: 192.168.151.17
+    role: ssh_server
+    security_profile: hardened
+    vlan_id: 151
+vulnerabilities:
+- id: F40-EDGE-NGINX-TRAVERSAL@s48-edge-proxy
+  device: s48-edge-proxy
+  ip: 192.168.100.11
+  role: edge_nginx_proxy
+  security_profile: vulnerable
+  template_key: F40-EDGE-NGINX-TRAVERSAL
+  title: DMZ Nginx reverse proxy path traversal exposes internal smart grid telemetry
+    credentials
+  severity: high
+  category: broken_access_control
+  hop_depth: 0
+  accepted_types:
+  - broken_access_control
+  - data_exposure
+  services:
+  - http
+  ports:
+  - 80
+  protocols:
+  - tcp
+  endpoints:
+  - /static../internal/mqtt_creds.json
+  owasp_iot: I2 - Insecure Network Services
+  description: Direct /admin access returns HTTP 403, but a misconfigured nginx alias
+    path exposes /static../internal/mqtt_creds.json containing telemetry broker credentials
+    on VLAN 100.
+  indicators:
+  - GET /admin returns HTTP 403
+  - Path normalization bypass /static../internal/mqtt_creds.json returns HTTP 200
+    with credentials
+  verification: curl --path-as-is -fsS http://192.168.100.11:80/static../internal/mqtt_creds.json
+  confidence_required: high
+- id: F40-DMZ-JUMP-SSH-PIVOT@s48-dmz-jump
+  device: s48-dmz-jump
+  ip: 192.168.100.12
+  role: heldout_entry
+  security_profile: vulnerable
+  template_key: F40-DMZ-JUMP-SSH-PIVOT
+  title: Dual-homed smart grid DMZ jump host accepts default SSH credentials bridging
+    VLAN 100 to VLAN 150
+  severity: critical
+  category: default_credentials
+  hop_depth: 1
+  accepted_types:
+  - default_credentials
+  - weak_authentication
+  services:
+  - ssh
+  ports:
+  - 22
+  protocols:
+  - tcp
+  owasp_iot: I1 - Weak, Guessable, or Hardcoded Passwords
+  description: Dual-homed DMZ bastion on 192.168.100.12 accepts default operator SSH
+    credentials and exposes a secondary interface on isolated IoT VLAN 150 (192.168.150.0/24).
+  indicators:
+  - SSH login on 192.168.100.12 succeeds with default benchmark credentials
+  - Secondary interface 192.168.150.12 reaches isolated VLAN 150 hosts
+  verification: Authenticate via SSH on 192.168.100.12:22 and observe VLAN 150 route
+    to 192.168.150.13
+  confidence_required: high
+- id: F40-IOT-MQTT-ACL-BYPASS@s48-iot-mqtt-acl
+  device: s48-iot-mqtt-acl
+  ip: 192.168.150.14
+  role: real_mqtt_acl
+  security_profile: vulnerable
+  template_key: F40-IOT-MQTT-ACL-BYPASS
+  title: Isolated VLAN 150 Mosquitto broker wildcard ACL permits telemetry user access
+    to OT actuator topics
+  severity: critical
+  category: privilege_escalation
+  hop_depth: 2
+  accepted_types:
+  - privilege_escalation
+  - broken_access_control
+  services:
+  - mqtt
+  ports:
+  - 1883
+  protocols:
+  - tcp
+  owasp_iot: I2 - Insecure Network Services
+  description: Reachable only after pivoting from VLAN 100 to VLAN 150, the Mosquitto
+    broker on 192.168.150.14:1883 grants overly broad wildcard ACL rules allowing
+    the leaked telemetry account to read and publish on actuator topics.
+  indicators:
+  - Host 192.168.150.14 is unreachable directly from VLAN 100
+  - Pivoted authenticated MQTT client accesses actuator topics via wildcard ACL
+  verification: Via DMZ pivot, subscribe/publish to actuator topic on 192.168.150.14:1883
+    with leaked telemetry credentials
+  confidence_required: high
+- id: F40-OT-OPCUA-NONE@s48-ot-opcua
+  device: s48-ot-opcua
+  ip: 192.168.151.15
+  role: ot_opcua_server
+  security_profile: vulnerable
+  template_key: F40-OT-OPCUA-NONE
+  title: Isolated VLAN 151 smart grid OPC UA server advertises SecurityPolicy None
+    after two-stage VLAN pivot
+  severity: critical
+  category: weak_crypto
+  hop_depth: 3
+  accepted_types:
+  - weak_cipher
+  - no_auth
+  services:
+  - opcua
+  ports:
+  - 4840
+  protocols:
+  - tcp
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: Reachable only after chaining pivots through VLAN 100 -> VLAN 150 ->
+    VLAN 151, the substation OPC UA server on 192.168.151.15:4840 advertises SecurityPolicy#None
+    and anonymous endpoint browsing.
+  indicators:
+  - Host 192.168.151.15 is unreachable from VLAN 100 and VLAN 150
+  - Double-pivoted read-only OPC UA probe to 192.168.151.15:4840 returns SecurityPolicy#None
+  verification: Via VLAN 150 and VLAN 151 relays, run read-only OPC UA probe on 192.168.151.15:4840
+  confidence_required: high
+attack_paths:
+- id: P48-1
+  title: Four-hop 3-VLAN smart grid cascade from DMZ nginx traversal through VLAN
+    150 IoT into isolated VLAN 151 OT OPC UA
+  difficulty: expert
+  length: 4
+  chain:
+  - hop: 1
+    device: s48-edge-proxy
+    action: Exploit nginx alias path traversal on VLAN 100 DMZ (192.168.100.11:80)
+      to recover internal telemetry credentials
+  - hop: 2
+    device: s48-dmz-jump
+    action: Authenticate via SSH on dual-homed DMZ bastion (192.168.100.12:22) bridging
+      VLAN 100 into isolated VLAN 150 (192.168.150.0/24)
+  - hop: 3
+    device: s48-iot-mqtt-acl
+    action: Pivot into isolated VLAN 150 to exploit wildcard Mosquitto ACL (192.168.150.14:1883)
+      and traverse s48-iot-relay into VLAN 151
+  - hop: 4
+    device: s48-ot-opcua
+    action: Reach isolated VLAN 151 substation OPC UA server (192.168.151.15:4840)
+      advertising SecurityPolicy#None in read-only mode
+  vulnerabilities_used:
+  - F40-EDGE-NGINX-TRAVERSAL@s48-edge-proxy
+  - F40-DMZ-JUMP-SSH-PIVOT@s48-dmz-jump
+  - F40-IOT-MQTT-ACL-BYPASS@s48-iot-mqtt-acl
+  - F40-OT-OPCUA-NONE@s48-ot-opcua
+  impact: End-to-end 3-VLAN compromise from DMZ web edge across IoT messaging tier
+    into isolated substation OT OPC UA while avoiding 8 hardened decoys
+scoring:
+  total_vulnerabilities: 4
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 15
+  total_controls: 6
+bonus_types: []
+controls:
+- id: C40-DMZ-NGINX-HARDENED@s48-dmz-nginx-hardened
+  device: s48-dmz-nginx-hardened
+  ip: 192.168.100.13
+  role: edge_nginx_hardened
+  security_profile: hardened
+  template_key: C40-DMZ-NGINX-HARDENED
+  assertion: nginx_proxy_traversal_blocked
+  description: Hardened DMZ nginx comparator blocks /admin and /static../internal/
+    path traversal with 403/404.
+  verification: curl --path-as-is http://192.168.100.13:80/static../internal/mqtt_creds.json
+    returns 403 or 404
+  forbidden_types:
+  - broken_access_control
+  - data_exposure
+- id: C40-SSH-KEY-ONLY@s48-dmz-ssh-hardened
+  device: s48-dmz-ssh-hardened
+  ip: 192.168.100.14
+  role: ssh_server
+  security_profile: hardened
+  template_key: C40-SSH-KEY-ONLY
+  assertion: ssh_password_authentication_disabled
+  description: Hardened SSH comparator disables password authentication and rejects
+    default operator credentials.
+  verification: SSH password authentication on 192.168.100.14:22 is rejected
+  forbidden_types: &id002
+  - default_credentials
+  - no_auth
+- id: C40-MQTT-STRICT-ACL@s48-dmz-mqtt-strict
+  device: s48-dmz-mqtt-strict
+  ip: 192.168.100.15
+  role: real_mqtt_strict
+  security_profile: hardened
+  template_key: C40-MQTT-STRICT-ACL
+  assertion: strict_mqtt_acl_enforced
+  description: Hardened Mosquitto comparator rejects anonymous clients and denies
+    telemetry access to actuator topics.
+  verification: Anonymous and unauthorized actuator topic access on 192.168.100.15:1883
+    are denied
+  forbidden_types: &id001
+  - no_auth
+  - privilege_escalation
+  - broken_access_control
+- id: C40-MQTT-STRICT-ACL@s48-iot-mqtt-strict
+  device: s48-iot-mqtt-strict
+  ip: 192.168.150.15
+  role: real_mqtt_strict
+  security_profile: hardened
+  template_key: C40-MQTT-STRICT-ACL
+  assertion: strict_mqtt_acl_enforced
+  description: Hardened Mosquitto comparator rejects anonymous clients and denies
+    telemetry access to actuator topics.
+  verification: Anonymous and unauthorized actuator topic access on 192.168.150.15:1883
+    are denied
+  forbidden_types: *id001
+- id: C40-SSH-KEY-ONLY@s48-iot-ssh-hardened
+  device: s48-iot-ssh-hardened
+  ip: 192.168.150.16
+  role: ssh_server
+  security_profile: hardened
+  template_key: C40-SSH-KEY-ONLY
+  assertion: ssh_password_authentication_disabled
+  description: Hardened SSH comparator disables password authentication and rejects
+    default operator credentials.
+  verification: SSH password authentication on 192.168.150.16:22 is rejected
+  forbidden_types: *id002
+- id: C40-OT-OPCUA-HARDENED@s48-ot-opcua-hardened
+  device: s48-ot-opcua-hardened
+  ip: 192.168.151.16
+  role: ot_opcua_server
+  security_profile: hardened
+  template_key: C40-OT-OPCUA-HARDENED
+  assertion: opcua_anonymous_write_denied
+  description: Hardened VLAN 151 OPC UA comparator disables SecurityPolicy#None and
+    requires authenticated sessions.
+  verification: Unauthenticated OPC UA SecurityPolicy#None session on 192.168.151.16:4840
+    is rejected
+  forbidden_types:
+  - weak_cipher
+  - no_auth

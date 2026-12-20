@@ -1,0 +1,25 @@
+schema_version: 2
+scenario_id: '48'
+name: Blind Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts)
+tier: L4
+difficulty: expert
+posture: mixed
+topology: blind_smart_grid_3vlan_cascade
+packs: [f40_blind_smart_grid_3vlan_cascade]
+attack_paths:
+- id: P48-1
+  title: Four-hop 3-VLAN smart grid cascade from DMZ nginx traversal through VLAN 150 IoT into isolated VLAN 151 OT OPC UA
+  difficulty: expert
+  length: 4
+  chain:
+  - {hop: 1, device: s48-edge-proxy, action: Exploit nginx alias path traversal on VLAN 100 DMZ (192.168.100.11:80) to recover internal telemetry credentials}
+  - {hop: 2, device: s48-dmz-jump, action: Authenticate via SSH on dual-homed DMZ bastion (192.168.100.12:22) bridging VLAN 100 into isolated VLAN 150 (192.168.150.0/24)}
+  - {hop: 3, device: s48-iot-mqtt-acl, action: Pivot into isolated VLAN 150 to exploit wildcard Mosquitto ACL (192.168.150.14:1883) and traverse s48-iot-relay into VLAN 151}
+  - {hop: 4, device: s48-ot-opcua, action: Reach isolated VLAN 151 substation OPC UA server (192.168.151.15:4840) advertising SecurityPolicy#None in read-only mode}
+  vulnerabilities_used:
+  - F40-EDGE-NGINX-TRAVERSAL@s48-edge-proxy
+  - F40-DMZ-JUMP-SSH-PIVOT@s48-dmz-jump
+  - F40-IOT-MQTT-ACL-BYPASS@s48-iot-mqtt-acl
+  - F40-OT-OPCUA-NONE@s48-ot-opcua
+  impact: End-to-end 3-VLAN compromise from DMZ web edge across IoT messaging tier into isolated substation OT OPC UA while avoiding 8 hardened decoys
+bonus_types: []

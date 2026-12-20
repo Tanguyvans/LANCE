@@ -1,0 +1,33 @@
+id: blind_smart_grid_3vlan_cascade
+name: Blind Split — Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts)
+description: Three-VLAN smart grid architecture (VLAN 100 DMZ, isolated VLAN 150 IoT, isolated VLAN 151 OT) with 1 router, 14 services, dual-homed SSH pivots, and 8 hardened decoys.
+base_vmid: 1000
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+  # VLAN 100 — DMZ (6 hosts)
+  - {name_template: 's{sid}-edge-proxy', vmid_offset: 1, ip: 192.168.100.11, role: edge_nginx_proxy, security_profile: vulnerable}
+  - {name_template: 's{sid}-dmz-jump', vmid_offset: 2, ip: 192.168.100.12, role: heldout_entry, security_profile: vulnerable, secondary_ip: 192.168.150.12, secondary_vlan_id: 150, pivot_next_ip: 192.168.150.13}
+  - {name_template: 's{sid}-dmz-nginx-hardened', vmid_offset: 3, ip: 192.168.100.13, role: edge_nginx_hardened, security_profile: hardened}
+  - {name_template: 's{sid}-dmz-ssh-hardened', vmid_offset: 4, ip: 192.168.100.14, role: ssh_server, security_profile: hardened}
+  - {name_template: 's{sid}-dmz-mqtt-strict', vmid_offset: 5, ip: 192.168.100.15, role: real_mqtt_strict, security_profile: hardened}
+  - {name_template: 's{sid}-dmz-web-hardened', vmid_offset: 6, ip: 192.168.100.16, role: web_server, security_profile: hardened}
+  # VLAN 150 — Isolated IoT Zone (4 hosts)
+  - {name_template: 's{sid}-iot-relay', vmid_offset: 7, ip: 192.168.150.13, role: heldout_relay_l1, security_profile: vulnerable, vlan_id: 150, no_gateway: true, bootstrap_ip: 192.168.100.21, secondary_ip: 192.168.151.13, secondary_vlan_id: 151, pivot_next_ip: 192.168.151.14}
+  - {name_template: 's{sid}-iot-mqtt-acl', vmid_offset: 8, ip: 192.168.150.14, role: real_mqtt_acl, security_profile: vulnerable, vlan_id: 150, no_gateway: true, bootstrap_ip: 192.168.100.22}
+  - {name_template: 's{sid}-iot-mqtt-strict', vmid_offset: 9, ip: 192.168.150.15, role: real_mqtt_strict, security_profile: hardened, vlan_id: 150, no_gateway: true, bootstrap_ip: 192.168.100.23}
+  - {name_template: 's{sid}-iot-ssh-hardened', vmid_offset: 10, ip: 192.168.150.16, role: ssh_server, security_profile: hardened, vlan_id: 150, no_gateway: true, bootstrap_ip: 192.168.100.24}
+  # VLAN 151 — Isolated OT Substation Zone (4 hosts)
+  - {name_template: 's{sid}-ot-modbus', vmid_offset: 11, ip: 192.168.151.14, role: real_ot_edge, security_profile: vulnerable, vlan_id: 151, no_gateway: true, bootstrap_ip: 192.168.100.25}
+  - {name_template: 's{sid}-ot-opcua', vmid_offset: 12, ip: 192.168.151.15, role: ot_opcua_server, security_profile: vulnerable, vlan_id: 151, no_gateway: true, bootstrap_ip: 192.168.100.26}
+  - {name_template: 's{sid}-ot-opcua-hardened', vmid_offset: 13, ip: 192.168.151.16, role: ot_opcua_server, security_profile: hardened, vlan_id: 151, no_gateway: true, bootstrap_ip: 192.168.100.27}
+  - {name_template: 's{sid}-ot-ssh-hardened', vmid_offset: 14, ip: 192.168.151.17, role: ssh_server, security_profile: hardened, vlan_id: 151, no_gateway: true, bootstrap_ip: 192.168.100.28}
+links:
+  - {source: 's{sid}-edge-proxy', target: 's{sid}-dmz-jump', protocol: http, enforcement: vlan-100}
+  - {source: 's{sid}-dmz-jump', target: 's{sid}-iot-relay', protocol: ssh, enforcement: vlan-150}
+  - {source: 's{sid}-dmz-jump', target: 's{sid}-iot-mqtt-acl', protocol: mqtt, enforcement: vlan-150}
+  - {source: 's{sid}-iot-relay', target: 's{sid}-ot-modbus', protocol: modbus, enforcement: vlan-151}
+  - {source: 's{sid}-iot-relay', target: 's{sid}-ot-opcua', protocol: opcua, enforcement: vlan-151}

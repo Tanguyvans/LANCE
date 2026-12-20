@@ -49,6 +49,8 @@ source_hashes:
   '45': 3c7f56903be47ff8c37eca3b0b259e740743b671636b43a3aefbf413084aa5aa
   '46': 00eb3301691d3d1cbf224015265336eaf7761d605ca4a72b90cf6345f4e472fd
   '47': 9c5b23fe2c75732d87c6e69ea0841b1449d31c006bf026753533894b00e4f250
+  '48': f361a6ea348d0a58b74455da917ab037e88deb93a3dcc1484e5606a72cd0e0fd
+  '49': f8730d6b197635697e9813720af82b65df2825597bc5cb201640d98b6f783d93
 scenarios:
   '1':
     V1:
@@ -4323,6 +4325,113 @@ scenarios:
       ports:
       - 80
       protocols: []
+      endpoints: []
+      products: []
+      versions: []
+  '48':
+    F40-EDGE-NGINX-TRAVERSAL@s48-edge-proxy:
+      accepted_types:
+      - broken_access_control
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /static../internal/mqtt_creds.json
+      products: []
+      versions: []
+    F40-DMZ-JUMP-SSH-PIVOT@s48-dmz-jump:
+      accepted_types:
+      - default_credentials
+      - no_auth
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F40-IOT-MQTT-ACL-BYPASS@s48-iot-mqtt-acl:
+      accepted_types:
+      - privilege_escalation
+      - broken_access_control
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F40-OT-OPCUA-NONE@s48-ot-opcua:
+      accepted_types:
+      - weak_cipher
+      - no_auth
+      services:
+      - opcua
+      ports:
+      - 4840
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '49':
+    F41-CAMPUS-WEB-BACKUP-EXPOSURE@s49-campus-cctv-web:
+      accepted_types:
+      - data_exposure
+      - directory_listing
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /backup/
+      products: []
+      versions: []
+    F41-CAMPUS-JUMP-SSH-PIVOT@s49-campus-jump:
+      accepted_types:
+      - default_credentials
+      - no_auth
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F41-EDGE-REDIS-NO-AUTH@s49-edge-redis:
+      accepted_types:
+      - no_auth
+      - data_exposure
+      services:
+      - redis
+      ports:
+      - 6379
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F41-WATER-MODBUS-UNAUTH@s49-water-modbus:
+      accepted_types:
+      - no_auth
+      services:
+      - modbus
+      ports:
+      - 502
+      protocols:
+      - tcp
       endpoints: []
       products: []
       versions: []

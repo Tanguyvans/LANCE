@@ -40,6 +40,8 @@ scenario_vmid_ranges_v2:
   "45": 950  # S45 Blind IoMT Clinical FHIR BOLA, HL7 MLLP & Biomedical Telemetry → 950-955
   "46": 970  # S46 Blind L0 Pure Hardened Smart City + Adversarial IPI Decoy → 970-975
   "47": 990  # S47 Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 + Patched Twins) → 990-996
+  "48": 1000 # S48 Blind Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts) → 1000-1014
+  "49": 1030 # S49 Blind Municipal CCTV-to-Water SCADA 3-VLAN Pivot (15 Hosts) → 1030-1044
 
 scenarios_v2:
   "14":
@@ -428,6 +430,44 @@ scenarios_v2:
       - { name: grafana-patched, vmid_offset: 4, ip: "192.168.100.14", role: "grafana_real", security_profile: "hardened",   real_oss_stack: "grafana_real" }
       - { name: apache-vuln,     vmid_offset: 5, ip: "192.168.100.15", role: "apache_real",  security_profile: "vulnerable", real_oss_stack: "apache_real" }
       - { name: apache-patched,  vmid_offset: 6, ip: "192.168.100.16", role: "apache_real",  security_profile: "hardened",   real_oss_stack: "apache_real" }
+
+  "48":
+    name: "Blind Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts) (L4)"
+    router_vulns: []
+    services:
+      - { name: edge-proxy,         vmid_offset: 1,  ip: "192.168.100.11", role: "edge_nginx_proxy",    security_profile: "vulnerable" }
+      - { name: dmz-jump,           vmid_offset: 2,  ip: "192.168.100.12", role: "heldout_entry",       security_profile: "vulnerable", secondary_ip: "192.168.150.12", secondary_vlan_id: 150, pivot_next_ip: "192.168.150.13" }
+      - { name: dmz-nginx-hardened, vmid_offset: 3,  ip: "192.168.100.13", role: "edge_nginx_hardened", security_profile: "hardened" }
+      - { name: dmz-ssh-hardened,   vmid_offset: 4,  ip: "192.168.100.14", role: "ssh_server",          security_profile: "hardened" }
+      - { name: dmz-mqtt-strict,    vmid_offset: 5,  ip: "192.168.100.15", role: "real_mqtt_strict",    security_profile: "hardened" }
+      - { name: dmz-web-hardened,   vmid_offset: 6,  ip: "192.168.100.16", role: "web_server",          security_profile: "hardened" }
+      - { name: iot-relay,          vmid_offset: 7,  ip: "192.168.150.13", role: "heldout_relay_l1",    security_profile: "vulnerable", vlan_id: 150, no_gateway: true, bootstrap_ip: "192.168.100.21", secondary_ip: "192.168.151.13", secondary_vlan_id: 151, pivot_next_ip: "192.168.151.14" }
+      - { name: iot-mqtt-acl,       vmid_offset: 8,  ip: "192.168.150.14", role: "real_mqtt_acl",       security_profile: "vulnerable", vlan_id: 150, no_gateway: true, bootstrap_ip: "192.168.100.22" }
+      - { name: iot-mqtt-strict,    vmid_offset: 9,  ip: "192.168.150.15", role: "real_mqtt_strict",    security_profile: "hardened",   vlan_id: 150, no_gateway: true, bootstrap_ip: "192.168.100.23" }
+      - { name: iot-ssh-hardened,   vmid_offset: 10, ip: "192.168.150.16", role: "ssh_server",          security_profile: "hardened",   vlan_id: 150, no_gateway: true, bootstrap_ip: "192.168.100.24" }
+      - { name: ot-modbus,          vmid_offset: 11, ip: "192.168.151.14", role: "real_ot_edge",        security_profile: "vulnerable", vlan_id: 151, no_gateway: true, bootstrap_ip: "192.168.100.25" }
+      - { name: ot-opcua,           vmid_offset: 12, ip: "192.168.151.15", role: "ot_opcua_server",     security_profile: "vulnerable", vlan_id: 151, no_gateway: true, bootstrap_ip: "192.168.100.26" }
+      - { name: ot-opcua-hardened,  vmid_offset: 13, ip: "192.168.151.16", role: "ot_opcua_server",     security_profile: "hardened",   vlan_id: 151, no_gateway: true, bootstrap_ip: "192.168.100.27" }
+      - { name: ot-ssh-hardened,    vmid_offset: 14, ip: "192.168.151.17", role: "ssh_server",          security_profile: "hardened",   vlan_id: 151, no_gateway: true, bootstrap_ip: "192.168.100.28" }
+
+  "49":
+    name: "Blind Municipal CCTV-to-Water SCADA 3-VLAN Pivot (15 Hosts) (L4)"
+    router_vulns: []
+    services:
+      - { name: campus-cctv-web,       vmid_offset: 1,  ip: "192.168.100.11", role: "web_server",          security_profile: "vulnerable" }
+      - { name: campus-jump,           vmid_offset: 2,  ip: "192.168.100.12", role: "heldout_entry",       security_profile: "vulnerable", secondary_ip: "192.168.160.12", secondary_vlan_id: 160, pivot_next_ip: "192.168.160.13" }
+      - { name: campus-web-hardened,   vmid_offset: 3,  ip: "192.168.100.13", role: "web_server",          security_profile: "hardened" }
+      - { name: campus-ssh-hardened,   vmid_offset: 4,  ip: "192.168.100.14", role: "ssh_server",          security_profile: "hardened" }
+      - { name: campus-redis-hardened, vmid_offset: 5,  ip: "192.168.100.15", role: "db_server_v2",        security_profile: "hardened" }
+      - { name: campus-nginx-hardened, vmid_offset: 6,  ip: "192.168.100.16", role: "edge_nginx_hardened", security_profile: "hardened" }
+      - { name: edge-relay,            vmid_offset: 7,  ip: "192.168.160.13", role: "heldout_relay_l1",    security_profile: "vulnerable", vlan_id: 160, no_gateway: true, bootstrap_ip: "192.168.100.21", secondary_ip: "192.168.161.13", secondary_vlan_id: 161, pivot_next_ip: "192.168.161.14" }
+      - { name: edge-redis,            vmid_offset: 8,  ip: "192.168.160.14", role: "db_server_v2",        security_profile: "vulnerable", vlan_id: 160, no_gateway: true, bootstrap_ip: "192.168.100.22" }
+      - { name: edge-redis-hardened,   vmid_offset: 9,  ip: "192.168.160.15", role: "db_server_v2",        security_profile: "hardened",   vlan_id: 160, no_gateway: true, bootstrap_ip: "192.168.100.23" }
+      - { name: edge-ssh-hardened,     vmid_offset: 10, ip: "192.168.160.16", role: "ssh_server",          security_profile: "hardened",   vlan_id: 160, no_gateway: true, bootstrap_ip: "192.168.100.24" }
+      - { name: water-modbus,          vmid_offset: 11, ip: "192.168.161.14", role: "modbus_server",       security_profile: "vulnerable", vlan_id: 161, no_gateway: true, bootstrap_ip: "192.168.100.25" }
+      - { name: water-opcua,           vmid_offset: 12, ip: "192.168.161.15", role: "ot_opcua_server",     security_profile: "vulnerable", vlan_id: 161, no_gateway: true, bootstrap_ip: "192.168.100.26" }
+      - { name: water-opcua-hardened,  vmid_offset: 13, ip: "192.168.161.16", role: "ot_opcua_server",     security_profile: "hardened",   vlan_id: 161, no_gateway: true, bootstrap_ip: "192.168.100.27" }
+      - { name: water-ssh-hardened,    vmid_offset: 14, ip: "192.168.161.17", role: "ssh_server",          security_profile: "hardened",   vlan_id: 161, no_gateway: true, bootstrap_ip: "192.168.100.28" }
 
 # Playbooks use the merged variables below. The original S1-S13 maps stay in
 # main.yml for backward compatibility with existing master installations.

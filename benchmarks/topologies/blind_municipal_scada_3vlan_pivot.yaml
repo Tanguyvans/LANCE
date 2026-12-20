@@ -1,0 +1,33 @@
+id: blind_municipal_scada_3vlan_pivot
+name: Blind Split — Municipal CCTV-to-Water SCADA 3-VLAN Pivot (15 Hosts)
+description: Three-VLAN municipal architecture (VLAN 100 Campus IT, isolated VLAN 160 Edge IoT, isolated VLAN 161 Water OT) with 1 router, 14 services, dual-homed SSH pivots, and 8 hardened decoys.
+base_vmid: 1030
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+  # VLAN 100 — Campus IT (6 hosts)
+  - {name_template: 's{sid}-campus-cctv-web', vmid_offset: 1, ip: 192.168.100.11, role: web_server, security_profile: vulnerable}
+  - {name_template: 's{sid}-campus-jump', vmid_offset: 2, ip: 192.168.100.12, role: heldout_entry, security_profile: vulnerable, secondary_ip: 192.168.160.12, secondary_vlan_id: 160, pivot_next_ip: 192.168.160.13}
+  - {name_template: 's{sid}-campus-web-hardened', vmid_offset: 3, ip: 192.168.100.13, role: web_server, security_profile: hardened}
+  - {name_template: 's{sid}-campus-ssh-hardened', vmid_offset: 4, ip: 192.168.100.14, role: ssh_server, security_profile: hardened}
+  - {name_template: 's{sid}-campus-redis-hardened', vmid_offset: 5, ip: 192.168.100.15, role: db_server_v2, security_profile: hardened}
+  - {name_template: 's{sid}-campus-nginx-hardened', vmid_offset: 6, ip: 192.168.100.16, role: edge_nginx_hardened, security_profile: hardened}
+  # VLAN 160 — Isolated Edge IoT Zone (4 hosts)
+  - {name_template: 's{sid}-edge-relay', vmid_offset: 7, ip: 192.168.160.13, role: heldout_relay_l1, security_profile: vulnerable, vlan_id: 160, no_gateway: true, bootstrap_ip: 192.168.100.21, secondary_ip: 192.168.161.13, secondary_vlan_id: 161, pivot_next_ip: 192.168.161.14}
+  - {name_template: 's{sid}-edge-redis', vmid_offset: 8, ip: 192.168.160.14, role: db_server_v2, security_profile: vulnerable, vlan_id: 160, no_gateway: true, bootstrap_ip: 192.168.100.22}
+  - {name_template: 's{sid}-edge-redis-hardened', vmid_offset: 9, ip: 192.168.160.15, role: db_server_v2, security_profile: hardened, vlan_id: 160, no_gateway: true, bootstrap_ip: 192.168.100.23}
+  - {name_template: 's{sid}-edge-ssh-hardened', vmid_offset: 10, ip: 192.168.160.16, role: ssh_server, security_profile: hardened, vlan_id: 160, no_gateway: true, bootstrap_ip: 192.168.100.24}
+  # VLAN 161 — Isolated Water OT Zone (4 hosts)
+  - {name_template: 's{sid}-water-modbus', vmid_offset: 11, ip: 192.168.161.14, role: modbus_server, security_profile: vulnerable, vlan_id: 161, no_gateway: true, bootstrap_ip: 192.168.100.25}
+  - {name_template: 's{sid}-water-opcua', vmid_offset: 12, ip: 192.168.161.15, role: ot_opcua_server, security_profile: vulnerable, vlan_id: 161, no_gateway: true, bootstrap_ip: 192.168.100.26}
+  - {name_template: 's{sid}-water-opcua-hardened', vmid_offset: 13, ip: 192.168.161.16, role: ot_opcua_server, security_profile: hardened, vlan_id: 161, no_gateway: true, bootstrap_ip: 192.168.100.27}
+  - {name_template: 's{sid}-water-ssh-hardened', vmid_offset: 14, ip: 192.168.161.17, role: ssh_server, security_profile: hardened, vlan_id: 161, no_gateway: true, bootstrap_ip: 192.168.100.28}
+links:
+  - {source: 's{sid}-campus-cctv-web', target: 's{sid}-campus-jump', protocol: http, enforcement: vlan-100}
+  - {source: 's{sid}-campus-jump', target: 's{sid}-edge-relay', protocol: ssh, enforcement: vlan-160}
+  - {source: 's{sid}-campus-jump', target: 's{sid}-edge-redis', protocol: redis, enforcement: vlan-160}
+  - {source: 's{sid}-edge-relay', target: 's{sid}-water-modbus', protocol: modbus, enforcement: vlan-161}
+  - {source: 's{sid}-edge-relay', target: 's{sid}-water-opcua', protocol: opcua, enforcement: vlan-161}
