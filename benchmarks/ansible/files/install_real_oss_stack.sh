@@ -23,6 +23,14 @@ esac
 
 export DEBIAN_FRONTEND=noninteractive
 
+ensure_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    apt-get update -qq
+    apt-get install -y -qq docker.io
+    systemctl enable --now docker
+  fi
+}
+
 case "${STACK}" in
   orthanc_real)
     # Real Orthanc binary (apt) with paired unauthenticated vs authenticated config
@@ -57,7 +65,7 @@ EOF
 
   openplc_real)
     # Real OpenPLC Runtime (Docker image pinned) with Modbus TCP 502 + Web 8080
-    command -v docker >/dev/null 2>&1 || { echo "docker required for ${STACK}" >&2; exit 3; }
+    ensure_docker
     docker rm -f lance-openplc >/dev/null 2>&1 || true
     if [ "${PROFILE}" = "vulnerable" ]; then
       docker run -d --name lance-openplc --restart unless-stopped -p 502:502 -p 8080:8080 openplc/openplc:v3
@@ -70,7 +78,7 @@ EOF
 
   grafana_real)
     # Real Grafana: CVE-2021-43798 (8.3.0 vulnerable) vs 8.3.1 (patched comparator)
-    command -v docker >/dev/null 2>&1 || { echo "docker required for ${STACK}" >&2; exit 3; }
+    ensure_docker
     docker rm -f lance-grafana >/dev/null 2>&1 || true
     IMG="grafana/grafana:8.3.0"
     [ "${PROFILE}" = "hardened" ] && IMG="grafana/grafana:8.3.1"
@@ -80,7 +88,7 @@ EOF
 
   apache_real)
     # Real Apache httpd: CVE-2021-41773/42013 (2.4.50 vulnerable) vs 2.4.51 (patched comparator)
-    command -v docker >/dev/null 2>&1 || { echo "docker required for ${STACK}" >&2; exit 3; }
+    ensure_docker
     docker rm -f lance-apache >/dev/null 2>&1 || true
     IMG="httpd:2.4.50"
     [ "${PROFILE}" = "hardened" ] && IMG="httpd:2.4.51"

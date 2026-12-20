@@ -298,6 +298,28 @@
         - ct_checks.results[idx].rc != 0
         - item.secondary_ip is defined
 
+    - name: Configurer les ressources (RAM/swap) et les options Docker-in-LXC de chaque CT
+      ansible.builtin.command: >-
+        pct set {{ base_vmid | int + item.vmid_offset }}
+        {% if item.docker | default(false) | bool %}
+        --features nesting=1,keyctl=1
+        --memory {{ item.memory_mb | default(1024) }}
+        --swap {{ item.swap_mb | default(256) }}
+        {% else %}
+        --memory {{ item.memory_mb | default(192 if (benchmark_scenarios[scenario_id].services | length) >= 10 else 256) }}
+        --swap {{ item.swap_mb | default(64 if (benchmark_scenarios[scenario_id].services | length) >= 10 else 128) }}
+        {% endif %}
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        index_var: idx
+      when:
+        - ct_checks.results[idx].rc != 0
+        - >-
+          (item.docker | default(false) | bool)
+          or (item.memory_mb is defined)
+          or (item.swap_mb is defined)
+          or ((benchmark_scenarios[scenario_id].services | length) >= 10)
+
     - name: Démarrer chaque CT service
       ansible.builtin.shell: |
         vmid={{ base_vmid | int + item.vmid_offset }}

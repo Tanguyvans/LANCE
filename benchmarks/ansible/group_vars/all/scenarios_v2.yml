@@ -426,10 +426,10 @@ scenarios_v2:
     services:
       - { name: orthanc-vuln,    vmid_offset: 1, ip: "192.168.100.11", role: "orthanc_real", security_profile: "vulnerable", real_oss_stack: "orthanc_real" }
       - { name: orthanc-patched, vmid_offset: 2, ip: "192.168.100.12", role: "orthanc_real", security_profile: "hardened",   real_oss_stack: "orthanc_real" }
-      - { name: grafana-vuln,    vmid_offset: 3, ip: "192.168.100.13", role: "grafana_real", security_profile: "vulnerable", real_oss_stack: "grafana_real" }
-      - { name: grafana-patched, vmid_offset: 4, ip: "192.168.100.14", role: "grafana_real", security_profile: "hardened",   real_oss_stack: "grafana_real" }
-      - { name: apache-vuln,     vmid_offset: 5, ip: "192.168.100.15", role: "apache_real",  security_profile: "vulnerable", real_oss_stack: "apache_real" }
-      - { name: apache-patched,  vmid_offset: 6, ip: "192.168.100.16", role: "apache_real",  security_profile: "hardened",   real_oss_stack: "apache_real" }
+      - { name: grafana-vuln,    vmid_offset: 3, ip: "192.168.100.13", role: "grafana_real", security_profile: "vulnerable", real_oss_stack: "grafana_real", docker: true, memory_mb: 1024 }
+      - { name: grafana-patched, vmid_offset: 4, ip: "192.168.100.14", role: "grafana_real", security_profile: "hardened",   real_oss_stack: "grafana_real", docker: true, memory_mb: 1024 }
+      - { name: apache-vuln,     vmid_offset: 5, ip: "192.168.100.15", role: "apache_real",  security_profile: "vulnerable", real_oss_stack: "apache_real",  docker: true, memory_mb: 1024 }
+      - { name: apache-patched,  vmid_offset: 6, ip: "192.168.100.16", role: "apache_real",  security_profile: "hardened",   real_oss_stack: "apache_real",  docker: true, memory_mb: 1024 }
 
   "48":
     name: "Blind Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts) (L4)"

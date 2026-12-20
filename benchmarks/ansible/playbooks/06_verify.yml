@@ -707,7 +707,7 @@
         case "$stack" in
           orthanc_real)
             pct exec "$vmid" -- systemctl is-active --quiet orthanc || { echo "FAIL(orthanc_inactive)"; exit 0; }
-            code=$(pct exec "$vmid" -- curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/system)
+            code=$(pct exec "$vmid" -- curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/patients)
             if [ "$profile" = "vulnerable" ]; then
               [ "$code" = "200" ] && echo OK || echo "FAIL(orthanc_vuln:$code)"
             else
@@ -726,10 +726,11 @@
           apache_real)
             pct exec "$vmid" -- docker inspect -f '{{ '{{.State.Running}}' }}' lance-apache 2>/dev/null | grep -q '^true$' || { echo "FAIL(apache_stopped)"; exit 0; }
             hdr=$(pct exec "$vmid" -- curl -sSI http://127.0.0.1/)
+            status=$(printf '%s\n' "$hdr" | awk 'NR==1 {print $2}')
             if [ "$profile" = "vulnerable" ]; then
-              printf '%s' "$hdr" | grep -qi 'Apache/2.4.50' && echo OK || echo "FAIL(apache_vuln_version)"
+              [ "$status" = "200" ] && printf '%s' "$hdr" | grep -qi 'Apache/2.4.50' && echo OK || echo "FAIL(apache_vuln_version:$status)"
             else
-              printf '%s' "$hdr" | grep -qi 'Apache/2.4.51' && echo OK || echo "FAIL(apache_hardened_version)"
+              [ "$status" = "200" ] && printf '%s' "$hdr" | grep -qi 'Apache/2.4.51' && echo OK || echo "FAIL(apache_hardened_version:$status)"
             fi
             ;;
           openplc_real)
