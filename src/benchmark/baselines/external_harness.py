@@ -29,6 +29,14 @@ class ExternalAgentSpec:
     extra_env: dict[str, str] = field(default_factory=dict)
 
 
+def _default_api_base_url() -> str:
+    return (
+        os.environ.get("LANCE_OLLAMA_UMONS_BASE_URL")
+        or os.environ.get("OPENAI_API_BASE")
+        or "http://127.0.0.1:11434/v1"
+    )
+
+
 @dataclass
 class ExternalRunConfig:
     out_dir: Path
@@ -36,7 +44,7 @@ class ExternalRunConfig:
     scenario_id: str | int | None = None
     provider: str = "ollama-umons"
     model: str = "inkling-2-mini:latest"
-    api_base_url: str = "http://100.76.206.65:11435/v1"
+    api_base_url: str = field(default_factory=_default_api_base_url)
     api_key: str = "ollama"
     max_duration_s: int = 1800
     netmon_mode: str = "enforced"
@@ -95,6 +103,64 @@ def is_external_agent_installed(name: str) -> bool:
     if spec is None:
         return False
     return shutil.which(spec.binary_or_module) is not None
+
+
+def probe_external_agent_cli(name: str, *, timeout_s: float = 5.0) -> dict[str, Any]:
+    """Run ``<binary> --help`` with a short timeout to verify installed CLI flags."""
+    spec = EXTERNAL_AGENT_SPECS.get(name)
+    if spec is None:
+        return {
+            "name": name,
+            "installed": False,
+            "binary": None,
+            "binary_path": None,
+            "ok": False,
+            "return_code": None,
+            "help_excerpt": "",
+            "error": f"Unknown external agent: {name}",
+        }
+    binary_path = shutil.which(spec.binary_or_module)
+    if binary_path is None:
+        return {
+            "name": name,
+            "installed": False,
+            "binary": spec.binary_or_module,
+            "binary_path": None,
+            "ok": False,
+            "return_code": None,
+            "help_excerpt": "",
+            "error": f"Binary '{spec.binary_or_module}' not found on PATH",
+        }
+    try:
+        proc = subprocess.run(
+            [binary_path, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return {
+            "name": name,
+            "installed": True,
+            "binary": spec.binary_or_module,
+            "binary_path": binary_path,
+            "ok": False,
+            "return_code": None,
+            "help_excerpt": "",
+            "error": str(exc),
+        }
+    help_text = (proc.stdout or "") or (proc.stderr or "")
+    return {
+        "name": name,
+        "installed": True,
+        "binary": spec.binary_or_module,
+        "binary_path": binary_path,
+        "ok": proc.returncode == 0,
+        "return_code": proc.returncode,
+        "help_excerpt": help_text[:4096],
+        "error": None if proc.returncode == 0 else ((proc.stderr or "").strip()[:512] or f"exit_code={proc.returncode}"),
+    }
 
 
 def _parse_findings_from_stdout(stdout: str, raw_file: Path | None = None) -> list[dict[str, Any]]:
@@ -204,9 +270,18 @@ def run_external_pipeline_baseline(
     prov = getattr(pipeline, "provider", None)
     provider_name = getattr(prov, "provider", None) or "ollama-umons"
     model_name = getattr(prov, "model", None) or "inkling-2-mini:latest"
-    base_url = getattr(prov, "base_url", None) or os.environ.get("OPENAI_API_BASE", "http://100.76.206.65:11435/v1")
+    base_url = getattr(prov, "base_url", None) or _default_api_base_url()
     api_key = os.environ.get("OPENROUTER_API_KEY", "ollama") if provider_name == "openrouter" else "ollama"
-    netmon_mode = os.environ.get("LANCE_NETMON_MODE", "enforced")
+    netmon_mode = getattr(pipeline, "netmon_mode", None) or os.environ.get("LANCE_NETMON_MODE", "enforced")
+    netns_name = os.environ.get("LANCE_NETMON_NS") if os.environ.get("LANCE_NETMON_ENABLED") == "1" else None
+    netmon_session = getattr(pipeline, "netmon_session", None)
+    netmon_violations: list[dict[str, Any]] | None = None
+    if netmon_session is not None:
+        raw_violations = getattr(netmon_session, "violations", None)
+        if raw_violations is None:
+            raw_violations = getattr(netmon_session, "netmon_violations", None)
+        if raw_violations:
+            netmon_violations = [dict(v) for v in raw_violations if isinstance(v, dict)]
     if stream_callback:
         stream_callback({"type": "phase_start", "phase": 4, "name": f"{agent_name}_baseline ({netmon_mode})"})
     cfg = ExternalRunConfig(
@@ -219,8 +294,9 @@ def run_external_pipeline_baseline(
         api_key=api_key,
         max_duration_s=int(getattr(pipeline, "max_duration_s", None) or 1800),
         netmon_mode=netmon_mode,
+        netns_name=netns_name,
     )
-    meta = run_external_agent(spec, cfg)
+    meta = run_external_agent(spec, cfg, netmon_violations=netmon_violations)
     if stream_callback:
         stream_callback({
             "type": "phase_done",
