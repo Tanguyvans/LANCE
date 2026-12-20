@@ -1,7 +1,7 @@
 # Cadrage scientifique de l'article Paper 1 (Angle Système + Évaluation, USENIX Security / NDSS)
 
 - **Question :** Quelle est la contribution scientifique réellement inédite de LANCE + IoTChainBench face à la littérature 2024–2026, quel angle éditorial retenir pour le premier article, et quels jalons techniques/expérimentaux doivent être verrouillés avant le gel de code (*code freeze*) ?
-- **Statut :** `actif`
+- **Statut :** `remplacé` → [Audit critique des contributions scientifiques & Plan des 4 ruptures (2026-12-20)](../2026-12-20_1942_audit_critique_contributions_et_plan_ruptures/README.md) (revu le 2026-12-20 19:42 UTC+01:00)
 - **Date d'ouverture :** 2026-12-19 01:07 (Europe/Brussels, UTC+01:00)
 - **Dernière révision :** 2026-12-19 18:50 (Europe/Brussels, UTC+01:00)
 - **Travaux antérieurs :**
