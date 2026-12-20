@@ -1,0 +1,37 @@
+#!/usr/sbin/nft -f
+# Fail-closed nftables TPROXY ruleset for nato-master (lance-agent -> lance-mon).
+# Redirects all TCP/UDP from veth-lmon to local L7 monitor ports and drops unlisted egress.
+
+table inet lance_netmon
+delete table inet lance_netmon
+
+table inet lance_netmon {
+    set allowed_cidrs {
+        type ipv4_addr
+        flags interval
+        elements = { 192.168.100.0/24, 192.168.142.0/24, 192.168.144.0/24 }
+    }
+
+    set monitored_tcp_ports {
+        type inet_service
+        elements = { 80, 104, 502, 1502, 1883, 2575, 4242, 4840, 5020, 8042, 8080, 11112 }
+    }
+
+    set monitored_udp_ports {
+        type inet_service
+        elements = { 5683, 47808 }
+    }
+
+    chain prerouting {
+        type filter hook prerouting priority mangle; policy accept;
+        iifname "veth-lmon" ip daddr != @allowed_cidrs counter drop
+        iifname "veth-lmon" tcp dport @monitored_tcp_ports meta mark set 1 tproxy ip to 127.0.0.1:19443 accept
+        iifname "veth-lmon" udp dport @monitored_udp_ports meta mark set 1 tproxy ip to 127.0.0.1:19444 accept
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+        # Fail-closed: no direct forwarding out of lance-agent bypassing lance-mon
+        iifname "veth-lmon" counter drop
+    }
+}
