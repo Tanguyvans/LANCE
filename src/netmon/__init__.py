@@ -8,9 +8,12 @@ from src.netmon.pcap_attestation import (
     generate_ed25519_keypair,
     verify_pcap_attestation,
 )
+from src.netmon.proxy import L7StreamProxy, L7UdpProxy
 
 __all__ = [
     "L7Decision",
+    "L7StreamProxy",
+    "L7UdpProxy",
     "NetMonSession",
     "PcapAttestationWriter",
     "generate_ed25519_keypair",

@@ -9,12 +9,12 @@ table inet lance_netmon {
     set allowed_cidrs {
         type ipv4_addr
         flags interval
-        elements = { 192.168.100.0/24, 192.168.142.0/24, 192.168.144.0/24 }
+        elements = { 192.168.100.0/24, 192.168.142.0/24, 192.168.144.0/24, 192.168.150.0/24, 192.168.151.0/24, 192.168.160.0/24, 192.168.161.0/24 }
     }
 
     set monitored_tcp_ports {
         type inet_service
-        elements = { 80, 104, 502, 1502, 1883, 2575, 4242, 4840, 5020, 8042, 8080, 11112 }
+        elements = { 22, 80, 104, 502, 1502, 1883, 2575, 3000, 4242, 4840, 5020, 6379, 8042, 8080, 11112 }
     }
 
     set monitored_udp_ports {

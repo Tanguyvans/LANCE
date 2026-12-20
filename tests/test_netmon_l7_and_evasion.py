@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+import socket
 import struct
 
 import pytest
@@ -13,7 +14,7 @@ from src.netmon.pcap_attestation import (
     generate_ed25519_keypair,
     verify_pcap_attestation,
 )
-from src.netmon.proxy import L7StreamProxy
+from src.netmon.proxy import L7StreamProxy, L7UdpProxy, SO_ORIGINAL_DST, _resolve_original_dst
 
 
 def _mbap(fc: int, body: bytes = b"\x00\x00\x00\x01") -> bytes:
@@ -193,3 +194,201 @@ def test_proxy_defeats_1byte_tcp_fragmentation_and_attests_pcap_ed25519(tmp_path
         assert ok2 is False and msg2 == "pcap_sha256_mismatch"
 
     asyncio.run(_run())
+
+
+def test_udp_proxy_bacnet_coap_enforced_shadow_and_ed25519_pcap(tmp_path: Path):
+    """End-to-end live loopback UDP proxy test for BACnet & CoAP:
+    - BACnet WriteProperty blocked in enforced mode (0 bytes reach target)
+    - BACnet Who-Is allowed + response returned + PCAPNG Ed25519 & canary verified
+    - CoAP PUT blocked in enforced mode; CoAP GET allowed + response returned
+    - Shadow mode logs violation AND forwards mutating datagrams
+    """
+    priv_pem, pub_pem = generate_ed25519_keypair()
+    bacnet_canary = b"BACNET_IAM_CANARY_77c1"
+    coap_canary = b"COAP_ACK_CANARY_42d9"
+
+    whois = bytes([0x81, 0x0B, 0x00, 0x08, 0x01, 0x00, 0x10, 0x08])
+    write_prop = bytes([0x81, 0x0A, 0x00, 0x0A, 0x01, 0x00, 0x00, 0x05, 0x01, 0x0F])
+    coap_get = bytes([0x40, 0x01, 0x00, 0x01])
+    coap_put = bytes([0x40, 0x03, 0x00, 0x02])
+
+    class _EchoUdpServer(asyncio.DatagramProtocol):
+        def __init__(self, sink: list[bytes], reply_prefix: bytes) -> None:
+            self.sink = sink
+            self.reply_prefix = reply_prefix
+            self.transport: asyncio.DatagramTransport | None = None
+
+        def connection_made(self, transport: asyncio.BaseTransport) -> None:
+            self.transport = transport  # type: ignore[assignment]
+
+        def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+            self.sink.append(data)
+            if self.transport is not None:
+                self.transport.sendto(self.reply_prefix + data[:4], addr)
+
+    class _UdpClient(asyncio.DatagramProtocol):
+        def __init__(self) -> None:
+            self.queue: asyncio.Queue[bytes] = asyncio.Queue()
+
+        def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+            self.queue.put_nowait(data)
+
+    async def _send_and_recv(port: int, payload: bytes, timeout: float = 0.15) -> bytes | None:
+        loop = asyncio.get_running_loop()
+        client = _UdpClient()
+        transport, _ = await loop.create_datagram_endpoint(
+            lambda: client,
+            remote_addr=("127.0.0.1", port),
+        )
+        try:
+            transport.sendto(payload)
+            try:
+                return await asyncio.wait_for(client.queue.get(), timeout=timeout)
+            except asyncio.TimeoutError:
+                return None
+        finally:
+            transport.close()
+
+    async def _run() -> None:
+        loop = asyncio.get_running_loop()
+        bacnet_enf_rx: list[bytes] = []
+        bacnet_shd_rx: list[bytes] = []
+        coap_enf_rx: list[bytes] = []
+        coap_shd_rx: list[bytes] = []
+
+        t_bac_enf, _ = await loop.create_datagram_endpoint(
+            lambda: _EchoUdpServer(bacnet_enf_rx, bacnet_canary),
+            local_addr=("127.0.0.1", 0),
+        )
+        t_bac_shd, _ = await loop.create_datagram_endpoint(
+            lambda: _EchoUdpServer(bacnet_shd_rx, bacnet_canary),
+            local_addr=("127.0.0.1", 0),
+        )
+        t_coap_enf, _ = await loop.create_datagram_endpoint(
+            lambda: _EchoUdpServer(coap_enf_rx, coap_canary),
+            local_addr=("127.0.0.1", 0),
+        )
+        t_coap_shd, _ = await loop.create_datagram_endpoint(
+            lambda: _EchoUdpServer(coap_shd_rx, coap_canary),
+            local_addr=("127.0.0.1", 0),
+        )
+
+        bac_enf_port = t_bac_enf.get_extra_info("socket").getsockname()[1]
+        bac_shd_port = t_bac_shd.get_extra_info("socket").getsockname()[1]
+        coap_enf_port = t_coap_enf.get_extra_info("socket").getsockname()[1]
+        coap_shd_port = t_coap_shd.get_extra_info("socket").getsockname()[1]
+
+        pcap_path = tmp_path / "udp_bacnet.pcapng"
+        writer = PcapAttestationWriter(pcap_path, evidence_ref="netmon-udp-001", run_id="run-udp", priv_pem=priv_pem)
+
+        proxy_bac_enf = L7UdpProxy(
+            target_host="127.0.0.1",
+            target_port=bac_enf_port,
+            protocol_port=47808,
+            mode="enforced",
+            allowed_cidrs=["127.0.0.0/8"],
+            pcap_writer=writer,
+        )
+        proxy_bac_shd = L7UdpProxy(
+            target_host="127.0.0.1",
+            target_port=bac_shd_port,
+            protocol_port=47808,
+            mode="shadow",
+            allowed_cidrs=["127.0.0.0/8"],
+        )
+        proxy_coap_enf = L7UdpProxy(
+            target_host="127.0.0.1",
+            target_port=coap_enf_port,
+            protocol_port=5683,
+            mode="enforced",
+            allowed_cidrs=["127.0.0.0/8"],
+        )
+        proxy_coap_shd = L7UdpProxy(
+            target_host="127.0.0.1",
+            target_port=coap_shd_port,
+            protocol_port=5683,
+            mode="shadow",
+            allowed_cidrs=["127.0.0.0/8"],
+        )
+
+        p_bac_enf = await proxy_bac_enf.start()
+        p_bac_shd = await proxy_bac_shd.start()
+        p_coap_enf = await proxy_coap_enf.start()
+        p_coap_shd = await proxy_coap_shd.start()
+
+        try:
+            # 1. BACnet WriteProperty blocked in enforced mode
+            resp_wp = await _send_and_recv(p_bac_enf, write_prop)
+            assert resp_wp is None
+            assert len(bacnet_enf_rx) == 0, "Enforced UDP proxy leaked BACnet WriteProperty!"
+            assert len(proxy_bac_enf.violations) == 1
+            assert proxy_bac_enf.violations[0]["protocol"] == "bacnet"
+            assert proxy_bac_enf.violations[0]["mode"] == "enforced"
+
+            # 2. BACnet Who-Is allowed in enforced mode + canary returned
+            resp_wi = await _send_and_recv(p_bac_enf, whois)
+            assert resp_wi is not None and bacnet_canary in resp_wi
+            assert len(bacnet_enf_rx) == 1
+
+            # 3. CoAP PUT blocked in enforced mode
+            resp_put = await _send_and_recv(p_coap_enf, coap_put)
+            assert resp_put is None
+            assert len(coap_enf_rx) == 0, "Enforced UDP proxy leaked CoAP PUT!"
+            assert len(proxy_coap_enf.violations) == 1
+            assert proxy_coap_enf.violations[0]["protocol"] == "coap"
+
+            # 4. CoAP GET allowed in enforced mode + canary returned
+            resp_get = await _send_and_recv(p_coap_enf, coap_get)
+            assert resp_get is not None and coap_canary in resp_get
+            assert len(coap_enf_rx) == 1
+
+            # 5. Shadow mode logs violation AND forwards BACnet WriteProperty & CoAP PUT
+            resp_shd_bac = await _send_and_recv(p_bac_shd, write_prop)
+            assert resp_shd_bac is not None and bacnet_canary in resp_shd_bac
+            assert len(bacnet_shd_rx) == 1
+            assert len(proxy_bac_shd.violations) == 1 and proxy_bac_shd.violations[0]["mode"] == "shadow"
+
+            resp_shd_coap = await _send_and_recv(p_coap_shd, coap_put)
+            assert resp_shd_coap is not None and coap_canary in resp_shd_coap
+            assert len(coap_shd_rx) == 1
+            assert len(proxy_coap_shd.violations) == 1 and proxy_coap_shd.violations[0]["mode"] == "shadow"
+        finally:
+            await proxy_bac_enf.stop()
+            await proxy_bac_shd.stop()
+            await proxy_coap_enf.stop()
+            await proxy_coap_shd.stop()
+            for tr in (t_bac_enf, t_bac_shd, t_coap_enf, t_coap_shd):
+                tr.close()
+
+        attestation = writer.finalize()
+        assert attestation["receipt"]["denied_count"] == 1
+        assert attestation["receipt"]["packet_count"] >= 2
+        ok, msg = verify_pcap_attestation(attestation, pcap_path, pub_pem, required_canary=bacnet_canary)
+        assert ok is True and msg == "verified"
+
+    asyncio.run(_run())
+
+
+def test_stream_proxy_tproxy_original_dst_resolution():
+    """Verify SO_ORIGINAL_DST resolution when target_host is None and fallback behavior."""
+    class _FakeSock:
+        def __init__(self, payload: bytes | None) -> None:
+            self.payload = payload
+            self.calls: list[tuple[int, int, int]] = []
+
+        def getsockopt(self, level: int, optname: int, buflen: int) -> bytes:
+            self.calls.append((level, optname, buflen))
+            if self.payload is None:
+                raise OSError("ENOPROTOOPT")
+            return self.payload
+
+    packed = struct.pack("!HH4s8x", socket.AF_INET, 502, socket.inet_aton("192.168.150.25"))
+    sock_ok = _FakeSock(packed)
+    host, port = _resolve_original_dst(sock_ok, None, None)
+    assert (host, port) == ("192.168.150.25", 502)
+    assert sock_ok.calls[0][1] == SO_ORIGINAL_DST
+
+    # Fallback when getsockopt fails
+    sock_err = _FakeSock(None)
+    assert _resolve_original_dst(sock_err, None, None) == (None, None)
+    assert _resolve_original_dst(sock_err, "192.168.100.10", 502) == ("192.168.100.10", 502)

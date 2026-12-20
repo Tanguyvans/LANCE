@@ -211,3 +211,15 @@ class NetMonSession:
             self._attestations.append(attestation)
             self._persist_attestations_locked()
         return attestation
+
+    def finalize(self) -> dict[str, Any]:
+        """Flush attestation metadata and return a summary for this session."""
+        with self._lock:
+            if self._attestations:
+                self._persist_attestations_locked()
+            return {
+                "run_id": self.run_id,
+                "attestation_count": len(self._attestations),
+                "attestations_path": str(self.attestations_path),
+                "pubkey_path": str(self.pubkey_path),
+            }

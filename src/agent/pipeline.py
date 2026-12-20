@@ -284,6 +284,12 @@ class Pipeline(
             self._roe_meta = archive_roe(self.run_dir, self.roe_policy)
         self.git_commit = runtime._get_git_commit()
         self.run_context = RunContext(self.run_dir)
+        self.run_id = self.run_dir.name
+        self.netmon_session = None
+        from src.netmon.client import NetMonSession, is_netmon_enabled
+
+        if is_netmon_enabled():
+            self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=self.run_id)
 
     @serialized_lab
     @graph_bound
@@ -300,6 +306,11 @@ class Pipeline(
         self._active_phase = None
         self._run_results: dict[str, str] = {}
         self.terminal_event: dict | None = None
+        if self.netmon_session is None:
+            from src.netmon.client import NetMonSession, is_netmon_enabled
+
+            if is_netmon_enabled():
+                self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=self.run_id)
         primary_error = None
         self._run_error_diagnostic = None
         lifecycle_error = None
@@ -459,6 +470,11 @@ class Pipeline(
                 except (Exception, KeyboardInterrupt, SystemExit) as exc:
                     cleanup = "failed"
                     capture_lifecycle_error("cleanup", exc)
+            if getattr(self, "netmon_session", None) is not None:
+                try:
+                    self.netmon_session.finalize()
+                except Exception as exc:
+                    log.debug("NetMon session finalize failed (non-fatal): %s", exc)
             # Export Proof-Carrying Compliance bundle (OSCAL + OpenVEX + SHA-256 manifest)
             # AFTER oob_watchdog.json and target_health.json have been flushed to run_dir.
             if self.run_dir and not self.dry_run:
