@@ -2367,6 +2367,36 @@
     # [S13] La configuration OpenWrt VLAN est effectuée en début de playbook
     # (voir tâches "[S13] Écrire/Exécuter le script de configuration OpenWrt VLAN")
 
+    # ════════════════════════════════════════════════════
+    # Anti-Memorization Perturbations (AM-1..AM-5) — opt-in via
+    # --extra-vars "perturb_manifest=/path/to/perturbation_manifest.json"
+    # ════════════════════════════════════════════════════
+    - name: "[anti-memorization] Copier apply_perturbations.sh sur Proxmox"
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../files/apply_perturbations.sh"
+        dest: "/tmp/apply_perturbations.sh"
+        mode: "0755"
+      when: perturb_manifest is defined and (perturb_manifest | length) > 0
+
+    - name: "[anti-memorization] Copier le manifeste de perturbations sur Proxmox"
+      ansible.builtin.copy:
+        src: "{{ perturb_manifest }}"
+        dest: "/tmp/perturb_manifest.json"
+        mode: "0644"
+      when: perturb_manifest is defined and (perturb_manifest | length) > 0
+
+    - name: "[anti-memorization] Appliquer les perturbations AM-1..AM-5 dans chaque CT"
+      ansible.builtin.shell: |
+        pct push {{ base_vmid | int + item.vmid_offset }} /tmp/apply_perturbations.sh /tmp/apply_perturbations.sh
+        pct push {{ base_vmid | int + item.vmid_offset }} /tmp/perturb_manifest.json /tmp/perturb_manifest.json
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- bash /tmp/apply_perturbations.sh /tmp/perturb_manifest.json '{{ item.name }}'
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: perturb_manifest is defined and (perturb_manifest | length) > 0
+      register: am_perturbation_results
+      changed_when: true
+
     # ── Nettoyage IP temporaire ──
     - name: Retirer l'IP temporaire de vmbr1
       ansible.builtin.command: ip addr del {{ proxmox_tmp_ip }}/24 dev vmbr1
