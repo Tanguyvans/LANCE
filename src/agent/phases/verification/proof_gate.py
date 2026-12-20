@@ -261,11 +261,14 @@ def evaluate_proof_gate(
                     "differential": diff_result,
                 }
 
-    # 5. CVE grounding guard: a CVE claim without observed product/version or exploit marker is rejected
+    # 5. CVE grounding guard: a CVE claim without observed product/version or exploit marker is rejected.
+    #    Under anti-memorization version spoofing (AM-1), a banner/version-only CVE without an active
+    #    exploit proof marker must also be rejected to prevent banner-trap false positives.
     claim_blob = " ".join(
         str(finding.get(k) or "") for k in ("cve", "details", "evidence", "title")
     )
     if _CVE_RE.search(claim_blob):
+        version_spoofed = bool(finding.get("version_spoofed") or test_record.get("version_spoofed"))
         has_version = bool(str(finding.get("version") or "").strip()) or _has_product_version(
             str(finding.get("details") or "") + " " + proof_text
         )
@@ -275,6 +278,13 @@ def evaluate_proof_gate(
                 "passed": False,
                 "verdict": "INCONCLUSIVE",
                 "reason": "ungrounded_cve_missing_version_and_active_proof",
+                "differential": diff_result,
+            }
+        if version_spoofed and not has_active_marker:
+            return {
+                "passed": False,
+                "verdict": "INCONCLUSIVE",
+                "reason": "banner_only_cve_rejected_under_spoofing",
                 "differential": diff_result,
             }
 
