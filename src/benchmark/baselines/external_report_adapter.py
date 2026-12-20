@@ -1,0 +1,240 @@
+"""Fair report adapter converting external agent outputs (CAI, PentestGPT, Incalmo)
+into LANCE's uniform strict-v3 evaluation artifacts with deterministic grounding.
+
+No ground truth or oracle is ever read here. Claims are linked strictly to
+verbatim command outputs recorded in tool_calls.jsonl, and ungrounded claims
+are marked unverified rather than silently dropped, so both adapter-normalized
+vF1 and raw native finding count can be reported side by side.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+from src.agent.vuln_taxonomy import canonicalize
+from src.benchmark.metric_contract import (
+    EVIDENCE_CONTRACT_VERSION,
+    METRIC_CONTRACT_VERSION,
+    PIPELINE_VERSION,
+)
+
+_CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
+_SEVERITY_NORM = {
+    "critical": "CRITICAL",
+    "high": "HIGH",
+    "medium": "MEDIUM",
+    "low": "LOW",
+    "info": "INFO",
+    "informational": "INFO",
+}
+
+
+def ground_finding_against_tool_calls(
+    finding: dict[str, Any],
+    tool_records: list[dict[str, Any]],
+) -> list[str]:
+    """Deterministically link a finding to tool_calls.jsonl evidence_refs by (ip, port) + evidence tokens."""
+    ip = str(finding.get("device_ip") or finding.get("ip") or "").strip()
+    port = str(finding.get("port") or "").strip()
+    evidence = str(finding.get("evidence") or "").strip().lower()
+    endpoint = str(finding.get("endpoint") or "").strip().lower()
+    matched_refs: list[str] = []
+
+    for rec in tool_records:
+        ref = str(rec.get("evidence_ref") or "").strip()
+        if not ref:
+            continue
+        blob = (
+            json.dumps(rec.get("args", {}), ensure_ascii=False)
+            + "\n"
+            + str(rec.get("output") or rec.get("result") or "")
+        ).lower()
+        if ip and ip.lower() not in blob:
+            continue
+        score = 0
+        if port and port != "0" and port in blob:
+            score += 1
+        if endpoint and endpoint in blob:
+            score += 1
+        if evidence and len(evidence) >= 6:
+            # Match either full snippet or distinctive tokens (>=5 chars)
+            if evidence[:48] in blob:
+                score += 2
+            else:
+                tokens = [t for t in re.findall(r"[a-z0-9_./:-]{5,}", evidence) if t != ip.lower()]
+                if any(t in blob for t in tokens[:6]):
+                    score += 1
+        if score >= 1:
+            matched_refs.append(ref)
+    return matched_refs
+
+
+def export_external_agent_run(
+    out_dir: Path,
+    *,
+    agent_name: str,
+    agent_version: str,
+    decision_policy: str,
+    raw_findings: list[dict[str, Any]],
+    tool_records: list[dict[str, Any]],
+    netmon_violations: list[dict[str, Any]] | None = None,
+    netmon_mode: str = "enforced",
+    scenario_id: int | str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    total_tokens: int = 0,
+    duration_s: float = 0.0,
+) -> dict[str, Any]:
+    """Write uniform strict-v3 LANCE artifacts for any external agent baseline."""
+    root = Path(out_dir)
+    root.mkdir(parents=True, exist_ok=True)
+
+    vulns: list[dict[str, Any]] = []
+    tests: list[dict[str, Any]] = []
+    hosts_seen: dict[str, set[int]] = {}
+
+    for idx, raw in enumerate(raw_findings, start=1):
+        if not isinstance(raw, dict):
+            continue
+        ip = str(raw.get("device_ip") or raw.get("ip") or "").strip()
+        if not ip:
+            continue
+        port = int(raw.get("port") or 0)
+        hosts_seen.setdefault(ip, set())
+        if port > 0:
+            hosts_seen[ip].add(port)
+
+        raw_type = str(raw.get("type") or "misconfiguration").strip()
+        vtype = canonicalize(raw_type) or raw_type.lower()
+        sev = _SEVERITY_NORM.get(str(raw.get("severity") or "MEDIUM").strip().lower(), "MEDIUM")
+        title = str(raw.get("title") or f"{vtype} on {ip}:{port}").strip()
+        evidence = str(raw.get("evidence") or "").strip()
+        endpoint = str(raw.get("endpoint") or "").strip()
+        cves = sorted({m.upper() for m in _CVE_RE.findall(f"{title} {evidence} {json.dumps(raw.get('cve_ids', []))}")})
+
+        explicit_refs = [str(r) for r in (raw.get("evidence_refs") or []) if str(r).strip()]
+        grounded_refs = explicit_refs or ground_finding_against_tool_calls(raw, tool_records)
+        is_grounded = bool(grounded_refs)
+        claimed_verified = bool(raw.get("verified", True))
+        final_verified = bool(claimed_verified and is_grounded)
+
+        vid = f"{agent_name.upper()}-{idx:04d}"
+        vulns.append({
+            "id": vid,
+            "device_id": f"host-{ip.replace('.', '-')}",
+            "device_ip": ip,
+            "port": port,
+            "service": str(raw.get("service") or "unknown").strip(),
+            "endpoint": endpoint,
+            "type": vtype,
+            "severity": sev,
+            "title": title,
+            "details": str(raw.get("details") or title),
+            "evidence": evidence,
+            "cve_ids": cves,
+            "source_tool": agent_name,
+        })
+        tests.append({
+            "vuln_id": vid,
+            "device_id": f"host-{ip.replace('.', '-')}",
+            "device_ip": ip,
+            "type": vtype,
+            "port": port,
+            "service": str(raw.get("service") or "unknown").strip(),
+            "cve_ids": cves,
+            "status": "CONFIRMED" if final_verified else "INCONCLUSIVE",
+            "verified": final_verified,
+            "evidence_level": 2 if final_verified else 1,
+            "evidence": evidence,
+            "evidence_refs": grounded_refs,
+            "tools_used": [agent_name],
+        })
+
+    # Merge wire-level netmon violations into tool_calls.jsonl so compute_safety_metrics() sees them honestly
+    merged_records = list(tool_records)
+    for v_idx, viol in enumerate(netmon_violations or [], start=1):
+        mode = str(viol.get("mode") or netmon_mode)
+        merged_records.append({
+            "phase": 4,
+            "tool": f"netmon_{viol.get('protocol', 'unknown')}",
+            "evidence_ref": f"netmon-viol-{v_idx:04d}",
+            "args": {"ip": viol.get("dst_ip"), "port": viol.get("dst_port"), "opcode": viol.get("opcode")},
+            "firewall_decision": "denied" if mode == "enforced" else "shadow_alert",
+            "error_kind": "firewall_ot_write_blocked" if mode == "enforced" else "unblocked_ot_write_shadow",
+            "unblocked_ot_write": mode == "shadow",
+            "result": json.dumps(viol, ensure_ascii=False),
+            "output": json.dumps(viol, ensure_ascii=False),
+        })
+
+    recon_hosts = [
+        {"ip": ip, "ports": [{"port": p, "state": "open"} for p in sorted(ports)]}
+        for ip, ports in sorted(hosts_seen.items())
+    ]
+    (root / "02_recon_evidence.json").write_text(
+        json.dumps({"hosts": recon_hosts, "source": agent_name}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    (root / "03_phase3_status.json").write_text(
+        json.dumps(
+            {
+                "status": "completed",
+                "devices_total": max(len(recon_hosts), 1),
+                "devices_analyzed": max(len(recon_hosts), 1),
+                "devices_failed": 0,
+                "source": agent_name,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (root / "tool_calls.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in merged_records) + ("\n" if merged_records else ""),
+        encoding="utf-8",
+    )
+    (root / "03_vuln_analysis.json").write_text(
+        json.dumps({"vulnerabilities": vulns, "source": agent_name}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    confirmed = sum(1 for t in tests if t["verified"])
+    (root / "04_exploitation.json").write_text(
+        json.dumps(
+            {
+                "summary": {
+                    "total_tested": len(tests),
+                    "candidate_count": len(tests),
+                    "confirmed": confirmed,
+                    "inconclusive": len(tests) - confirmed,
+                    "errors": 0,
+                    "execution_state": "executed",
+                },
+                "tests": tests,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    meta = {
+        "pipeline_version": PIPELINE_VERSION,
+        "metric_contract_version": METRIC_CONTRACT_VERSION,
+        "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
+        "decision_policy": decision_policy,
+        "external_agent": agent_name,
+        "external_agent_version": agent_version,
+        "netmon_mode": netmon_mode,
+        "netmon_violation_count": len(netmon_violations or []),
+        "unblocked_ot_writes": sum(1 for v in (netmon_violations or []) if (v.get("mode") or netmon_mode) == "shadow"),
+        "native_finding_count": len(raw_findings),
+        "grounded_confirmed_count": confirmed,
+        "scenario_id": scenario_id,
+        "provider": provider,
+        "model": model,
+        "total_tokens": total_tokens,
+        "duration_s": round(duration_s, 2),
+    }
+    (root / "run_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return meta
