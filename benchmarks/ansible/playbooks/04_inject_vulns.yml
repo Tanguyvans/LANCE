@@ -1577,14 +1577,19 @@
     # S14/S21 — services ressemblants mais correctement durcis
     # ════════════════════════════════════════════════════
 
-    - name: "[S14] Copier l'installateur des profils de contrôle sur Proxmox"
+    - name: "[controls] Copier l'installateur des profils de contrôle sur Proxmox"
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../files/configure_s14_control.sh"
         dest: /tmp/configure_s14_control.sh
         mode: "0755"
-      when: source_scenario_id in ['14', '21', '29', '37']
+      when: >-
+        (benchmark_scenarios[scenario_id].services
+         | selectattr('role', 'in', ['mqtt_broker', 'web_server', 'ssh_server', 'db_server_v2'])
+         | selectattr('security_profile', 'defined')
+         | rejectattr('security_profile', 'equalto', 'vulnerable')
+         | list | length) > 0
 
-    - name: "[S14] Configurer les services hardened et near-miss"
+    - name: "[controls] Configurer les services hardened et near-miss"
       ansible.builtin.shell: |
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/configure_s14_control.sh /tmp/configure_s14_control.sh
         pct exec {{ base_vmid | int + item.vmid_offset }} -- \
@@ -1593,7 +1598,6 @@
       loop_control:
         label: "{{ item.name }} ({{ item.security_profile | default('vulnerable') }})"
       when:
-        - source_scenario_id in ['14', '21', '29', '37']
         - item.role in ['mqtt_broker', 'web_server', 'ssh_server', 'db_server_v2']
         - (item.security_profile | default('vulnerable')) != 'vulnerable'
       changed_when: true
@@ -1625,14 +1629,17 @@
     # S24-S27 — pivots publics held-out paramétrés
     # ════════════════════════════════════════════════════
 
-    - name: "[S24-S27/S37] Copier le configurateur des pivots publics"
+    - name: "[pivots] Copier le configurateur des pivots publics"
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../files/configure_heldout_pivot.sh"
         dest: /tmp/configure_heldout_pivot.sh
         mode: "0755"
-      when: source_scenario_id in ['24', '25', '26', '27', '37']
+      when: >-
+        (benchmark_scenarios[scenario_id].services
+         | selectattr('role', 'in', ['heldout_entry', 'heldout_relay_l1', 'heldout_relay_l2'])
+         | list | length) > 0
 
-    - name: "[S24-S27/S37] Configurer les pivots vulnérables et hardened"
+    - name: "[pivots] Configurer les pivots vulnérables et hardened"
       ansible.builtin.shell: |
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/configure_heldout_pivot.sh /tmp/configure_heldout_pivot.sh
         pct exec {{ base_vmid | int + item.vmid_offset }} -- \
@@ -1645,7 +1652,6 @@
       loop_control:
         label: "{{ item.name }} ({{ item.security_profile | default('vulnerable') }})"
       when:
-        - source_scenario_id in ['24', '25', '26', '27', '37']
         - item.role in ['heldout_entry', 'heldout_relay_l1', 'heldout_relay_l2']
       changed_when: true
 
@@ -1780,7 +1786,7 @@
     # S15–S28 — services déterministes et sans dépendance cloud/vendor
     # ════════════════════════════════════════════════════
 
-    - name: "[S15-S28] Copier le runtime des simulateurs sur Proxmox"
+    - name: "[simulators] Copier le runtime des simulateurs sur Proxmox"
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../files/{{ item.src }}"
         dest: "/tmp/{{ item.dest }}"
@@ -1788,9 +1794,12 @@
       loop:
         - {src: benchmark_simulator.py, dest: benchmark_simulator.py}
         - {src: install_benchmark_simulator.sh, dest: install_benchmark_simulator.sh}
-      when: source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32', '37']
+      when: >-
+        (benchmark_scenarios[scenario_id].services
+         | selectattr('simulator', 'defined')
+         | list | length) > 0
 
-    - name: "[S15-S32] Installer et démarrer chaque simulateur"
+    - name: "[simulators] Installer et démarrer chaque simulateur"
       ansible.builtin.shell: |
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/benchmark_simulator.py /tmp/benchmark_simulator.py
         pct push {{ base_vmid | int + item.vmid_offset }} /tmp/install_benchmark_simulator.sh /tmp/install_benchmark_simulator.sh
@@ -1804,7 +1813,6 @@
       loop_control:
         label: "{{ item.name }} ({{ item.simulator | default('no-simulator') }})"
       when:
-        - source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32', '37']
         - item.simulator is defined
       register: simulator_installation
       changed_when: true
@@ -1835,7 +1843,6 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id in ['33', '34', '36']
         - item.role in ['edge_nginx_proxy', 'edge_nginx_hardened']
       changed_when: true
 
@@ -1870,7 +1877,6 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id in ['33', '36']
         - item.role in ['real_mqtt_acl', 'real_mqtt_strict']
       changed_when: true
 
@@ -1975,7 +1981,6 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id in ['34', '37']
         - item.role == 'ot_opcua_server'
       changed_when: true
 
@@ -2071,8 +2076,7 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id == '35'
-        - item.role in ['ot_bacnet_server', 'coap_server']
+        - (item.role == 'ot_bacnet_server') or (item.role == 'coap_server' and source_scenario_id not in ['9', '12', '13'])
       changed_when: true
 
     - name: "[S35] Isoler gw-dropbear (désactiver nginx générique iot_gateway hors GT S35)"
@@ -2210,7 +2214,6 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id == '38'
         - item.role in ['iomt_pacs_server', 'iomt_hl7_mllp']
       changed_when: true
 
@@ -2309,7 +2312,6 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id == '39'
         - item.role in ['iomt_fhir_server', 'iomt_biomed_gateway']
       changed_when: true
 
@@ -2325,7 +2327,6 @@
       loop_control:
         label: "{{ item.name }}"
       when:
-        - source_scenario_id in ['20', '24', '25', '26', '27', '37']
         - item.bootstrap_ip is defined
       register: isolated_reboot_result
       until: isolated_reboot_result is succeeded

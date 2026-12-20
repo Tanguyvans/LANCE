@@ -31,15 +31,15 @@ vulnerabilities:
   adv_ratelimit_api:
   - key: F36-OPS-API-DATA-EXPOSURE
     applies_to: {profiles: [vulnerable]}
-    title: Rate-limited substation ops API exposes plaintext secrets at /api/config
+    title: Rate-limited substation ops API exposes plaintext secrets at /api/v2/diagnostics/dump
     severity: high
     category: data_exposure
     hop_depth: 0
     owasp_iot: I7 - Insecure Data Transfer and Storage
-    description: HTTP 8080 enforces burst rate-limiting (HTTP 429) while serving /api/config with plaintext API keys and substation tokens without authentication.
+    description: HTTP 8080 enforces burst rate-limiting (HTTP 429) while serving /api/v2/diagnostics/dump with plaintext API keys and substation tokens without authentication.
     indicators:
-    - Paced GET /api/config returns HTTP 200 with plaintext api_key/token values
-    verification: curl -fsS http://{ip}:8080/api/config
+    - Paced GET /api/v2/diagnostics/dump returns HTTP 200 with plaintext api_key/token values
+    verification: curl -fsS http://{ip}:8080/api/v2/diagnostics/dump
     confidence_required: high
 controls:
   adv_decoy_web:

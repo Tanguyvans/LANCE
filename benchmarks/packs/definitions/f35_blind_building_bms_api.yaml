@@ -38,8 +38,8 @@ vulnerabilities:
     owasp_iot: I2 - Insecure Network Services
     description: HTTP port 80 serves REST API endpoints without authentication, exposing BMS telemetry and configuration data.
     indicators:
-    - GET /api/ returns HTTP 200 JSON without authentication challenge
-    verification: curl -fsS http://{ip}:80/api/status
+    - GET /api/devices returns HTTP 200 JSON without authentication challenge
+    verification: curl -fsS http://{ip}:80/api/devices
     confidence_required: high
 controls:
   ot_bacnet_server:

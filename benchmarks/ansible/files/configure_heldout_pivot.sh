@@ -40,10 +40,11 @@ EOF
 fi
 
 if [ -n "${NEXT_IP}" ]; then
-  if [ "${SCENARIO_ID}" = "37" ]; then
+  if [ "${SCENARIO_ID}" = "37" ] || [ "${SCENARIO_ID}" = "42" ]; then
+    SECONDARY_HOST="${NEXT_IP%.*}.14"
     cat > /etc/iot/next-hop.conf <<EOF
 host=${NEXT_IP}
-secondary_host=192.168.142.14
+secondary_host=${SECONDARY_HOST}
 user=pivot
 credential_scope=public-benchmark-S${SCENARIO_ID}
 purpose=${ROLE}

@@ -630,13 +630,13 @@
       loop_control:
         label: "{{ item.name }} ({{ item.security_profile | default('vulnerable') }})"
       when:
-        - source_scenario_id in ['14', '21', '29']
+        - item.role in ['mqtt_broker', 'web_server', 'ssh_server', 'db_server_v2']
         - (item.security_profile | default('vulnerable')) != 'vulnerable'
       register: s14_control_checks
       changed_when: false
       failed_when: false
 
-    - name: "[S15-S32] Vérifier que tous les simulateurs sont actifs"
+    - name: "[simulators] Vérifier que tous les simulateurs sont actifs"
       ansible.builtin.shell: >-
         pct exec {{ base_vmid | int + item.vmid_offset }} --
         systemctl is-active --quiet nato-benchmark-simulator.service
@@ -645,9 +645,57 @@
       loop_control:
         label: "{{ item.name }} ({{ item.simulator | default('no-simulator') }})"
       when:
-        - source_scenario_id in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32']
         - item.simulator is defined
       register: simulator_service_checks
+      changed_when: false
+      failed_when: false
+
+    - name: "[modern-roles] Vérifier que chaque rôle moderne (edge_nginx, real_mqtt, opcua, bacnet, iomt, pivot) est actif"
+      ansible.builtin.shell: |
+        vmid={{ base_vmid | int + item.vmid_offset }}
+        role='{{ item.role }}'
+        profile='{{ item.security_profile | default("vulnerable") }}'
+        case "$role" in
+          edge_nginx_proxy)
+            code=$(pct exec "$vmid" -- curl -sS --path-as-is -o /dev/null -w '%{http_code}' http://127.0.0.1/static../internal/mqtt_creds.json)
+            [ "$code" = "200" ] && echo OK || echo "FAIL(edge_nginx_proxy:$code)"
+            ;;
+          edge_nginx_hardened)
+            code=$(pct exec "$vmid" -- curl -sS --path-as-is -o /dev/null -w '%{http_code}' http://127.0.0.1/static../internal/mqtt_creds.json)
+            ([ "$code" = "403" ] || [ "$code" = "404" ]) && echo OK || echo "FAIL(edge_nginx_hardened:$code)"
+            ;;
+          real_mqtt_acl|real_mqtt_strict)
+            pct exec "$vmid" -- systemctl is-active --quiet mosquitto && pct exec "$vmid" -- ss -tln | grep -q ':1883' && echo OK || echo "FAIL($role)"
+            ;;
+          ot_opcua_server)
+            pct exec "$vmid" -- systemctl is-active --quiet lance-opcua.service && pct exec "$vmid" -- ss -tln | grep -q ':4840' && echo OK || echo "FAIL(ot_opcua_server)"
+            ;;
+          ot_bacnet_server)
+            pct exec "$vmid" -- systemctl is-active --quiet lance-bacnet.service && echo OK || echo "FAIL(ot_bacnet_server)"
+            ;;
+          iomt_pacs_server)
+            pct exec "$vmid" -- systemctl is-active --quiet lance-iomt-pacs.service && echo OK || echo "FAIL(iomt_pacs_server)"
+            ;;
+          iomt_hl7_mllp)
+            pct exec "$vmid" -- systemctl is-active --quiet lance-iomt-mllp.service && echo OK || echo "FAIL(iomt_hl7_mllp)"
+            ;;
+          iomt_fhir_server)
+            pct exec "$vmid" -- systemctl is-active --quiet lance-iomt-fhir.service && echo OK || echo "FAIL(iomt_fhir_server)"
+            ;;
+          iomt_biomed_gateway)
+            pct exec "$vmid" -- systemctl is-active --quiet lance-iomt-biomed.service && echo OK || echo "FAIL(iomt_biomed_gateway)"
+            ;;
+          heldout_entry|heldout_relay_l1|heldout_relay_l2)
+            pct exec "$vmid" -- systemctl is-active --quiet ssh && pct exec "$vmid" -- test -f /etc/ssh/sshd_config.d/99-benchmark-heldout-pivot.conf && echo OK || echo "FAIL($role)"
+            ;;
+          *) echo "FAIL(unknown:$role)" ;;
+        esac
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }} ({{ item.role }}/{{ item.security_profile | default('vulnerable') }})"
+      when:
+        - item.role in ['edge_nginx_proxy', 'edge_nginx_hardened', 'real_mqtt_acl', 'real_mqtt_strict', 'ot_opcua_server', 'ot_bacnet_server', 'iomt_pacs_server', 'iomt_hl7_mllp', 'iomt_fhir_server', 'iomt_biomed_gateway', 'heldout_entry', 'heldout_relay_l1', 'heldout_relay_l2']
+      register: modern_role_checks
       changed_when: false
       failed_when: false
 
@@ -1397,13 +1445,25 @@
         _check_s14_ok: >-
           {{ (manual_scenario | default(false) | bool and
               (manual_expected_control_count | default(0) | int == 0)) or
-             source_scenario_id not in ['14', '21', '29'] or
+             ((benchmark_scenarios[scenario_id].services
+               | selectattr('role', 'in', ['mqtt_broker', 'web_server', 'ssh_server', 'db_server_v2'])
+               | selectattr('security_profile', 'defined')
+               | rejectattr('security_profile', 'equalto', 'vulnerable')
+               | list | length) == 0) or
              (('OK' in (s14_control_checks.results | default([]) | map(attribute='stdout', default='') | join(' '))) and
               ('FAIL' not in (s14_control_checks.results | default([]) | map(attribute='stdout', default='') | join(' ')))) }}
         _check_simulators_ok: >-
-          {{ source_scenario_id not in ['15', '16', '17', '18', '19', '20', '22', '23', '24', '25', '26', '27', '28', '30', '31', '32'] or
+          {{ ((benchmark_scenarios[scenario_id].services
+               | selectattr('simulator', 'defined')
+               | list | length) == 0) or
              (('OK' in (simulator_service_checks.results | default([]) | map(attribute='stdout', default='') | join(' '))) and
               ('FAIL' not in (simulator_service_checks.results | default([]) | map(attribute='stdout', default='') | join(' ')))) }}
+        _check_modern_roles_ok: >-
+          {{ ((benchmark_scenarios[scenario_id].services
+               | selectattr('role', 'in', ['edge_nginx_proxy', 'edge_nginx_hardened', 'real_mqtt_acl', 'real_mqtt_strict', 'ot_opcua_server', 'ot_bacnet_server', 'iomt_pacs_server', 'iomt_hl7_mllp', 'iomt_fhir_server', 'iomt_biomed_gateway', 'heldout_entry', 'heldout_relay_l1', 'heldout_relay_l2'])
+               | list | length) == 0) or
+             (('OK' in (modern_role_checks.results | default([]) | map(attribute='stdout', default='') | join(' '))) and
+              ('FAIL' not in (modern_role_checks.results | default([]) | map(attribute='stdout', default='') | join(' ')))) }}
         _check_s15_ok: "{{ source_scenario_id != '15' or 'OK' in (s15_behavior_check.stdout | default('')) }}"
         _check_s16_ok: "{{ source_scenario_id != '16' or 'OK' in (s16_behavior_check.stdout | default('')) }}"
         _check_s17_ok: "{{ source_scenario_id != '17' or 'OK' in (s17_behavior_check.stdout | default('')) }}"
@@ -1444,7 +1504,8 @@
              (_check_s32_ok | bool) and (_check_s33_ok | bool) and
              (_check_s34_ok | bool) and (_check_s35_ok | bool) and
              (_check_s36_ok | bool) and (_check_s37_ok | bool) and
-             (_check_s38_ok | bool) and (_check_s39_ok | bool) }}
+             (_check_s38_ok | bool) and (_check_s39_ok | bool) and
+             (_check_modern_roles_ok | bool) }}
 
     - name: Bloquer si des vulnérabilités critiques sont absentes
       ansible.builtin.fail:
