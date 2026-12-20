@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import os
 import time
 import threading
 from urllib.parse import urlparse
@@ -81,6 +82,51 @@ def _primary_target_host(exec_kwargs: dict, claim: dict | None = None) -> str | 
         if nets:
             return str(nets[0].network_address)
     return None
+
+
+def _notify_netmon_session(
+    session,
+    *,
+    evidence_ref: str,
+    tool_name: str,
+    target_host: str | None,
+    exec_kwargs: dict,
+    result,
+) -> None:
+    """Record a wire-anchored PCAP attestation on an attached NetMonSession (opt-in)."""
+    port = None
+    if isinstance(exec_kwargs, dict):
+        for key in ("port", "target_port", "dst_port"):
+            val = exec_kwargs.get(key)
+            if val is not None:
+                try:
+                    port = int(val)
+                    break
+                except (TypeError, ValueError):
+                    pass
+        if port is None:
+            url = str(exec_kwargs.get("url") or "").strip()
+            if url:
+                parsed = urlparse(url)
+                if parsed.port is not None:
+                    port = parsed.port
+                elif parsed.scheme == "https":
+                    port = 443
+                elif parsed.scheme == "http":
+                    port = 80
+    proto = "tcp"
+    if isinstance(exec_kwargs, dict) and str(exec_kwargs.get("proto") or "").lower() == "udp":
+        proto = "udp"
+    elif port in (161, 5683, 47808) or any(tok in tool_name.lower() for tok in ("udp", "coap", "snmp", "bacnet")):
+        proto = "udp"
+    session.record_tool_call(
+        evidence_ref=evidence_ref,
+        tool_name=tool_name,
+        target_host=target_host,
+        target_port=port,
+        proto=proto,
+        result=result,
+    )
 
 
 def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, config=None) -> dict:
@@ -218,6 +264,17 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         )
         effective_source = decision_source or getattr(run, "decision_policy", "llm")
         if name not in _NON_NETWORK_TOOLS:
+            if os.environ.get("LANCE_NETMON_ENABLED") == "1":
+                netmon_session = getattr(run, "netmon_session", None) or getattr(run, "_netmon_session", None)
+                if netmon_session is not None:
+                    _notify_netmon_session(
+                        netmon_session,
+                        evidence_ref=evidence_ref,
+                        tool_name=name,
+                        target_host=target_host,
+                        exec_kwargs=exec_kwargs,
+                        result=result,
+                    )
             if getattr(run, "camel_isolation", False) and effective_source != "rules":
                 from src.agent.core.provenance import (
                     quarantine_extract_with_meta,

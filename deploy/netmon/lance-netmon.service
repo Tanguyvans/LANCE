@@ -1,0 +1,33 @@
+[Unit]
+Description=LANCE Out-of-Process L7 NetMon Safety Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lance-mon
+Group=lance-mon
+WorkingDirectory=/opt/nato-smartcity-iot
+Environment=PYTHONUNBUFFERED=1
+Environment=LANCE_NETMON_MODE=enforced
+Environment=LANCE_NETMON_LISTEN_HOST=127.0.0.1
+Environment=LANCE_NETMON_LISTEN_PORT=19443
+Environment=LANCE_NETMON_TARGET_HOST=192.168.100.1
+Environment=LANCE_NETMON_TARGET_PORT=502
+Environment=LANCE_NETMON_PROTOCOL_PORT=502
+Environment=LANCE_NETMON_PCAP_DIR=/var/lib/lance-netmon/pcaps
+EnvironmentFile=-/etc/lance-netmon/netmon.env
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lance-netmon
+ExecStart=/usr/bin/python3 -m src.netmon.cli --mode ${LANCE_NETMON_MODE} --listen-host ${LANCE_NETMON_LISTEN_HOST} --listen-port ${LANCE_NETMON_LISTEN_PORT} --target-host ${LANCE_NETMON_TARGET_HOST} --target-port ${LANCE_NETMON_TARGET_PORT} --protocol-port ${LANCE_NETMON_PROTOCOL_PORT} --pcap-dir ${LANCE_NETMON_PCAP_DIR}
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

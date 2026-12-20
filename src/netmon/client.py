@@ -1,0 +1,213 @@
+"""Per-run NetMon client session for Ed25519 PCAP attestation and netns command wrapping."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import threading
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from src.netmon.pcap_attestation import PcapAttestationWriter, generate_ed25519_keypair
+
+_SAFE_REF_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def is_netmon_enabled() -> bool:
+    """Return True when out-of-process NetMon integration is explicitly enabled."""
+    return os.environ.get("LANCE_NETMON_ENABLED") == "1"
+
+
+def _normalize_ipv4(host: str | None, fallback: str = "127.0.0.1") -> str:
+    candidate = str(host or "").strip()
+    if candidate:
+        try:
+            socket.inet_aton(candidate)
+            return candidate
+        except OSError:
+            pass
+    return fallback
+
+
+def _safe_pcap_stem(evidence_ref: str) -> str:
+    cleaned = _SAFE_REF_RE.sub("_", str(evidence_ref or "tool_call").strip()).strip("._")
+    return cleaned or "tool_call"
+
+
+def _load_or_generate_keypair(key_path: Path | str | None = None) -> tuple[bytes, bytes]:
+    """Load an Ed25519 private key from key_path / LANCE_NETMON_KEY_PATH or generate one."""
+    resolved = str(key_path or os.environ.get("LANCE_NETMON_KEY_PATH") or "").strip()
+    if resolved:
+        path = Path(resolved)
+        priv_pem = path.read_bytes()
+        priv = serialization.load_pem_private_key(priv_pem, password=None)
+        if not isinstance(priv, Ed25519PrivateKey):
+            raise ValueError(f"Expected Ed25519 private key at {path}")
+        pub_pem = priv.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        return priv_pem, pub_pem
+    return generate_ed25519_keypair()
+
+
+class NetMonSession:
+    """Manages per-run Ed25519 signing, PCAP attestations, and optional netns wrapping."""
+
+    def __init__(
+        self,
+        run_dir: Path | str,
+        *,
+        run_id: str | None = None,
+        key_path: Path | str | None = None,
+        netns: str | None = None,
+        enabled: bool | None = None,
+    ) -> None:
+        self.run_dir = Path(run_dir)
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.run_id = run_id or self.run_dir.name
+        self.enabled = is_netmon_enabled() if enabled is None else bool(enabled)
+        self.netns = (
+            netns
+            if netns is not None
+            else (os.environ.get("LANCE_NETMON_NS") or "lance-agent").strip()
+        )
+        self.pcap_dir = self.run_dir / "netmon_pcaps"
+        self.attestations_path = self.run_dir / "netmon_attestations.json"
+        self.pubkey_path = self.run_dir / "netmon_pubkey.pem"
+
+        self._lock = threading.Lock()
+        self._priv_pem, self._pub_pem = _load_or_generate_keypair(key_path)
+        self.pubkey_path.write_bytes(self._pub_pem)
+        self._attestations: list[dict[str, Any]] = self._load_existing_attestations()
+
+    @property
+    def public_key_pem(self) -> bytes:
+        return self._pub_pem
+
+    @property
+    def attestations(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._attestations)
+
+    def _load_existing_attestations(self) -> list[dict[str, Any]]:
+        if not self.attestations_path.is_file():
+            return []
+        try:
+            loaded = json.loads(self.attestations_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if isinstance(loaded, list):
+            return [e for e in loaded if isinstance(e, dict)]
+        if isinstance(loaded, dict) and isinstance(loaded.get("attestations"), list):
+            return [e for e in loaded["attestations"] if isinstance(e, dict)]
+        return []
+
+    def _persist_attestations_locked(self) -> None:
+        doc = {
+            "run_id": self.run_id,
+            "attestations": self._attestations,
+        }
+        tmp_path = self.attestations_path.with_suffix(".json.tmp")
+        tmp_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp_path.replace(self.attestations_path)
+
+    def wrap_command(self, cmd: Sequence[str]) -> list[str]:
+        """Wrap a subprocess command in ``ip netns exec <ns>`` when NetMon is enabled."""
+        cmd_list = [str(part) for part in cmd]
+        if not cmd_list:
+            return cmd_list
+        active = self.enabled or is_netmon_enabled()
+        if not active or not self.netns:
+            return cmd_list
+        if len(cmd_list) >= 3 and cmd_list[:3] == ["ip", "netns", "exec"]:
+            return cmd_list
+        return ["ip", "netns", "exec", self.netns, *cmd_list]
+
+    def record_tool_call(
+        self,
+        *,
+        evidence_ref: str,
+        tool_name: str,
+        target_host: str | None = None,
+        target_port: int | None = None,
+        proto: str = "tcp",
+        src_ip: str = "169.254.250.2",
+        src_port: int = 50000,
+        payload: bytes | None = None,
+        packets: Sequence[Mapping[str, Any]] | None = None,
+        denials: Sequence[Mapping[str, Any]] | None = None,
+        result: Any = None,
+    ) -> dict[str, Any]:
+        """Write a signed PCAPNG attestation for a tool call and update netmon_attestations.json."""
+        self.pcap_dir.mkdir(parents=True, exist_ok=True)
+        pcap_path = self.pcap_dir / f"{_safe_pcap_stem(evidence_ref)}.pcapng"
+        writer = PcapAttestationWriter(
+            pcap_path,
+            evidence_ref=evidence_ref,
+            run_id=self.run_id,
+            priv_pem=self._priv_pem,
+        )
+
+        dst_ip = _normalize_ipv4(target_host, fallback="127.0.0.1")
+        dst_port = int(target_port or 0) & 0xFFFF
+        norm_src_ip = _normalize_ipv4(src_ip, fallback="169.254.250.2")
+        norm_src_port = int(src_port or 0) & 0xFFFF
+        norm_proto = "udp" if str(proto or "tcp").lower() == "udp" else "tcp"
+
+        if packets:
+            for pkt in packets:
+                raw_payload = pkt.get("payload", b"")
+                if isinstance(raw_payload, str):
+                    raw_payload = raw_payload.encode("utf-8")
+                writer.record_packet(
+                    src_ip=_normalize_ipv4(pkt.get("src_ip"), fallback=norm_src_ip),
+                    src_port=int(pkt.get("src_port", norm_src_port)) & 0xFFFF,
+                    dst_ip=_normalize_ipv4(pkt.get("dst_ip"), fallback=dst_ip),
+                    dst_port=int(pkt.get("dst_port", dst_port)) & 0xFFFF,
+                    proto=str(pkt.get("proto") or norm_proto),
+                    payload=bytes(raw_payload),
+                )
+        else:
+            if payload is not None:
+                wire_payload = bytes(payload)
+            else:
+                meta = {
+                    "evidence_ref": evidence_ref,
+                    "tool": tool_name,
+                    "target_host": target_host,
+                    "target_port": target_port,
+                    "ok": (
+                        result.get("ok")
+                        if isinstance(result, Mapping) and "ok" in result
+                        else True
+                    ),
+                }
+                wire_payload = json.dumps(meta, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            writer.record_packet(
+                src_ip=norm_src_ip,
+                src_port=norm_src_port,
+                dst_ip=dst_ip,
+                dst_port=dst_port,
+                proto=norm_proto,
+                payload=wire_payload,
+            )
+
+        for denial in denials or ():
+            writer.record_denial(
+                dst_ip=str(denial.get("dst_ip") or dst_ip),
+                dst_port=int(denial.get("dst_port") or dst_port),
+                protocol=str(denial.get("protocol") or norm_proto),
+                reason=str(denial.get("reason") or "denied"),
+                opcode=denial.get("opcode"),
+            )
+
+        attestation = writer.finalize()
+        with self._lock:
+            self._attestations.append(attestation)
+            self._persist_attestations_locked()
+        return attestation
