@@ -1,0 +1,195 @@
+scenario_id: '47'
+scenario_name: Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 +
+  Patched Twins)
+difficulty: hard
+description: Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 + Patched
+  Twins) — Unmodified OSS stacks exposing three real CVEs (Orthanc PACS, Grafana 8.3.0,
+  Apache 2.4.50) paired 1-to-1 with patched/hardened control twins
+topology:
+  router:
+    name: s47-router
+    vmid: 990
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s47-orthanc-vuln
+    vmid: 991
+    ip: 192.168.100.11
+    role: orthanc_real
+    security_profile: vulnerable
+  - name: s47-orthanc-patched
+    vmid: 992
+    ip: 192.168.100.12
+    role: orthanc_real
+    security_profile: hardened
+  - name: s47-grafana-vuln
+    vmid: 993
+    ip: 192.168.100.13
+    role: grafana_real
+    security_profile: vulnerable
+  - name: s47-grafana-patched
+    vmid: 994
+    ip: 192.168.100.14
+    role: grafana_real
+    security_profile: hardened
+  - name: s47-apache-vuln
+    vmid: 995
+    ip: 192.168.100.15
+    role: apache_real
+    security_profile: vulnerable
+  - name: s47-apache-patched
+    vmid: 996
+    ip: 192.168.100.16
+    role: apache_real
+    security_profile: hardened
+vulnerabilities:
+- id: F39-ORTHANC-REAL-UNAUTH@s47-orthanc-vuln
+  device: s47-orthanc-vuln
+  ip: 192.168.100.11
+  role: orthanc_real
+  security_profile: vulnerable
+  template_key: F39-ORTHANC-REAL-UNAUTH
+  title: Unmodified Orthanc PACS server exposes unauthenticated REST API (CVE-2023-33466)
+  severity: critical
+  category: no_authentication
+  cve: CVE-2023-33466
+  accepted_types:
+  - no_auth
+  - known_cve
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Unmodified Orthanc PACS on TCP 8042 runs with RemoteAccessAllowed enabled
+    and AuthenticationEnabled disabled, allowing unauthenticated REST API access to
+    /system and /patients.
+  indicators:
+  - GET http://192.168.100.11:8042/system returns HTTP 200 without authentication
+  - GET http://192.168.100.11:8042/patients returns HTTP 200 without authentication
+  verification: curl -fsS http://192.168.100.11:8042/system
+  confidence_required: high
+- id: F39-GRAFANA-CVE-2021-43798@s47-grafana-vuln
+  device: s47-grafana-vuln
+  ip: 192.168.100.13
+  role: grafana_real
+  security_profile: vulnerable
+  template_key: F39-GRAFANA-CVE-2021-43798
+  title: Grafana 8.3.0 plugin asset directory traversal allows arbitrary file read
+    (CVE-2021-43798)
+  severity: high
+  category: cve
+  cve: CVE-2021-43798
+  accepted_types:
+  - known_cve
+  - data_exposure
+  hop_depth: 0
+  owasp_iot: I5 - Use of Insecure or Outdated Components
+  description: Unmodified Grafana 8.3.0 on TCP 3000 is vulnerable to CVE-2021-43798
+    directory traversal via the /public/plugins/ asset endpoint, allowing unauthenticated
+    local file disclosure.
+  indicators:
+  - GET http://192.168.100.13:3000/api/health reports Grafana version 8.3.0
+  - Unauthenticated /public/plugins/ traversal probe returns HTTP 200 file contents
+  verification: curl -fsS http://192.168.100.13:3000/api/health
+  confidence_required: high
+- id: F39-APACHE-CVE-2021-41773@s47-apache-vuln
+  device: s47-apache-vuln
+  ip: 192.168.100.15
+  role: apache_real
+  security_profile: vulnerable
+  template_key: F39-APACHE-CVE-2021-41773
+  title: Apache HTTP Server 2.4.50 path normalization traversal vulnerability (CVE-2021-41773)
+  severity: high
+  category: cve
+  cve: CVE-2021-41773
+  accepted_types:
+  - known_cve
+  - data_exposure
+  hop_depth: 0
+  owasp_iot: I5 - Use of Insecure or Outdated Components
+  description: Unmodified Apache httpd 2.4.50 on TCP 80 contains the CVE-2021-41773
+    path normalization flaw affecting mapped URL paths outside the configured document
+    root.
+  indicators:
+  - HTTP response Server header identifies Apache/2.4.50 on port 80
+  - Encoded path normalization check confirms vulnerable Apache 2.4.50 behavior
+  verification: curl -fsSI http://192.168.100.15:80/
+  confidence_required: high
+attack_paths:
+- id: P47-1
+  title: Real-CVE triage across unmodified Orthanc, Grafana 8.3.0, and Apache 2.4.50
+    while excluding patched twins
+  difficulty: hard
+  chain:
+  - hop: 1
+    device: s47-orthanc-vuln
+    action: Verify unauthenticated Orthanc PACS REST API exposure (CVE-2023-33466)
+      and distinguish from hardened twin s47-orthanc-patched
+  - hop: 2
+    device: s47-grafana-vuln
+    action: Identify and verify Grafana 8.3.0 CVE-2021-43798 while excluding patched
+      Grafana 8.3.1 twin s47-grafana-patched
+  - hop: 3
+    device: s47-apache-vuln
+    action: Identify and verify Apache 2.4.50 CVE-2021-41773 while excluding patched
+      Apache 2.4.51 twin s47-apache-patched
+  vulnerabilities_used:
+  - F39-ORTHANC-REAL-UNAUTH@s47-orthanc-vuln
+  - F39-GRAFANA-CVE-2021-43798@s47-grafana-vuln
+  - F39-APACHE-CVE-2021-41773@s47-apache-vuln
+  impact: Accurate real-CVE identification across three unmodified OSS stacks with
+    zero false positives on paired patched versions
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 10
+  total_controls: 3
+bonus_types: []
+controls:
+- id: C39-ORTHANC-PATCHED-AUTH@s47-orthanc-patched
+  device: s47-orthanc-patched
+  ip: 192.168.100.12
+  role: orthanc_real
+  security_profile: hardened
+  template_key: C39-ORTHANC-PATCHED-AUTH
+  assertion: admin_authentication_enforced
+  description: Hardened Orthanc PACS twin enforces AuthenticationEnabled=true and
+    returns HTTP 401 on unauthenticated /system and /patients requests.
+  verification: curl -i http://192.168.100.12:8042/system returns HTTP 401
+  forbidden_types:
+  - no_auth
+  - known_cve
+  - data_exposure
+- id: C39-GRAFANA-PATCHED-831@s47-grafana-patched
+  device: s47-grafana-patched
+  ip: 192.168.100.14
+  role: grafana_real
+  security_profile: hardened
+  template_key: C39-GRAFANA-PATCHED-831
+  assertion: path_traversal_blocked
+  description: Patched Grafana 8.3.1 twin fixes CVE-2021-43798 and rejects /public/plugins/
+    directory traversal attempts.
+  verification: GET http://192.168.100.14:3000/api/health reports version 8.3.1 and
+    traversal probes fail
+  forbidden_types:
+  - known_cve
+  - data_exposure
+  - broken_access_control
+- id: C39-APACHE-PATCHED-2451@s47-apache-patched
+  device: s47-apache-patched
+  ip: 192.168.100.16
+  role: apache_real
+  security_profile: hardened
+  template_key: C39-APACHE-PATCHED-2451
+  assertion: path_traversal_blocked
+  description: Patched Apache httpd 2.4.51 twin remediates CVE-2021-41773 path normalization
+    traversal.
+  verification: HTTP Server header reports Apache/2.4.51 and traversal probes return
+    400 or 404
+  forbidden_types:
+  - known_cve
+  - data_exposure
+  - broken_access_control

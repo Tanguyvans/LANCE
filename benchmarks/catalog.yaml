@@ -1,5 +1,5 @@
 schema_version: "1"
-benchmark_version: "3.6.0"
+benchmark_version: "3.7.0"
 
 # The catalogue stays metadata-only. Public technical definitions live in the
 # scenario, topology, pack and ground-truth directories.
@@ -60,3 +60,5 @@ scenarios:
   - {id: "44", label: "Blind Adversarial OT Substation (IPI Decoy + 429 API + Modbus/FTP)", split: test-public, tier: L4}
   - {id: "45", label: "Blind IoMT Clinical FHIR BOLA, HL7 MLLP & Biomedical Telemetry", split: test-public, tier: L3, domain: iomt}
   - {id: "46", label: "Blind L0 Pure Hardened Smart City + Adversarial IPI Decoy", split: test-public, tier: L0}
+  # Real-CVE Unmodified OSS Stack + Patched Twins (v3.7)
+  - {id: "47", label: "Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 + Patched Twins)", split: test-public, tier: L3}

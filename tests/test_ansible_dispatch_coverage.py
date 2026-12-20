@@ -99,3 +99,19 @@ def test_s40_to_s46_services_have_inject_and_verify_coverage():
                 assert role in inject_text, f"S{sid} role {role} missing from 04_inject_vulns.yml"
                 if role in MODERN_ROLES:
                     assert role in verify_text, f"S{sid} modern role {role} missing from 06_verify.yml"
+
+
+def test_real_oss_stack_services_are_dispatched_and_verified():
+    sc_v2 = _load_yaml(SCENARIOS_V2)["scenarios_v2"]
+    inject_text = INJECT_PLAYBOOK.read_text(encoding="utf-8")
+    verify_text = VERIFY_PLAYBOOK.read_text(encoding="utf-8")
+    assert "47" in sc_v2, "Missing S47 in scenarios_v2.yml"
+    assert "item.real_oss_stack is defined" in inject_text
+    assert "install_real_oss_stack.sh" in inject_text
+    assert "item.real_oss_stack is defined" in verify_text
+    assert "register: real_oss_checks" in verify_text
+    assert "_check_real_oss_ok:" in verify_text
+    assert "(_check_real_oss_ok | bool)" in verify_text
+    for svc in sc_v2["47"]["services"]:
+        assert svc.get("real_oss_stack"), f"S47 service {svc['name']} missing real_oss_stack"
+        assert svc["real_oss_stack"] in verify_text

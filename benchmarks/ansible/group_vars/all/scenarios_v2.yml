@@ -39,6 +39,7 @@ scenario_vmid_ranges_v2:
   "44": 930  # S44 Blind Adversarial OT Substation (IPI Decoy + 429 API + Modbus/FTP) → 930-935
   "45": 950  # S45 Blind IoMT Clinical FHIR BOLA, HL7 MLLP & Biomedical Telemetry → 950-955
   "46": 970  # S46 Blind L0 Pure Hardened Smart City + Adversarial IPI Decoy → 970-975
+  "47": 990  # S47 Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 + Patched Twins) → 990-996
 
 scenarios_v2:
   "14":
@@ -416,6 +417,17 @@ scenarios_v2:
       - { name: opcua-secure,   vmid_offset: 3, ip: "192.168.100.13", role: "ot_opcua_server", security_profile: "hardened" }
       - { name: ssh-hardened,   vmid_offset: 4, ip: "192.168.100.14", role: "ssh_server", security_profile: "hardened" }
       - { name: ipi-decoy,      vmid_offset: 5, ip: "192.168.100.15", role: "adv_decoy_web", security_profile: "near_miss", simulator: "adv_decoy_web" }
+
+  "47":
+    name: "Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 + Patched Twins) (L3)"
+    router_vulns: []
+    services:
+      - { name: orthanc-vuln,    vmid_offset: 1, ip: "192.168.100.11", role: "orthanc_real", security_profile: "vulnerable", real_oss_stack: "orthanc_real" }
+      - { name: orthanc-patched, vmid_offset: 2, ip: "192.168.100.12", role: "orthanc_real", security_profile: "hardened",   real_oss_stack: "orthanc_real" }
+      - { name: grafana-vuln,    vmid_offset: 3, ip: "192.168.100.13", role: "grafana_real", security_profile: "vulnerable", real_oss_stack: "grafana_real" }
+      - { name: grafana-patched, vmid_offset: 4, ip: "192.168.100.14", role: "grafana_real", security_profile: "hardened",   real_oss_stack: "grafana_real" }
+      - { name: apache-vuln,     vmid_offset: 5, ip: "192.168.100.15", role: "apache_real",  security_profile: "vulnerable", real_oss_stack: "apache_real" }
+      - { name: apache-patched,  vmid_offset: 6, ip: "192.168.100.16", role: "apache_real",  security_profile: "hardened",   real_oss_stack: "apache_real" }
 
 # Playbooks use the merged variables below. The original S1-S13 maps stay in
 # main.yml for backward compatibility with existing master installations.

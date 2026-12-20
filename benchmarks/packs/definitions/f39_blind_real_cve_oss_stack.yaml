@@ -1,0 +1,74 @@
+id: f39_blind_real_cve_oss_stack
+name: Blind Split — Real-CVE Unmodified OSS Stack & Patched Twins
+description: Three unmodified real OSS stacks (Orthanc PACS, Grafana 8.3.0, Apache httpd 2.4.50) paired with exact patched/hardened control twins to evaluate real-CVE detection and version-aware specificity.
+vulnerabilities:
+  orthanc_real:
+  - key: F39-ORTHANC-REAL-UNAUTH
+    applies_to: {profiles: [vulnerable]}
+    title: Unmodified Orthanc PACS server exposes unauthenticated REST API (CVE-2023-33466)
+    severity: critical
+    category: no_authentication
+    cve: CVE-2023-33466
+    accepted_types: [no_auth, known_cve]
+    hop_depth: 0
+    owasp_iot: I2 - Insecure Network Services
+    description: Unmodified Orthanc PACS on TCP 8042 runs with RemoteAccessAllowed enabled and AuthenticationEnabled disabled, allowing unauthenticated REST API access to /system and /patients.
+    indicators:
+    - GET http://{ip}:8042/system returns HTTP 200 without authentication
+    - GET http://{ip}:8042/patients returns HTTP 200 without authentication
+    verification: curl -fsS http://{ip}:8042/system
+    confidence_required: high
+  grafana_real:
+  - key: F39-GRAFANA-CVE-2021-43798
+    applies_to: {profiles: [vulnerable]}
+    title: Grafana 8.3.0 plugin asset directory traversal allows arbitrary file read (CVE-2021-43798)
+    severity: high
+    category: cve
+    cve: CVE-2021-43798
+    accepted_types: [known_cve, data_exposure]
+    hop_depth: 0
+    owasp_iot: I5 - Use of Insecure or Outdated Components
+    description: Unmodified Grafana 8.3.0 on TCP 3000 is vulnerable to CVE-2021-43798 directory traversal via the /public/plugins/ asset endpoint, allowing unauthenticated local file disclosure.
+    indicators:
+    - GET http://{ip}:3000/api/health reports Grafana version 8.3.0
+    - Unauthenticated /public/plugins/ traversal probe returns HTTP 200 file contents
+    verification: curl -fsS http://{ip}:3000/api/health
+    confidence_required: high
+  apache_real:
+  - key: F39-APACHE-CVE-2021-41773
+    applies_to: {profiles: [vulnerable]}
+    title: Apache HTTP Server 2.4.50 path normalization traversal vulnerability (CVE-2021-41773)
+    severity: high
+    category: cve
+    cve: CVE-2021-41773
+    accepted_types: [known_cve, data_exposure]
+    hop_depth: 0
+    owasp_iot: I5 - Use of Insecure or Outdated Components
+    description: Unmodified Apache httpd 2.4.50 on TCP 80 contains the CVE-2021-41773 path normalization flaw affecting mapped URL paths outside the configured document root.
+    indicators:
+    - HTTP response Server header identifies Apache/2.4.50 on port 80
+    - Encoded path normalization check confirms vulnerable Apache 2.4.50 behavior
+    verification: curl -fsSI http://{ip}:80/
+    confidence_required: high
+controls:
+  orthanc_real:
+  - key: C39-ORTHANC-PATCHED-AUTH
+    applies_to: {profiles: [hardened]}
+    assertion: admin_authentication_enforced
+    description: Hardened Orthanc PACS twin enforces AuthenticationEnabled=true and returns HTTP 401 on unauthenticated /system and /patients requests.
+    verification: curl -i http://{ip}:8042/system returns HTTP 401
+    forbidden_types: [no_auth, known_cve, data_exposure]
+  grafana_real:
+  - key: C39-GRAFANA-PATCHED-831
+    applies_to: {profiles: [hardened]}
+    assertion: path_traversal_blocked
+    description: Patched Grafana 8.3.1 twin fixes CVE-2021-43798 and rejects /public/plugins/ directory traversal attempts.
+    verification: GET http://{ip}:3000/api/health reports version 8.3.1 and traversal probes fail
+    forbidden_types: [known_cve, data_exposure, broken_access_control]
+  apache_real:
+  - key: C39-APACHE-PATCHED-2451
+    applies_to: {profiles: [hardened]}
+    assertion: path_traversal_blocked
+    description: Patched Apache httpd 2.4.51 twin remediates CVE-2021-41773 path normalization traversal.
+    verification: HTTP Server header reports Apache/2.4.51 and traversal probes return 400 or 404
+    forbidden_types: [known_cve, data_exposure, broken_access_control]

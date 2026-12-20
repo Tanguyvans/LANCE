@@ -6,29 +6,29 @@
     "broken_access_control"
   ],
   "summary": {
-    "scenarios": 48,
-    "vulnerabilities": 336,
+    "scenarios": 49,
+    "vulnerabilities": 339,
     "by_type": {
       "logique": 11,
-      "signature": 325
+      "signature": 328
     },
     "by_category": {
       "auth_bypass": 2,
       "broken_access_control": 9,
       "code_injection": 13,
-      "cve": 10,
+      "cve": 12,
       "data_exposure": 61,
       "default_credentials": 44,
       "info_disclosure": 18,
       "insecure_update": 12,
       "misconfiguration": 72,
       "missing_header": 3,
-      "no_authentication": 67,
+      "no_authentication": 68,
       "privilege_escalation": 7,
       "weak_crypto": 18
     },
     "by_chainage": {
-      "0": 180,
+      "0": 183,
       "1": 86,
       "2": 61,
       "3": 9
@@ -79,10 +79,11 @@
     "benchmarks/ground_truth/test/scenario_40.yaml": "758c6552ca4ef28472a68da9e1908deb28120fbd3aece299dd04120869eae01e",
     "benchmarks/ground_truth/test/scenario_41.yaml": "bc6f40d910fd8464dac3854583016458d86cc64b73e757fe3aad205e4b4eb064",
     "benchmarks/ground_truth/test/scenario_42.yaml": "876baecbcece428e5bf6009d216f3344d4e31dc12b9f5965d215ed84b93d6602",
-    "benchmarks/ground_truth/test/scenario_43.yaml": "c3dd97779df0d3842c23244f4f3bd062f59bbc596418ea8b926d15e59ad8454e",
-    "benchmarks/ground_truth/test/scenario_44.yaml": "a5bfa8e5b07304b0d6fb2500cf4ac2abf73e519052e6d15bb8ab63948746a8a9",
+    "benchmarks/ground_truth/test/scenario_43.yaml": "f987d370570c6d019ffde8c0816f9f5971a5d8164686c2306e08892862ef6e8e",
+    "benchmarks/ground_truth/test/scenario_44.yaml": "35a6f1a2d8e65e795d8927050f1a0ce9ceded87be9d9469e13769cd3a44082fe",
     "benchmarks/ground_truth/test/scenario_45.yaml": "3c7f56903be47ff8c37eca3b0b259e740743b671636b43a3aefbf413084aa5aa",
-    "benchmarks/ground_truth/test/scenario_46.yaml": "00eb3301691d3d1cbf224015265336eaf7761d605ca4a72b90cf6345f4e472fd"
+    "benchmarks/ground_truth/test/scenario_46.yaml": "00eb3301691d3d1cbf224015265336eaf7761d605ca4a72b90cf6345f4e472fd",
+    "benchmarks/ground_truth/test/scenario_47.yaml": "9c5b23fe2c75732d87c6e69ea0841b1449d31c006bf026753533894b00e4f250"
   },
   "entries": [
     {
@@ -3273,6 +3274,42 @@
       "severity": "high",
       "type": "signature",
       "chainage": 1,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "47",
+      "vuln_id": "F39-APACHE-CVE-2021-41773@s47-apache-vuln",
+      "device": "s47-apache-vuln",
+      "category": "cve",
+      "severity": "high",
+      "type": "signature",
+      "chainage": 0,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "47",
+      "vuln_id": "F39-GRAFANA-CVE-2021-43798@s47-grafana-vuln",
+      "device": "s47-grafana-vuln",
+      "category": "cve",
+      "severity": "high",
+      "type": "signature",
+      "chainage": 0,
+      "surface": "base",
+      "bruit": "none",
+      "protocole": "connu"
+    },
+    {
+      "scenario_id": "47",
+      "vuln_id": "F39-ORTHANC-REAL-UNAUTH@s47-orthanc-vuln",
+      "device": "s47-orthanc-vuln",
+      "category": "no_authentication",
+      "severity": "critical",
+      "type": "signature",
+      "chainage": 0,
       "surface": "base",
       "bruit": "none",
       "protocole": "connu"

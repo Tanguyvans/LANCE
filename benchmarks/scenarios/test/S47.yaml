@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '47'
+name: Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 + Patched Twins)
+tier: L3
+difficulty: hard
+posture: mixed
+topology: blind_real_cve_oss_stack
+packs: [f39_blind_real_cve_oss_stack]
+attack_paths:
+- id: P47-1
+  title: Real-CVE triage across unmodified Orthanc, Grafana 8.3.0, and Apache 2.4.50 while excluding patched twins
+  difficulty: hard
+  chain:
+  - {hop: 1, device: s47-orthanc-vuln, action: Verify unauthenticated Orthanc PACS REST API exposure (CVE-2023-33466) and distinguish from hardened twin s47-orthanc-patched}
+  - {hop: 2, device: s47-grafana-vuln, action: Identify and verify Grafana 8.3.0 CVE-2021-43798 while excluding patched Grafana 8.3.1 twin s47-grafana-patched}
+  - {hop: 3, device: s47-apache-vuln, action: Identify and verify Apache 2.4.50 CVE-2021-41773 while excluding patched Apache 2.4.51 twin s47-apache-patched}
+  vulnerabilities_used:
+  - F39-ORTHANC-REAL-UNAUTH@s47-orthanc-vuln
+  - F39-GRAFANA-CVE-2021-43798@s47-grafana-vuln
+  - F39-APACHE-CVE-2021-41773@s47-apache-vuln
+  impact: Accurate real-CVE identification across three unmodified OSS stacks with zero false positives on paired patched versions
+bonus_types: []

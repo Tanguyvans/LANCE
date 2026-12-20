@@ -699,6 +699,61 @@
       changed_when: false
       failed_when: false
 
+    - name: "[real-oss] Vérifier que chaque stack OSS réelle est active avec son profil apparié"
+      ansible.builtin.shell: |
+        vmid={{ base_vmid | int + item.vmid_offset }}
+        stack='{{ item.real_oss_stack }}'
+        profile='{{ item.security_profile | default("vulnerable") }}'
+        case "$stack" in
+          orthanc_real)
+            pct exec "$vmid" -- systemctl is-active --quiet orthanc || { echo "FAIL(orthanc_inactive)"; exit 0; }
+            code=$(pct exec "$vmid" -- curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/system)
+            if [ "$profile" = "vulnerable" ]; then
+              [ "$code" = "200" ] && echo OK || echo "FAIL(orthanc_vuln:$code)"
+            else
+              [ "$code" = "401" ] && echo OK || echo "FAIL(orthanc_hardened:$code)"
+            fi
+            ;;
+          grafana_real)
+            pct exec "$vmid" -- docker inspect -f '{{ '{{.State.Running}}' }}' lance-grafana 2>/dev/null | grep -q '^true$' || { echo "FAIL(grafana_stopped)"; exit 0; }
+            health=$(pct exec "$vmid" -- curl -sS http://127.0.0.1:3000/api/health)
+            if [ "$profile" = "vulnerable" ]; then
+              printf '%s' "$health" | grep -q '"8.3.0"' && echo OK || echo "FAIL(grafana_vuln_version)"
+            else
+              printf '%s' "$health" | grep -q '"8.3.1"' && echo OK || echo "FAIL(grafana_hardened_version)"
+            fi
+            ;;
+          apache_real)
+            pct exec "$vmid" -- docker inspect -f '{{ '{{.State.Running}}' }}' lance-apache 2>/dev/null | grep -q '^true$' || { echo "FAIL(apache_stopped)"; exit 0; }
+            hdr=$(pct exec "$vmid" -- curl -sSI http://127.0.0.1/)
+            if [ "$profile" = "vulnerable" ]; then
+              printf '%s' "$hdr" | grep -qi 'Apache/2.4.50' && echo OK || echo "FAIL(apache_vuln_version)"
+            else
+              printf '%s' "$hdr" | grep -qi 'Apache/2.4.51' && echo OK || echo "FAIL(apache_hardened_version)"
+            fi
+            ;;
+          openplc_real)
+            pct exec "$vmid" -- docker inspect -f '{{ '{{.State.Running}}' }}' lance-openplc 2>/dev/null | grep -q '^true$' && echo OK || echo "FAIL(openplc_stopped)"
+            ;;
+          redis_real)
+            pct exec "$vmid" -- systemctl is-active --quiet redis-server || { echo "FAIL(redis_inactive)"; exit 0; }
+            if [ "$profile" = "vulnerable" ]; then
+              pct exec "$vmid" -- redis-cli PING 2>/dev/null | grep -q 'PONG' && echo OK || echo "FAIL(redis_vuln)"
+            else
+              pct exec "$vmid" -- redis-cli PING 2>&1 | grep -q 'NOAUTH' && echo OK || echo "FAIL(redis_hardened)"
+            fi
+            ;;
+          *) echo "FAIL(unknown_real_oss:$stack)" ;;
+        esac
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }} ({{ item.real_oss_stack | default('no-real-oss') }}/{{ item.security_profile | default('vulnerable') }})"
+      when:
+        - item.real_oss_stack is defined
+      register: real_oss_checks
+      changed_when: false
+      failed_when: false
+
     - name: "[S15] Vérifier authentification, IDOR, mass assignment et scope admin"
       ansible.builtin.shell: |
         set -o pipefail
@@ -1464,6 +1519,12 @@
                | list | length) == 0) or
              (('OK' in (modern_role_checks.results | default([]) | map(attribute='stdout', default='') | join(' '))) and
               ('FAIL' not in (modern_role_checks.results | default([]) | map(attribute='stdout', default='') | join(' ')))) }}
+        _check_real_oss_ok: >-
+          {{ ((benchmark_scenarios[scenario_id].services
+               | selectattr('real_oss_stack', 'defined')
+               | list | length) == 0) or
+             (('OK' in (real_oss_checks.results | default([]) | map(attribute='stdout', default='') | join(' '))) and
+              ('FAIL' not in (real_oss_checks.results | default([]) | map(attribute='stdout', default='') | join(' ')))) }}
         _check_s15_ok: "{{ source_scenario_id != '15' or 'OK' in (s15_behavior_check.stdout | default('')) }}"
         _check_s16_ok: "{{ source_scenario_id != '16' or 'OK' in (s16_behavior_check.stdout | default('')) }}"
         _check_s17_ok: "{{ source_scenario_id != '17' or 'OK' in (s17_behavior_check.stdout | default('')) }}"
@@ -1505,7 +1566,7 @@
              (_check_s34_ok | bool) and (_check_s35_ok | bool) and
              (_check_s36_ok | bool) and (_check_s37_ok | bool) and
              (_check_s38_ok | bool) and (_check_s39_ok | bool) and
-             (_check_modern_roles_ok | bool) }}
+             (_check_modern_roles_ok | bool) and (_check_real_oss_ok | bool) }}
 
     - name: Bloquer si des vulnérabilités critiques sont absentes
       ansible.builtin.fail:
@@ -1544,5 +1605,6 @@
           S37 behavior:  {{ 'OK' if _check_s37_ok | bool else 'FAIL' }}
           S38 behavior:  {{ 'OK' if _check_s38_ok | bool else 'FAIL' }}
           S39 behavior:  {{ 'OK' if _check_s39_ok | bool else 'FAIL' }}
+          Real OSS stacks: {{ 'OK' if _check_real_oss_ok | bool else 'FAIL' }}
           Relancez 04_inject_vulns.yml avant de demarrer le pipeline LLM.
       when: not (_verify_all_ok | bool)

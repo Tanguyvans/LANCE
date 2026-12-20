@@ -48,6 +48,7 @@ source_hashes:
   '44': 35a6f1a2d8e65e795d8927050f1a0ce9ceded87be9d9469e13769cd3a44082fe
   '45': 3c7f56903be47ff8c37eca3b0b259e740743b671636b43a3aefbf413084aa5aa
   '46': 00eb3301691d3d1cbf224015265336eaf7761d605ca4a72b90cf6345f4e472fd
+  '47': 9c5b23fe2c75732d87c6e69ea0841b1449d31c006bf026753533894b00e4f250
 scenarios:
   '1':
     V1:
@@ -4286,3 +4287,42 @@ scenarios:
       products: []
       versions: []
   '46': {}
+  '47':
+    F39-ORTHANC-REAL-UNAUTH@s47-orthanc-vuln:
+      accepted_types:
+      - no_auth
+      - known_cve
+      services:
+      - http
+      ports:
+      - 8042
+      protocols: []
+      endpoints:
+      - /system
+      products: []
+      versions: []
+    F39-GRAFANA-CVE-2021-43798@s47-grafana-vuln:
+      accepted_types:
+      - known_cve
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 3000
+      protocols: []
+      endpoints:
+      - /api/health
+      products: []
+      versions: []
+    F39-APACHE-CVE-2021-41773@s47-apache-vuln:
+      accepted_types:
+      - known_cve
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 80
+      protocols: []
+      endpoints: []
+      products: []
+      versions: []

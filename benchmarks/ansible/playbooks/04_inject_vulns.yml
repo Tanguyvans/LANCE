@@ -1818,6 +1818,35 @@
       changed_when: true
 
     # ════════════════════════════════════════════════════
+    # Real OSS Stacks (item.real_oss_stack) — Unmodified OSS binaries & patched twins
+    # ════════════════════════════════════════════════════
+
+    - name: "[real-oss] Copier install_real_oss_stack.sh sur Proxmox"
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../files/install_real_oss_stack.sh"
+        dest: "/tmp/install_real_oss_stack.sh"
+        mode: "0755"
+      when: >-
+        (benchmark_scenarios[scenario_id].services
+         | selectattr('real_oss_stack', 'defined')
+         | list | length) > 0
+
+    - name: "[real-oss] Installer et configurer chaque stack OSS réelle"
+      ansible.builtin.shell: |
+        pct push {{ base_vmid | int + item.vmid_offset }} /tmp/install_real_oss_stack.sh /tmp/install_real_oss_stack.sh
+        pct exec {{ base_vmid | int + item.vmid_offset }} -- \
+          bash /tmp/install_real_oss_stack.sh \
+          '{{ item.real_oss_stack }}' \
+          '{{ item.security_profile | default("vulnerable") }}'
+      loop: "{{ benchmark_scenarios[scenario_id].services }}"
+      loop_control:
+        label: "{{ item.name }} ({{ item.real_oss_stack | default('no-real-oss') }}/{{ item.security_profile | default('vulnerable') }})"
+      when:
+        - item.real_oss_stack is defined
+      register: real_oss_installation
+      changed_when: true
+
+    # ════════════════════════════════════════════════════
     # S33 — Real IoT/OT Edge Stack (nginx réel + Mosquitto ACL réel)
     # ════════════════════════════════════════════════════
 
