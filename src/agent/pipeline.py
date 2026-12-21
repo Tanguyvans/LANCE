@@ -306,11 +306,12 @@ class Pipeline(
         self._active_phase = None
         self._run_results: dict[str, str] = {}
         self.terminal_event: dict | None = None
-        if self.netmon_session is None:
+        if getattr(self, "netmon_session", None) is None:
             from src.netmon.client import NetMonSession, is_netmon_enabled
 
             if is_netmon_enabled():
-                self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=self.run_id)
+                run_id = getattr(self, "run_id", None) or self.run_dir.name
+                self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=run_id)
         primary_error = None
         self._run_error_diagnostic = None
         lifecycle_error = None
