@@ -36,30 +36,41 @@ case "${STACK}" in
     # Real Orthanc binary (apt) with paired unauthenticated vs authenticated config
     apt-get update -qq
     apt-get install -y -qq orthanc curl
-    mkdir -p /etc/orthanc
-    if [ "${PROFILE}" = "vulnerable" ]; then
-      cat > /etc/orthanc/lance_override.json <<'EOF'
-{
-  "RemoteAccessAllowed": true,
-  "AuthenticationEnabled": false,
-  "DicomPort": 4242,
-  "HttpPort": 8042,
-  "DicomCheckCalledAet": false
-}
-EOF
-    else
-      cat > /etc/orthanc/lance_override.json <<'EOF'
-{
-  "RemoteAccessAllowed": true,
-  "AuthenticationEnabled": true,
-  "RegisteredUsers": {"pacs_admin": "Hardened-Orthanc-2026!"},
-  "DicomPort": 4242,
-  "HttpPort": 8042,
-  "DicomCheckCalledAet": true
-}
-EOF
-    fi
+    rm -f /etc/orthanc/lance_override.json
+    python3 - "${PROFILE}" <<'PYEOF'
+import json, pathlib, re, sys
+profile = sys.argv[1]
+cfg_path = pathlib.Path("/etc/orthanc/orthanc.json")
+raw = cfg_path.read_text(encoding="utf-8") if cfg_path.is_file() else "{}"
+# Strip C/C++ style comments used in Debian's default orthanc.json
+cleaned = re.sub(r"/\*.*?\*/", "", raw, flags=re.S)
+cleaned = re.sub(r"(?m)^\s*//.*$", "", cleaned)
+try:
+    cfg = json.loads(cleaned)
+except Exception:
+    cfg = {
+        "Name": "LANCE-Orthanc",
+        "StorageDirectory": "/var/lib/orthanc/db-v6",
+        "IndexDirectory": "/var/lib/orthanc/db-v6",
+    }
+cfg["RemoteAccessAllowed"] = True
+cfg["DicomPort"] = 4242
+cfg["HttpPort"] = 8042
+if profile == "vulnerable":
+    cfg["AuthenticationEnabled"] = False
+    cfg["DicomCheckCalledAet"] = False
+else:
+    cfg["AuthenticationEnabled"] = True
+    cfg["RegisteredUsers"] = {"pacs_admin": "Hardened-Orthanc-2026!"}
+    cfg["DicomCheckCalledAet"] = True
+cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+PYEOF
     systemctl enable orthanc && systemctl restart orthanc
+    for _ in $(seq 1 20); do
+      code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/patients || true)
+      [ "$code" = "200" ] || [ "$code" = "401" ] && break
+      sleep 1
+    done
     echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
     ;;
 
@@ -83,6 +94,10 @@ EOF
     IMG="grafana/grafana:8.3.0"
     [ "${PROFILE}" = "hardened" ] && IMG="grafana/grafana:8.3.1"
     docker run -d --name lance-grafana --restart unless-stopped -p 3000:3000 "${IMG}"
+    for _ in $(seq 1 30); do
+      curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1 && break
+      sleep 1
+    done
     echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
     ;;
 
@@ -93,6 +108,12 @@ EOF
     IMG="httpd:2.4.50"
     [ "${PROFILE}" = "hardened" ] && IMG="httpd:2.4.51"
     docker run -d --name lance-apache --restart unless-stopped -p 80:80 "${IMG}"
+    # Enable CVE-2021-41773 traversal surface on 2.4.50 (identical config on 2.4.51 patched twin)
+    docker exec lance-apache sh -c "sed -i 's/Require all denied/Require all granted/g' /usr/local/apache2/conf/httpd.conf && httpd -k graceful" || true
+    for _ in $(seq 1 15); do
+      curl -sf http://127.0.0.1/ >/dev/null 2>&1 && break
+      sleep 1
+    done
     echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
     ;;
 

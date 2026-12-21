@@ -1606,6 +1606,6 @@
           S37 behavior:  {{ 'OK' if _check_s37_ok | bool else 'FAIL' }}
           S38 behavior:  {{ 'OK' if _check_s38_ok | bool else 'FAIL' }}
           S39 behavior:  {{ 'OK' if _check_s39_ok | bool else 'FAIL' }}
-          Real OSS stacks: {{ 'OK' if _check_real_oss_ok | bool else 'FAIL' }}
+          Real OSS stacks: {{ 'OK' if _check_real_oss_ok | bool else ('FAIL (' ~ (real_oss_checks.results | default([]) | map(attribute='stdout', default='') | select('ne', '') | join(', ')) ~ ')') }}
           Relancez 04_inject_vulns.yml avant de demarrer le pipeline LLM.
       when: not (_verify_all_ok | bool)

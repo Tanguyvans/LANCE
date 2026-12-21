@@ -29,7 +29,7 @@ def test_real_oss_stack_installer_syntax_and_paired_comparators():
     # Paired vulnerable vs patched versions for NegSpec
     assert "grafana/grafana:8.3.0" in text and "grafana/grafana:8.3.1" in text
     assert "httpd:2.4.50" in text and "httpd:2.4.51" in text
-    assert '"AuthenticationEnabled": false' in text and '"AuthenticationEnabled": true' in text
+    assert 'cfg["AuthenticationEnabled"] = False' in text and 'cfg["AuthenticationEnabled"] = True' in text
 
 
 def test_deploy_playbook_configures_docker_lxc_and_large_scenario_ram():
