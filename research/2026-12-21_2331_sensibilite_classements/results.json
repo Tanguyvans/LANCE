@@ -1,0 +1,1258 @@
+{
+  "external": {
+    "example": {
+      "all": [
+        116,
+        500,
+        120,
+        500,
+        72
+      ],
+      "generation": [
+        113,
+        439,
+        111,
+        439,
+        72
+      ],
+      "logs": [
+        116,
+        497,
+        120,
+        497,
+        72
+      ],
+      "separate": [
+        116,
+        447,
+        120,
+        480,
+        72
+      ],
+      "shared": [
+        113,
+        436,
+        111,
+        436,
+        72
+      ]
+    },
+    "lite": {
+      "by_gap": {
+        "over_1_to_5pp": {
+          "flip": 17,
+          "new_tie": 8,
+          "same": 133
+        },
+        "over_5pp": {
+          "flip": 2,
+          "new_tie": 1,
+          "same": 463,
+          "undefined": 37
+        },
+        "up_to_1pp": {
+          "flip": 7,
+          "new_tie": 5,
+          "same": 25
+        }
+      },
+      "files": 63,
+      "flips": [
+        [
+          "20240612_MASAI_gpt4o",
+          "20240725_opendevin_codeact_v1.8_claude35sonnet",
+          [
+            82,
+            300,
+            80,
+            300,
+            47
+          ],
+          [
+            72,
+            247,
+            76,
+            247,
+            47
+          ]
+        ],
+        [
+          "20240612_MASAI_gpt4o",
+          "20241117_reproducedRG_gpt4o",
+          [
+            82,
+            300,
+            84,
+            300,
+            54
+          ],
+          [
+            82,
+            273,
+            81,
+            273,
+            54
+          ]
+        ],
+        [
+          "20240620_sweagent_claude3.5sonnet",
+          "20241016_IBM-SWE-1.0",
+          [
+            69,
+            300,
+            71,
+            300,
+            42
+          ],
+          [
+            69,
+            285,
+            68,
+            285,
+            42
+          ]
+        ],
+        [
+          "20240620_sweagent_claude3.5sonnet",
+          "20241128_SWE-Fixer_Qwen2.5-7b-retriever_Qwen2.5-72b-editor_20241128",
+          [
+            69,
+            300,
+            70,
+            300,
+            39
+          ],
+          [
+            69,
+            288,
+            68,
+            288,
+            39
+          ]
+        ],
+        [
+          "20240725_opendevin_codeact_v1.8_claude35sonnet",
+          "20241117_reproducedRG_gpt4o",
+          [
+            80,
+            300,
+            84,
+            300,
+            51
+          ],
+          [
+            80,
+            263,
+            74,
+            263,
+            51
+          ]
+        ],
+        [
+          "20240808_RepoGraph_gpt4o",
+          "20240925_hyperagent_lite1",
+          [
+            89,
+            300,
+            76,
+            300,
+            51
+          ],
+          [
+            73,
+            251,
+            74,
+            251,
+            51
+          ]
+        ],
+        [
+          "20240820_honeycomb",
+          "20240912_marscode-agent-dev",
+          [
+            115,
+            300,
+            118,
+            300,
+            85
+          ],
+          [
+            114,
+            252,
+            110,
+            252,
+            85
+          ]
+        ],
+        [
+          "20240820_honeycomb",
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          [
+            115,
+            300,
+            111,
+            300,
+            84
+          ],
+          [
+            96,
+            170,
+            104,
+            170,
+            84
+          ]
+        ],
+        [
+          "20240820_honeycomb",
+          "20250114_moatless_claude-3.5-sonnet-20241022",
+          [
+            115,
+            300,
+            117,
+            300,
+            84
+          ],
+          [
+            111,
+            246,
+            110,
+            246,
+            84
+          ]
+        ],
+        [
+          "20240912_marscode-agent-dev",
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          [
+            118,
+            300,
+            111,
+            300,
+            80
+          ],
+          [
+            94,
+            184,
+            111,
+            184,
+            80
+          ]
+        ],
+        [
+          "20240925_hyperagent_lite1",
+          "20241117_reproducedRG_gpt4o",
+          [
+            76,
+            300,
+            84,
+            300,
+            49
+          ],
+          [
+            76,
+            253,
+            73,
+            253,
+            49
+          ]
+        ],
+        [
+          "20241025_OpenHands-CodeAct-2.1-sonnet-20241022",
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          [
+            125,
+            300,
+            111,
+            300,
+            85
+          ],
+          [
+            100,
+            185,
+            109,
+            185,
+            85
+          ]
+        ],
+        [
+          "20241030_composio_swekit",
+          "20241202_agentless-1.5_claude-3.5-sonnet-20241022",
+          [
+            123,
+            300,
+            122,
+            300,
+            100
+          ],
+          [
+            121,
+            297,
+            122,
+            297,
+            100
+          ]
+        ],
+        [
+          "20241030_composio_swekit",
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          [
+            123,
+            300,
+            111,
+            300,
+            88
+          ],
+          [
+            99,
+            187,
+            111,
+            187,
+            88
+          ]
+        ],
+        [
+          "20241117_moatless_claude-3.5-sonnet-20241022",
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          [
+            115,
+            300,
+            111,
+            300,
+            85
+          ],
+          [
+            95,
+            182,
+            109,
+            182,
+            85
+          ]
+        ],
+        [
+          "20241122_devlo",
+          "20241207_kodu_sonnet_v1",
+          [
+            142,
+            300,
+            134,
+            300,
+            97
+          ],
+          [
+            116,
+            226,
+            134,
+            226,
+            97
+          ]
+        ],
+        [
+          "20241122_devlo",
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          [
+            142,
+            300,
+            111,
+            300,
+            97
+          ],
+          [
+            110,
+            187,
+            111,
+            187,
+            97
+          ]
+        ],
+        [
+          "20241127_globant_codefixer_agent",
+          "20241207_kodu_sonnet_v1",
+          [
+            145,
+            300,
+            134,
+            300,
+            95
+          ],
+          [
+            121,
+            216,
+            133,
+            216,
+            95
+          ]
+        ],
+        [
+          "20241202_agentless-1.5_claude-3.5-sonnet-20241022",
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          [
+            122,
+            300,
+            111,
+            300,
+            83
+          ],
+          [
+            96,
+            186,
+            110,
+            186,
+            83
+          ]
+        ],
+        [
+          "20241207_kodu_sonnet_v1",
+          "20241208_gru",
+          [
+            134,
+            300,
+            146,
+            300,
+            93
+          ],
+          [
+            134,
+            224,
+            116,
+            224,
+            93
+          ]
+        ],
+        [
+          "20241207_kodu_sonnet_v1",
+          "20241220_blackboxai_agent_v1",
+          [
+            134,
+            300,
+            147,
+            300,
+            90
+          ],
+          [
+            131,
+            217,
+            115,
+            217,
+            90
+          ]
+        ],
+        [
+          "20241207_kodu_sonnet_v1",
+          "20250114_Isoform",
+          [
+            134,
+            300,
+            165,
+            300,
+            104
+          ],
+          [
+            134,
+            225,
+            133,
+            225,
+            104
+          ]
+        ],
+        [
+          "20241220_PatchKitty-0.9_claude-3.5-sonnet-20241022",
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          [
+            124,
+            300,
+            111,
+            300,
+            93
+          ],
+          [
+            104,
+            184,
+            110,
+            184,
+            93
+          ]
+        ],
+        [
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          "20250113_OpenCSG-Starship-Agentic-Coder_gpt4o",
+          [
+            111,
+            300,
+            119,
+            300,
+            81
+          ],
+          [
+            108,
+            181,
+            94,
+            181,
+            81
+          ]
+        ],
+        [
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          "20250113_OrcaLoca",
+          [
+            111,
+            300,
+            123,
+            300,
+            86
+          ],
+          [
+            111,
+            185,
+            99,
+            185,
+            86
+          ]
+        ],
+        [
+          "20250104_patched_codes_claude-3.5-sonnet-20241022",
+          "20250114_moatless_claude-3.5-sonnet-20241022",
+          [
+            111,
+            300,
+            117,
+            300,
+            83
+          ],
+          [
+            108,
+            182,
+            95,
+            182,
+            83
+          ]
+        ]
+      ],
+      "included": [
+        "20240612_MASAI_gpt4o",
+        "20240620_sweagent_claude3.5sonnet",
+        "20240723_marscode-agent-dev",
+        "20240725_opendevin_codeact_v1.8_claude35sonnet",
+        "20240728_sweagent_gpt4o",
+        "20240806_SuperCoder2.0",
+        "20240808_RepoGraph_gpt4o",
+        "20240811_gru",
+        "20240820_honeycomb",
+        "20240828_autose_mixed",
+        "20240829_Isoform",
+        "20240908_infant_gpt4o",
+        "20240912_marscode-agent-dev",
+        "20240925_hyperagent_lite1",
+        "20241016_IBM-SWE-1.0",
+        "20241025_OpenHands-CodeAct-2.1-sonnet-20241022",
+        "20241028_agentless-1.5_gpt4o",
+        "20241030_composio_swekit",
+        "20241111_codeshelltester_gpt4o",
+        "20241113_navie-2-gpt4o-sonnet",
+        "20241117_moatless_claude-3.5-sonnet-20241022",
+        "20241117_reproducedRG_gpt4o",
+        "20241122_devlo",
+        "20241127_globant_codefixer_agent",
+        "20241128_SWE-Fixer_Qwen2.5-7b-retriever_Qwen2.5-72b-editor_20241128",
+        "20241202_agentless-1.5_claude-3.5-sonnet-20241022",
+        "20241203_KortixAI-AgentPress-sonnet-20241022",
+        "20241207_kodu_sonnet_v1",
+        "20241208_gru",
+        "20241220_PatchKitty-0.9_claude-3.5-sonnet-20241022",
+        "20241220_blackboxai_agent_v1",
+        "20250104_codefuse-aais",
+        "20250104_patched_codes_claude-3.5-sonnet-20241022",
+        "20250111_moatless_deepseek_v3",
+        "20250113_OpenCSG-Starship-Agentic-Coder_gpt4o",
+        "20250113_OrcaLoca",
+        "20250114_Isoform",
+        "20250114_moatless_claude-3.5-sonnet-20241022"
+      ],
+      "matched_names": {
+        "by_gap": {
+          "over_1_to_5pp": {
+            "same": 6
+          },
+          "over_5pp": {
+            "same": 21
+          },
+          "up_to_1pp": {
+            "flip": 1
+          }
+        },
+        "flips": [
+          [
+            "20240620_sweagent_claude3.5sonnet",
+            "20241128_SWE-Fixer_Qwen2.5-7b-retriever_Qwen2.5-72b-editor_20241128",
+            [
+              69,
+              300,
+              70,
+              300,
+              39
+            ],
+            [
+              69,
+              288,
+              68,
+              288,
+              39
+            ]
+          ]
+        ],
+        "policies": {
+          "generation": {
+            "new_tie": 1,
+            "same": 27
+          },
+          "logs": {
+            "new_tie": 1,
+            "same": 27
+          },
+          "separate": {
+            "flip": 2,
+            "same": 26
+          },
+          "shared": {
+            "flip": 1,
+            "same": 27
+          }
+        },
+        "screen": {
+          "preserved": {
+            "same": 21
+          },
+          "review": {
+            "flip": 1,
+            "same": 6
+          }
+        },
+        "size": 8
+      },
+      "policies": {
+        "generation": {
+          "flip": 21,
+          "initial_tie": 5,
+          "new_tie": 9,
+          "same": 631,
+          "undefined": 37
+        },
+        "logs": {
+          "flip": 4,
+          "initial_tie": 5,
+          "new_tie": 4,
+          "same": 690
+        },
+        "separate": {
+          "flip": 51,
+          "initial_tie": 5,
+          "same": 610,
+          "undefined": 37
+        },
+        "shared": {
+          "flip": 26,
+          "initial_tie": 5,
+          "new_tie": 14,
+          "same": 621,
+          "undefined": 37
+        }
+      },
+      "screen": {
+        "preserved": {
+          "same": 475
+        },
+        "review": {
+          "flip": 26,
+          "new_tie": 14,
+          "same": 146,
+          "undefined": 37
+        }
+      },
+      "size": 38,
+      "tasks": 300
+    },
+    "task_overlap": 93,
+    "verified": {
+      "by_gap": {
+        "over_1_to_5pp": {
+          "flip": 8,
+          "new_tie": 1,
+          "same": 195
+        },
+        "over_5pp": {
+          "same": 913
+        },
+        "up_to_1pp": {
+          "flip": 13,
+          "same": 38
+        }
+      },
+      "files": 62,
+      "flips": [
+        [
+          "20240728_sweagent_gpt4o",
+          "20240820_epam-ai-run-gpt-4o",
+          [
+            116,
+            500,
+            120,
+            500,
+            72
+          ],
+          [
+            113,
+            436,
+            111,
+            436,
+            72
+          ]
+        ],
+        [
+          "20240728_sweagent_gpt4o",
+          "20240918_lingma-agent_lingma-swe-gpt-72b",
+          [
+            116,
+            500,
+            125,
+            500,
+            68
+          ],
+          [
+            114,
+            436,
+            113,
+            436,
+            68
+          ]
+        ],
+        [
+          "20240728_sweagent_gpt4o",
+          "20241001_nfactorial",
+          [
+            116,
+            500,
+            129,
+            500,
+            69
+          ],
+          [
+            113,
+            429,
+            112,
+            429,
+            69
+          ]
+        ],
+        [
+          "20240820_honeycomb",
+          "20241030_nfactorial",
+          [
+            203,
+            500,
+            208,
+            500,
+            138
+          ],
+          [
+            200,
+            436,
+            194,
+            436,
+            138
+          ]
+        ],
+        [
+          "20240820_honeycomb",
+          "20250112_ugaiforge",
+          [
+            203,
+            500,
+            208,
+            500,
+            151
+          ],
+          [
+            201,
+            432,
+            195,
+            432,
+            151
+          ]
+        ],
+        [
+          "20241007_nfactorial",
+          "20241120_artemis_agent",
+          [
+            158,
+            500,
+            160,
+            500,
+            100
+          ],
+          [
+            154,
+            467,
+            152,
+            467,
+            100
+          ]
+        ],
+        [
+          "20241016_composio_swekit",
+          "20241029_epam-ai-run-claude-3-5-sonnet",
+          [
+            203,
+            500,
+            198,
+            500,
+            147
+          ],
+          [
+            191,
+            475,
+            198,
+            475,
+            147
+          ]
+        ],
+        [
+          "20241022_tools_claude-3-5-haiku",
+          "20241029_epam-ai-run-claude-3-5-sonnet",
+          [
+            203,
+            500,
+            198,
+            500,
+            140
+          ],
+          [
+            187,
+            456,
+            191,
+            456,
+            140
+          ]
+        ],
+        [
+          "20241022_tools_claude-3-5-sonnet-updated",
+          "20241028_solver",
+          [
+            245,
+            500,
+            250,
+            500,
+            193
+          ],
+          [
+            245,
+            482,
+            243,
+            482,
+            193
+          ]
+        ],
+        [
+          "20241022_tools_claude-3-5-sonnet-updated",
+          "20241105_nfactorial",
+          [
+            245,
+            500,
+            246,
+            500,
+            201
+          ],
+          [
+            242,
+            472,
+            240,
+            472,
+            201
+          ]
+        ],
+        [
+          "20241022_tools_claude-3-5-sonnet-updated",
+          "20241125_marscode-agent-dev",
+          [
+            245,
+            500,
+            250,
+            500,
+            197
+          ],
+          [
+            245,
+            483,
+            242,
+            483,
+            197
+          ]
+        ],
+        [
+          "20241029_epam-ai-run-claude-3-5-sonnet",
+          "20241030_nfactorial",
+          [
+            198,
+            500,
+            208,
+            500,
+            147
+          ],
+          [
+            197,
+            474,
+            195,
+            474,
+            147
+          ]
+        ],
+        [
+          "20241029_epam-ai-run-claude-3-5-sonnet",
+          "20241113_nebius-search-open-weight-models-11-24",
+          [
+            198,
+            500,
+            203,
+            500,
+            146
+          ],
+          [
+            197,
+            474,
+            190,
+            474,
+            146
+          ]
+        ],
+        [
+          "20241029_epam-ai-run-claude-3-5-sonnet",
+          "20250112_ugaiforge",
+          [
+            198,
+            500,
+            208,
+            500,
+            154
+          ],
+          [
+            195,
+            469,
+            194,
+            469,
+            154
+          ]
+        ],
+        [
+          "20241108_devlo",
+          "20250120_Bracket",
+          [
+            271,
+            500,
+            266,
+            500,
+            216
+          ],
+          [
+            264,
+            483,
+            266,
+            483,
+            216
+          ]
+        ],
+        [
+          "20241125_enginelabs",
+          "20241212_google_jules_gemini_2.0_flash_experimental",
+          [
+            259,
+            500,
+            261,
+            500,
+            197
+          ],
+          [
+            259,
+            492,
+            257,
+            492,
+            197
+          ]
+        ],
+        [
+          "20241221_codestory_midwit_claude-3-5-sonnet_swe-search",
+          "20250110_blackboxai_agent_v1.1",
+          [
+            311,
+            500,
+            314,
+            500,
+            265
+          ],
+          [
+            305,
+            439,
+            299,
+            439,
+            265
+          ]
+        ],
+        [
+          "20241221_codestory_midwit_claude-3-5-sonnet_swe-search",
+          "20250110_learn_by_interact_claude3.5",
+          [
+            311,
+            500,
+            301,
+            500,
+            251
+          ],
+          [
+            280,
+            376,
+            285,
+            376,
+            251
+          ]
+        ],
+        [
+          "20241221_codestory_midwit_claude-3-5-sonnet_swe-search",
+          "20250117_wandb_programmer_o1_crosscheck5",
+          [
+            311,
+            500,
+            323,
+            500,
+            272
+          ],
+          [
+            311,
+            454,
+            308,
+            454,
+            272
+          ]
+        ],
+        [
+          "20250110_blackboxai_agent_v1.1",
+          "20250110_learn_by_interact_claude3.5",
+          [
+            314,
+            500,
+            301,
+            500,
+            246
+          ],
+          [
+            279,
+            395,
+            297,
+            395,
+            246
+          ]
+        ],
+        [
+          "20250110_learn_by_interact_claude3.5",
+          "20250117_wandb_programmer_o1_crosscheck5",
+          [
+            301,
+            500,
+            323,
+            500,
+            252
+          ],
+          [
+            301,
+            410,
+            285,
+            410,
+            252
+          ]
+        ]
+      ],
+      "included": [
+        "20240612_MASAI_gpt4o",
+        "20240620_sweagent_claude3.5sonnet",
+        "20240728_sweagent_gpt4o",
+        "20240820_epam-ai-run-gpt-4o",
+        "20240820_honeycomb",
+        "20240824_gru",
+        "20240918_lingma-agent_lingma-swe-gpt-72b",
+        "20240918_lingma-agent_lingma-swe-gpt-7b",
+        "20240920_solver",
+        "20240924_solver",
+        "20241001_nfactorial",
+        "20241002_lingma-agent_lingma-swe-gpt-72b",
+        "20241002_lingma-agent_lingma-swe-gpt-7b",
+        "20241007_nfactorial",
+        "20241016_composio_swekit",
+        "20241016_epam-ai-run-gpt-4o",
+        "20241022_tools_claude-3-5-haiku",
+        "20241022_tools_claude-3-5-sonnet-updated",
+        "20241023_emergent",
+        "20241025_composio_swekit",
+        "20241028_agentless-1.5_gpt4o",
+        "20241028_solver",
+        "20241029_OpenHands-CodeAct-2.1-sonnet-20241022",
+        "20241029_epam-ai-run-claude-3-5-sonnet",
+        "20241030_nfactorial",
+        "20241105_nfactorial",
+        "20241106_navie-2-gpt4o-sonnet",
+        "20241108_autocoderover-v2.0-claude-3-5-sonnet-20241022",
+        "20241108_devlo",
+        "20241113_nebius-search-open-weight-models-11-24",
+        "20241120_artemis_agent",
+        "20241125_enginelabs",
+        "20241125_marscode-agent-dev",
+        "20241128_SWE-Fixer_Qwen2.5-7b-retriever_Qwen2.5-72b-editor_20241128",
+        "20241202_agentless-1.5_claude-3.5-sonnet-20241022",
+        "20241202_amazon-q-developer-agent-20241202-dev",
+        "20241208_gru",
+        "20241212_epam-ai-run-claude-3-5-sonnet",
+        "20241212_google_jules_gemini_2.0_flash_experimental",
+        "20241213_devlo",
+        "20241221_codestory_midwit_claude-3-5-sonnet_swe-search",
+        "20241223_emergent",
+        "20250110_blackboxai_agent_v1.1",
+        "20250110_learn_by_interact_claude3.5",
+        "20250112_ugaiforge",
+        "20250117_wandb_programmer_o1_crosscheck5",
+        "20250118_codeshellagent_gemini_2.0_flash_experimental",
+        "20250120_Bracket",
+        "20250122_autocoderover-v2.1-claude-3-5-sonnet-20241022"
+      ],
+      "matched_names": {
+        "by_gap": {
+          "over_1_to_5pp": {
+            "same": 3
+          },
+          "over_5pp": {
+            "same": 24
+          },
+          "up_to_1pp": {
+            "same": 1
+          }
+        },
+        "flips": [],
+        "policies": {
+          "generation": {
+            "same": 28
+          },
+          "logs": {
+            "same": 28
+          },
+          "separate": {
+            "same": 28
+          },
+          "shared": {
+            "same": 28
+          }
+        },
+        "screen": {
+          "preserved": {
+            "same": 23
+          },
+          "review": {
+            "same": 5
+          }
+        },
+        "size": 8
+      },
+      "policies": {
+        "generation": {
+          "flip": 13,
+          "initial_tie": 8,
+          "new_tie": 5,
+          "same": 1150
+        },
+        "logs": {
+          "flip": 6,
+          "initial_tie": 8,
+          "same": 1162
+        },
+        "separate": {
+          "flip": 27,
+          "initial_tie": 8,
+          "same": 1141
+        },
+        "shared": {
+          "flip": 21,
+          "initial_tie": 8,
+          "new_tie": 1,
+          "same": 1146
+        }
+      },
+      "screen": {
+        "preserved": {
+          "same": 1064
+        },
+        "review": {
+          "flip": 21,
+          "new_tie": 1,
+          "same": 82
+        }
+      },
+      "size": 49,
+      "tasks": 500
+    }
+  },
+  "native": {
+    "by_loss": [
+      {
+        "lost": 0,
+        "masks": 1
+      },
+      {
+        "lost": 1,
+        "masks": 6
+      },
+      {
+        "ahead_separate": 1,
+        "lost": 2,
+        "masks": 15,
+        "strict_reversal": 1
+      },
+      {
+        "ahead_separate": 4,
+        "lost": 3,
+        "masks": 20,
+        "strict_reversal": 3
+      },
+      {
+        "ahead_separate": 4,
+        "lost": 4,
+        "masks": 15,
+        "strict_reversal": 1
+      },
+      {
+        "ahead_separate": 3,
+        "lost": 5,
+        "masks": 6
+      }
+    ],
+    "full_milli": {
+      "S24": 857,
+      "S25": 857,
+      "S26": 909,
+      "S27": 889,
+      "S30": 667,
+      "S33": 400
+    },
+    "hybrid_milli": {
+      "S24": 857,
+      "S25": 857,
+      "S26": 909,
+      "S27": 667,
+      "S30": 333,
+      "S33": 333
+    }
+  },
+  "synthetic": {
+    "accepted_loss_counts": [
+      0
+    ],
+    "all_ties_chance": {
+      "0.05": 0.5987369392383787,
+      "0.06": 0.5386151140948994
+    },
+    "all_ties_e": 1.670182570115092,
+    "first_n": 59
+  }
+}

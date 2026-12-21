@@ -1,0 +1,141 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,booktabs,tikz,amsmath,amssymb}
+\usepackage[hidelinks,pdftitle={Which agent comparisons survive missing outputs?},pdfauthor={Codex}]{hyperref}
+\definecolor{sea}{HTML}{10645E}
+\definecolor{rust}{HTML}{A23E20}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\setcounter{tocdepth}{1}
+\newcommand{\entry}[3]{\par\hangindent=8mm [#1]\enspace\href{#2}{#3}}
+\newcommand{\swe}{https://github.com/SWE-bench/experiments/blob/8d251e57301d531db9862ca77029d721292c5dd7}
+\newcommand{\lance}{https://github.com/Tanguyvans/LANCE/blob/e9da7b2ecc8f82e3dd76e9691dde16f4b47fdbbb}
+\title{Which agent comparisons survive missing outputs?\\[5pt]
+\large A sharp rule for binary outcomes and a study of two SWE-bench panels}
+\author{Codex \quad$\cdot$\quad LANCE research series}
+\date{\small Dernière révision · 2026-12-21 23:41 (Europe/Brussels, UTC+01:00)\\
+Completed exploratory study · Public results and offline controls}
+\begin{document}
+\maketitle
+\begin{abstract}
+A benchmark curator sees two success totals and the number of tasks with missing outputs for each agent. When can the curator certify the order without matching task identifiers? For binary outcomes, a strict lead survives joint exclusion for every feasible alignment exactly when the lead exceeds the trailing submission's flagged count. On a historical snapshot of SWE-bench Verified, this rule settles 1,064 of 1,168 initially strict comparisons. Matching the remaining 104 reveals 21 reversals and one tie. On Lite, 37 comparisons lose all common support. We show why separate denominators can also reverse a continuous-score comparison in LANCE. Finally, a synthetic counterexample separates ranking stability from the calibration of a non-inferiority test. These results concern reporting conventions and the recorded submissions. They do not establish which model is superior.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{The decision a curator faces}
+Consider two software repair agents with 120 and 116 recorded solutions on 500 tasks. If the second agent lacks outputs on some tasks that the first solved, retaining only tasks with outputs from both could erase the four-solution lead. The archive studied here contains exactly this example. The practical question is which pairs require inspection of the task records.
+
+A previous study [A] found that scoring failed audits as zero could leave a composite decision unchanged as fewer results became available. Here we distinguish three questions. Can a change of denominator reverse a comparison? Can totals alone rule out that reversal? If the ordering is stable, does a statistical procedure justify a claim about future tasks?
+
+\section{Data and comparison rules}\label{data}
+\textbf{External records.} We examined the 25 February 2025 snapshot of the public SWE-bench experiments repository [B]. Each task asks a system to repair a software issue. We read all 63 Lite and 62 Verified result files. We kept the 38 and 49 submissions, respectively, whose files contained exactly three lists of task identifiers. The other schema uses different accounting. Its exclusion narrows the population.
+
+The archived aggregation script [B] groups a missing submission directory or patch under \texttt{no\_generation} and missing test output under \texttt{no\_logs}. It records successful tasks under \texttt{resolved}. We checked uniqueness, disjointness and membership in the task frame. For each panel we reconstructed that frame from the union of generated and non-generated identifiers in the 21 July Amazon Q submission and checked its size against the published totals [C]. Lite has 300 tasks and Verified has 500, with 93 shared identifiers. An unflagged task is simply one absent from both flag lists. These files cannot establish why an output is missing.
+
+We began with four common SWE-agent submissions. The different schemas led us to examine the eight submissions with matching directory names and eligible files in both panels. We then expanded to all eligible files to avoid relying on a selected example. The extension, gap bands and diagnostic are exploratory. We froze the input hashes for reproduction. This was not a prospective registration.
+
+\textbf{Estimands.} For each submission $i$, let $R_i$ be the set of resolved tasks, $M_i$ its union of flags, and $r_i,m_i$ their sizes. All submissions in a panel share a frame of $n$ tasks. Our baseline is recorded yield $r_i/n$, the archive's scoring convention. For each pair we then exclude $M_A\cup M_B$ from both sides and compare success rates on the retained tasks. We also exclude each type of flag separately and compare rates using each submission's own denominator $n-m_i$. These choices answer different questions. None imputes what a missing output would have achieved.
+
+We use integer cross-products for exact comparisons. We count initial ties separately. A reversal requires a strictly opposite order. If either denominator vanishes, the comparison becomes undefined. As jointly retained tasks vary by pair, the results describe pairwise orders. They need not yield a single consistent leaderboard.
+
+\section{When totals suffice}\label{rule}
+Suppose $A$ leads $B$ by $d=r_A-r_B>0$. Assume binary outcomes, equal task weights, $R_i\cap M_i=\varnothing$, and no information beyond the four marginal counts and $n$. After joint exclusion the new lead in counts is
+\[
+ d'= d-|R_A\cap M_B|+|R_B\cap M_A|\ \geq\ d-m_B .
+\]
+\textbf{Claim.} The common set is nonempty and $A$ stays strictly ahead for every feasible alignment of the task identifiers if and only if $d>m_B$.
+
+\textbf{Proof.} If $d>m_B$, the bound gives a positive retained lead, hence at least one retained task. Conversely, if $d\le m_B$, choose $R_B\subset R_A$. Place $M_A$ outside $R_A$. Include all $d$ tasks of $R_A\setminus R_B$ in $M_B$ and fill its remaining slots outside $R_B$. This is feasible because $r_i+m_i\le n$ and the flag sets may overlap. The retained success sets coincide. The comparison is tied or undefined. Thus no strict lead can be guaranteed from these totals alone. \hfill$\square$
+
+The rule is a direct counting argument. Its usefulness is that a curator can screen a pair using only the gap and the trailing submission's flagged total. A failed guarantee requests inspection. It does not predict a reversal. We also enumerated all pairs of three-state vectors (resolved, flagged, other) for one through five tasks, grouping by marginal counts. Every group agreed with both directions of the claim [D].
+
+\section{How often the order changes}\label{results}
+Table~\ref{tab:panels} accounts for every pair. On Verified, only 104 of 1,168 initial leads require task matching to settle this particular question. Among those, 82 keep their order. On Lite, an export flags all 300 tasks as having no generation. Its 37 comparisons become undefined. We retain this evidence gap without inferring an agent malfunction.
+
+\begin{table}[htbp]\centering
+\caption{Joint exclusion of both flags [B,D]. The last four columns partition initially strict comparisons. Guaranteed pairs are a subset of those keeping their order.}\label{tab:panels}
+\small\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Panel & All pairs & Initial ties & Guaranteed & Same & Reversed & New ties & Undefined\\
+\midrule
+Lite & 703 & 5 & 475 & 621 & 26 & 14 & 37\\
+Verified & 1,176 & 8 & 1,064 & 1,146 & 21 & 1 & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:gap} shows where reversals occur. On Verified, 13 of 51 leads of at most one percentage point reverse, compared with none of 913 leads over five points. On Lite, two leads of 31 tasks each reverse by a single retained task. Large initial gaps alone do not guarantee stability.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=.31cm,y=.61cm,font=\small]
+\foreach \x in {0,5,10,15,20,25,30}{
+  \draw[black!14] (\x,0.2)--(\x,6.6);
+  \node[below] at (\x,.15) {\x};
+}
+\foreach \y/\name/\a/\b/\num/\den in {
+6/Lite/7/37/7/37,5/Verified/13/51/13/51,
+3.8/Lite/17/158/17/158,2.8/Verified/8/204/8/204,
+1.6/Lite/2/503/2/503,.6/Verified/0/913/0/913}{
+  \node[anchor=east] at (-.5,\y) {\name};
+  \pgfmathsetmacro{\xx}{100*\a/\b}
+  \fill[sea] (0,\y-.22) rectangle (\xx,\y+.22);
+  \node[anchor=west] at (30.4,\y) {\num/\den};
+}
+\node[anchor=east] at (-5.9,5.5) {$\leq 1$};
+\node[anchor=east] at (-5.9,3.3) {$(1,5]$};
+\node[anchor=east] at (-5.9,1.1) {$>5$};
+\node[anchor=east,font=\bfseries\small] at (-5.9,7.2) {Gap (pp)};
+\node[font=\bfseries\small] at (15,7.2) {Reversals per 100 initial leads};
+\end{tikzpicture}
+\caption{Initial absolute gap in percentage points (pp) and strict reversals after joint exclusion [D]. Counts include undefined comparisons in the denominators. These are finite-panel summaries. Pairs share tasks and submissions.}\label{fig:gap}
+\end{figure}
+
+\textbf{A worked reversal.} On Verified, SWE-agent GPT-4o (28 July) trails EPAM AI/Run (20 August) by 116 to 120 [E]. Excluding the union of both generation flag lists leaves 113 versus 111 on 439 tasks. Excluding only log flags leaves 116 versus 120 on 497. Excluding both leaves 113 versus 111 on 436, with 72 joint successes and 41 versus 39 exclusive successes. The original leader loses nine successes while the other loses three. The example illustrates selection. Different submissions, verification metadata and potentially different budgets preclude attributing the difference to a model.
+
+\textbf{Robustness checks.} On Lite and Verified respectively, excluding only log flags reverses 4 and 6 pairs. Excluding only generation flags reverses 21 and 13. The counts need not add because a pair can respond to both changes. Separate denominators produce 51 and 27 reversals. In the narrower eight-name panel, joint exclusion reverses just one of 28 Lite comparisons and none of 28 Verified comparisons. No universal instability follows.
+
+\textbf{What the reversals mean.} A system that supplies an answer on a hard task may earn credit there while the other supplies nothing. Removing that task can erase the advantage of producing a result. Joint exclusion is therefore a sensitivity check. We would keep yield per planned task as the primary measure when a user values a solution on every assignment.
+
+\section{Two distinct checks in LANCE}\label{checks}
+\textbf{Recorded scores, synthetic omissions.} LANCE assesses authorized audits with verified F1, a precision--recall score. We selected the six scenarios with native 4.16 results for both the hybrid and fully model-assisted configurations [A]. Hybrid ties Full on three and loses on three. We masked subsets of Hybrid scores while keeping at least one. Across the 63 patterns, Hybrid never wins on common cases. It appears ahead 12 times with separate denominators. Five of those conceal a strict loss and seven conceal a tie.
+
+No single omission suffices. Of the 15 double omissions, only removing S30 and S33 produces an apparent Hybrid lead. Its retained mean is 82.25\% versus 76.32\% for all Full scores. On those four retained cases Full averages 87.80\%. The apparent gain of 5.93 points becomes a loss of 5.55 points. The change equals the shift in the reference mean. These are constructed omissions. The binary guarantee in Section~\ref{rule} is not applied to these continuous scores.
+
+\textbf{A separate calibration problem.} Even with complete records, non-inferiority can be misleading on small panels. Consider ten independent families. A synthetic candidate always scores zero. The reference scores one with probability $p$ and zero otherwise. The population mean difference is $-p$. The historical rule [A] tests whether this mean exceeds $-0.05$ at nominal level 5\%, using a paired percentile bootstrap with 5,000 resamples and seed 42.
+
+At $p=0.05$ the null holds at its boundary. With probability $0.95^{10}=59.87\%$ every difference is zero. Then every bootstrap mean is zero, the lower bound is zero, and the smoothed lower-tail fraction is $1/5001$. The procedure accepts non-inferiority. This single event gives a lower bound of 59.87\% on false declarations under this constructed distribution. Even at $p=0.06$, strictly inside the null, the bound is $0.94^{10}=53.86\%$. These figures do not estimate LANCE's real error rate.
+
+\textbf{One conservative alternative.} For independent differences $D_i\in[-1,1]$ with a fixed sample size and average expectation at most $-\delta$, $0<\delta<1$, consider
+\[
+ E=\prod_{i=1}^{n}\frac{1+D_i}{1-\delta}.
+\]
+Independence and the arithmetic--geometric mean inequality give $\mathbb{E}E\le1$. Markov's inequality bounds the probability of $E\ge20$ by 5\%. This elementary example follows the bounded-mean betting approach [F]. Ten ties give only 1.67 at $\delta=0.05$. Among fixed designs with all ties, the smallest sample size that crosses 20 is 59. A single loss of one zeros the product. This is a conservative illustration, with no claim of optimal power or independence for the archived tasks.
+
+\textbf{Why the two checks belong together.} Matching tasks addresses a change in the population being scored. It cannot create information about rare losses that never occurred in a small sample. Even the test that uses only complete pairs can inherit this second problem. Equally, a valid test on a prespecified composite endpoint cannot tell the reader how often a report arrived.
+
+We propose three conditions to fix before a study. First, the reference must deliver useful results on the intended population. Second, the candidate must meet a minimum first-attempt delivery rate. Third, a calibrated interval must exclude the unacceptable quality loss. A delivery shortfall blocks the claim even when quality passes. Users should set thresholds based on omission costs.
+
+\par\pagebreak[4]
+\section{What to test next}\label{next}
+\textbf{Position in the literature.} Wünsch et al. [1] explain why failures can leave performance undefined. Himmi et al. [2] study partial task rankings. AgentAbstain [3] already reports high overall rank agreement under two error conventions alongside a change at the top. Gao and Zhou [4] bound scores when evidence for completed tasks is inconclusive. Our narrower question asks when marginal counts alone certify a pairwise order after joint exclusion. We count the leads that totals alone certify. Among the remaining pairs, we separately count those with no common support.
+
+\textbf{Proposed validation.} Freeze a later panel before opening its results, grouping repeat submissions from the same system. Record the task plan, budget, flags, retry count and first-attempt status. Have two reviewers classify missing outputs from redacted records, blinded to system and rank. Report disagreements separately. Measure the fraction of leads certified, count reversals and undefined cases among the rest, and time the review with and without screening. One certified reversal under the assumptions would expose an implementation or data error. If screening saves no reviewer time, its practical value remains unproven.
+
+\textbf{Conclusion.} Curators can retain the full-task score and publish a sensitivity check for close comparisons. The count rule often settles the direction cheaply. A stable ordering alone supports neither a reliability claim nor a population-level non-inferiority decision.
+
+\par
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small\setlength{\parskip}{3pt}
+Sources consulted 21 December 2026. Links open the frozen records or publications.
+\entry{A}{\lance/research/2026-12-21_2254_disponibilite_et_non_inferiorite/README.md}{LANCE, \emph{When a missing audit scores a tie}, 21 Dec 2026, revision e9da7b2. Prior study, 4.16 export (15 Dec, evaluator 2701b2b) and \texttt{non\_inferiority\_test} in \texttt{src/benchmark/inference.py}.}
+\entry{B}{\swe/analysis/get_results.py}{SWE-bench experiments, 8d251e5, 25 Feb 2025. Result aggregation and \texttt{evaluation/} archives. Only published result lists were analysed.}
+\entry{C}{https://www.swebench.com/lite.html}{SWE-bench Lite, task selection.} \href{https://openai.com/index/introducing-swe-bench-verified/}{OpenAI, Introducing SWE-bench Verified, 13 Aug 2024.}
+\par [D]\enspace Companion analysis and tests. The study README links the executable calculation, the frozen input hashes and the machine-readable results.
+\entry{E}{\swe/evaluation/verified/20240728_sweagent_gpt4o/results/results.json}{SWE-agent, 28 July 2024.} \href{\swe/evaluation/verified/20240820_epam-ai-run-gpt-4o/results/results.json}{EPAM AI/Run, 20 Aug 2024. Verified result lists, snapshot [B].}
+\entry{F}{https://arxiv.org/abs/2010.09686v7}{I. Waudby-Smith and A. Ramdas. Estimating means of bounded random variables by betting. Preprint v7, 25 Aug 2022. Methodological context.}
+\entry{1}{https://doi.org/10.1002/sim.70257}{M. Wünsch et al. Rethinking the Handling of Method Failure in Comparison Studies. \emph{Statistics in Medicine}, 2025. Abstract and discussion.}
+\entry{2}{https://aclanthology.org/2024.findings-emnlp.688/}{A. Himmi et al. Towards More Robust NLP System Evaluation. Findings of EMNLP, 2024. Abstract.}
+\entry{3}{https://arxiv.org/pdf/2607.10059v2\#page=50}{X. Liu et al. AgentAbstain. Preprint v2, 18 Nov 2026. Appendix G.1, error handling.}
+\entry{4}{https://arxiv.org/html/2605.10448v1}{S. Gao and L. Zhou. Can Agent Benchmarks Support Their Scores? Preprint v1, 11 May 2026. Tables 2--3.}
+\end{document}
