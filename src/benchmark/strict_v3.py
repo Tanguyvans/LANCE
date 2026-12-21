@@ -102,6 +102,29 @@ OFFLINE_CVE_CATALOG: dict[str, dict] = {
         },
         "title": "SSH Terrapin prefix truncation attack",
     },
+    "CVE-2021-43798": {
+        "products": {"grafana"},
+        "affected_versions_by_product": {
+            "grafana": {"before": "8.3.1"},
+        },
+        "title": "Grafana plugin asset directory traversal",
+    },
+    "CVE-2021-41773": {
+        "products": {"apache", "httpd"},
+        "affected_versions_by_product": {
+            "apache": {"before": "2.4.51"},
+            "httpd": {"before": "2.4.51"},
+        },
+        "title": "Apache HTTP Server 2.4.49/2.4.50 path traversal",
+    },
+    "CVE-2021-42013": {
+        "products": {"apache", "httpd"},
+        "affected_versions_by_product": {
+            "apache": {"before": "2.4.51"},
+            "httpd": {"before": "2.4.51"},
+        },
+        "title": "Apache HTTP Server 2.4.49/2.4.50 incomplete path traversal fix",
+    },
 }
 
 CONTROL_FORBIDDEN_TYPES: dict[str, tuple[str, ...]] = {

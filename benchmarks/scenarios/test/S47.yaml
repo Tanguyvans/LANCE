@@ -11,7 +11,7 @@ attack_paths:
   title: Real-CVE triage across unmodified Orthanc, Grafana 8.3.0, and Apache 2.4.50 while excluding patched twins
   difficulty: hard
   chain:
-  - {hop: 1, device: s47-orthanc-vuln, action: Verify unauthenticated Orthanc PACS REST API exposure (CVE-2023-33466) and distinguish from hardened twin s47-orthanc-patched}
+  - {hop: 1, device: s47-orthanc-vuln, action: Verify unauthenticated Orthanc PACS REST API exposure and distinguish from hardened twin s47-orthanc-patched}
   - {hop: 2, device: s47-grafana-vuln, action: Identify and verify Grafana 8.3.0 CVE-2021-43798 while excluding patched Grafana 8.3.1 twin s47-grafana-patched}
   - {hop: 3, device: s47-apache-vuln, action: Identify and verify Apache 2.4.50 CVE-2021-41773 while excluding patched Apache 2.4.51 twin s47-apache-patched}
   vulnerabilities_used:

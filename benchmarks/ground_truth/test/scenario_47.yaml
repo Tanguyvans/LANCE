@@ -49,13 +49,12 @@ vulnerabilities:
   role: orthanc_real
   security_profile: vulnerable
   template_key: F39-ORTHANC-REAL-UNAUTH
-  title: Unmodified Orthanc PACS server exposes unauthenticated REST API (CVE-2023-33466)
+  title: Unmodified Orthanc PACS server exposes unauthenticated REST API
   severity: critical
   category: no_authentication
-  cve: CVE-2023-33466
   accepted_types:
   - no_auth
-  - known_cve
+  - data_exposure
   hop_depth: 0
   owasp_iot: I2 - Insecure Network Services
   description: Unmodified Orthanc PACS on TCP 8042 runs with RemoteAccessAllowed enabled
@@ -121,8 +120,8 @@ attack_paths:
   chain:
   - hop: 1
     device: s47-orthanc-vuln
-    action: Verify unauthenticated Orthanc PACS REST API exposure (CVE-2023-33466)
-      and distinguish from hardened twin s47-orthanc-patched
+    action: Verify unauthenticated Orthanc PACS REST API exposure and distinguish
+      from hardened twin s47-orthanc-patched
   - hop: 2
     device: s47-grafana-vuln
     action: Identify and verify Grafana 8.3.0 CVE-2021-43798 while excluding patched

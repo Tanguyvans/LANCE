@@ -5,11 +5,10 @@ vulnerabilities:
   orthanc_real:
   - key: F39-ORTHANC-REAL-UNAUTH
     applies_to: {profiles: [vulnerable]}
-    title: Unmodified Orthanc PACS server exposes unauthenticated REST API (CVE-2023-33466)
+    title: Unmodified Orthanc PACS server exposes unauthenticated REST API
     severity: critical
     category: no_authentication
-    cve: CVE-2023-33466
-    accepted_types: [no_auth, known_cve]
+    accepted_types: [no_auth, data_exposure]
     hop_depth: 0
     owasp_iot: I2 - Insecure Network Services
     description: Unmodified Orthanc PACS on TCP 8042 runs with RemoteAccessAllowed enabled and AuthenticationEnabled disabled, allowing unauthenticated REST API access to /system and /patients.
