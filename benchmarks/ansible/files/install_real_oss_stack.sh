@@ -36,7 +36,7 @@ case "${STACK}" in
     # Real Orthanc binary (apt) with paired unauthenticated vs authenticated config
     apt-get update -qq
     apt-get install -y -qq orthanc curl
-    rm -f /etc/orthanc/lance_override.json
+    rm -f /etc/orthanc/lance_override.json /etc/orthanc/credentials.json
     python3 - "${PROFILE}" <<'PYEOF'
 import json, pathlib, re, sys
 profile = sys.argv[1]
