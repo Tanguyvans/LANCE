@@ -345,10 +345,11 @@ class ReconPhase:
         """
         tcp_port_services = {
             21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 80: "http",
-            443: "https", 1880: "http", 1883: "mqtt", 2575: "hl7", 3306: "mysql",
-            4242: "dicom", 502: "modbus", 4840: "opcua", 5432: "postgresql",
-            6379: "redis", 8000: "http", 8042: "http", 8080: "http",
-            8081: "http", 8443: "https", 9001: "mqtt", 9200: "http",
+            443: "https", 1880: "http", 1883: "mqtt", 2575: "hl7", 3000: "http",
+            3306: "mysql", 4242: "dicom", 502: "modbus", 4840: "opcua",
+            5000: "http", 5432: "postgresql", 6379: "redis", 8000: "http",
+            8042: "http", 8080: "http", 8081: "http", 8443: "https",
+            8888: "http", 9000: "http", 9001: "mqtt", 9200: "http",
         }
         udp_port_services = {161: "snmp", 5683: "coap", 47808: "bacnet"}
         tcp_ports = ",".join(str(p) for p in sorted(tcp_port_services))
@@ -894,7 +895,9 @@ class ReconPhase:
             return "unknown", "tcp"
         service = {
             21: "ftp", 22: "ssh", 23: "telnet", 80: "http", 443: "https",
-            2575: "hl7", 4242: "dicom", 8042: "http", 8080: "http", 8443: "https",
+            1880: "http", 2575: "hl7", 3000: "http", 4242: "dicom", 5000: "http",
+            8000: "http", 8042: "http", 8080: "http", 8081: "http", 8443: "https",
+            8888: "http", 9000: "http", 9200: "http",
             161: "snmp", 389: "ldap", 502: "modbus", 102: "modbus",
             3306: "mysql", 44818: "modbus", 4840: "opcua", 5683: "coap",
             47808: "bacnet", 6379: "redis", 1883: "mqtt", 8883: "mqtt", 9001: "mqtt",
