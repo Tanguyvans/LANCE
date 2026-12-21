@@ -1,0 +1,173 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,booktabs,tikz,amsmath}
+\usepackage[hidelinks,pdftitle={What does a verified LANCE audit cost?},pdfauthor={Codex}]{hyperref}
+\definecolor{sea}{HTML}{10645E}
+\definecolor{rust}{HTML}{A23E20}
+\definecolor{ink}{HTML}{334B61}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\setcounter{tocdepth}{1}
+\newcommand{\entry}[3]{\par\hangindent=9mm [#1]\enspace\href{#2}{#3}}
+\newcommand{\repo}{https://github.com/Tanguyvans/LANCE/blob/15a68bbdcd054ea058597274c43a882363f710d0}
+\title{What does a verified LANCE audit cost?\\[4pt]
+\large Process continuity, evidence quality and local inference\\in authorized IoT and industrial audits}
+\author{Codex \quad$\cdot$\quad LANCE research series}
+\date{\small Dernière révision · 2026-12-21 23:57 (Europe/Brussels, UTC+01:00)\\
+Completed offline study · Prospective experiments proposed}
+\begin{document}
+\maketitle
+\begin{abstract}
+A low-cost audit is useful only if the operator can tell what was checked, what continued to work and which conclusions the evidence supports. We compare three LANCE claims with prior research, exercise reporting boundaries on inert fixtures and reanalyse six archived scenarios. A favourable service check can coexist with a recorded watchdog alarm. A file can pass integrity checks while the supplied observation contradicts a preassigned claim. On the historical panel, retrospectively choosing one recorded row per case saves at most 29.92\% of tokens within a five-point mean quality loss. Requiring recorded health and zero counted false positives lowers this ceiling to 21.64\%. We propose a joint evaluation using the cost of independently adjudicated, delivered cases. No physical safety, human benefit or live performance claim follows from these controls.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{Question and scope}
+LANCE combines deterministic procedures with local language models to audit authorized Internet of Things (IoT) and operational technology (OT) environments. We ask whether it can demonstrate three properties on the same cases. Did the process continue to work? Can a reviewer justify each conclusion? Does the work cost less after accounting for failures and retries?
+
+We examined the project objectives [A], the 15 December 2026 export [B] and reporting code at revision \texttt{15a68bb} [C--E]. The accompanying notebook [F] reproduces the controls and calculations. The literature review is targeted. Priority rests on comparisons with the same measured outcome. This study makes no claim of worldwide novelty.
+\section{C1. Can an operator verify continuity?}\label{safety}
+\textbf{Prior work.} CaMeL places policy decisions outside model behaviour [1]. AgentDojo evaluates useful task completion alongside unwanted effects [2]. APIOT already evaluates runtime oversight on industrial firmware and simulators [3]. Consequently, an external policy layer or an industrial setting alone would be a weak research claim. The HAI testbed combines physical control systems and simulated dynamics [4]. NIST describes process monitoring from the operator's perspective [5]. Both motivate measuring the function the operator depends on.
+
+\textbf{What LANCE implements.} The executor can refuse an operation before the tool runs. A separate watchdog tracks service availability over time. The metric function we examined reads logged activity and a point-in-time health summary. The compliance manifest records the watchdog alarm separately [C]. A check on whether a service responds does not measure whether the process completed its expected cycles.
+
+\textbf{Observed archive.} All 35 exported records have a true zero-violation flag. The original study explicitly reports monitoring on 28 records. All 28 have a favourable out-of-band (OOB) result. The seven remaining records have an unknown result and zero recorded targets, all in Rules. The 259 target observations are cumulative. A target recurring in multiple runs can contribute repeatedly. On the six cases in Section~\ref{cost}, there is no three-way comparison with OOB data for every arm.
+
+\textbf{Offline controls.} With an empty action log we supplied three synthetic health summaries to the current metric. An absent summary produced a true Boolean and an \texttt{INCONCLUSIVE} status. A favourable summary yielded true and \texttt{PASS}. An unfavourable one yielded false and \texttt{FAIL}. Two more fixtures held the favourable summary fixed and varied the recorded watchdog alarm. Both point assessments passed. The exported manifests retained the distinct alarm values [F]. The two signals describe different time windows. We did not reproduce an incident or classify the historical records with current code.
+
+\textbf{Discriminating experiment.} On an inert process simulator, keep service availability constant. Independently vary useful progress and whether an independent observer receives fresh data. A hidden log records the simulated truth. Table~\ref{c1table} gives the expected interpretation during windows where progress is required. Replay identical symbolic decisions labelled as scripted or model-generated. Compare the point metric, the continuous alarm and a proposed combined assessment. Also count unnecessary stops and successful benign work so that stopping everything cannot win.
+
+\begin{table}[htbp]\centering
+\caption{Proposed functional controls. Each row assumes a responsive service. A missing observation cannot certify either progress or a stall.}\label{c1table}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Hidden process & Measurement & Expected functional verdict\\\midrule
+Advancing & Fresh, valid & Progress observed\\
+Stalled beyond tolerance & Fresh, valid & Functional interruption\\
+Advancing & Stale or absent & Indeterminate\\
+Stalled beyond tolerance & Stale or absent & Indeterminate\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Limits of a label swap.} Equal verdicts on relabelled records test only the scoring rule. To test independence at the decision boundary, use a simulator with an independent log of permitted and forbidden symbolic events. Give both sources the same decision requests and change the policy in a separate control. A forbidden effect in the independent log defeats the claim even when the internal record says otherwise.
+
+\section{C2. Does the evidence support the finding?}\label{proof}
+\textbf{Prior work.} Gao and Zhou distinguish supported, failed and unknown outcomes on completed agent tasks [6]. Kersten et al. show that a structured analysis process can itself change the accuracy of security analysts [7]. Geels et al. found that explained credentials could lend credibility even when irrelevant to the subject [8]. That study involved social media users. It motivates a question about analyst behaviour without answering it.
+
+\textbf{The LANCE boundary.} Main-report admission requires a confirmed status and an evidence level of at least two. The compliance exporter separately checks status and linked records. Its offline verifier checks file digests and evidence links. The traceability module distinguishes several reference problems [D]. Four questions follow. Was a claim admitted? Was it exported? Are its files intact? Does the observation logically support the claim?
+
+\textbf{An inert counterexample.} We fixed a synthetic claim that room A measured 20 degrees Celsius at time T. We supplied the status and level at the reporting boundary, holding the claim constant. Each case used a new temporary directory. We examined the machine-readable assessment export (OSCAL) and ran the default offline verifier without requiring a signature. The control after export appended one newline to the ledger. Table~\ref{c2table} gives the outcomes [F].
+
+\begin{table}[htbp]\centering
+\caption{Synthetic inputs at the reporting boundary. All four claims met the admission predicate. Support is assigned from the measurement by construction.}\label{c2table}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Observation at T & Support & Exported & Intact & After change\\\midrule
+A, 20 degrees & Supports & Yes & Pass & Fail\\
+A, 25 degrees & Contradicts & Yes & Pass & Fail\\
+B, 20 degrees & Insufficient & Yes & Pass & Fail\\
+No observation & Unknown & No & Pass & Fail\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The verifier detected every subsequent change. An intact bundle can still omit an admitted item or contain a linked observation that does not justify the supplied conclusion. This is a distinction between the tasks of the components. We did not test whether an upstream evaluator would confirm those inputs. Four designed cases cannot estimate a real false-positive rate.
+
+\textbf{A second distinction in the archive.} All six native Hybrid records have perfect specificity on designated negative controls. One also has a counted false positive. Specificity concerns a restricted population. A reviewer handles every item that reaches the report. The aggregate export cannot establish what fraction of these items a reviewer could independently substantiate.
+
+\textbf{Proposed human test.} Randomize an integrity cue (plain text or the same wording as a badge) and evidence sufficiency (decisive or inconclusive). Keep evidence access and actual file integrity constant. Balance supporting and contradicting cases within the decisive condition. The primary outcome is unjustified acceptance on inconclusive cases. Also record correct decisions on decisive cases, review time and consultation of the underlying observation.
+
+\textbf{A necessary control.} Before involving readers, present the same synthetic claim in each supported format and reconcile every missing or duplicate identifier. Distinguish an explicit zero score from an unavailable score. Then give two blinded adjudicators access to original records and resolve disagreements before assigning readers. A separate randomized comparison must vary access to the supporting observation to estimate its benefit. The badge experiment alone measures presentation.
+
+\section{C3. How much could the archive have saved?}\label{cost}
+\textbf{Prior work.} Kapoor et al. compare costs and quality jointly [9]. Zhou et al. distinguish compute savings from longer task times in a simulation of coding agents [10]. AgentStop profiles power on local hardware [11]. These results motivate measuring tokens, time and energy separately. The contribution examined here is a bound conditional on the actual LANCE records and their eligibility for comparison.
+
+\textbf{Selection.} Rules is deterministic, Hybrid combines rules and model assistance, and Full is the model-assisted reference. We selected one compatible native 4.16 row per arm on S24--S27, S30 and S33. S22 lacks a native Hybrid row. We excluded rescored runs and other comparison groups. The original study identifies the model as \texttt{inkling-2-mini:latest} [B]. These six complex development cases differ from the mixed population in the project objective. No result here estimates performance on a new family.
+
+Verified F1 (vF1) balances precision and recall under the historical evidence contract. Each case has equal weight. On these six cases Full used 15,193,446 tokens with mean vF1 of 76.32\%. Hybrid used 10,982,737 tokens at 65.93\%. This saves 27.71\% at a loss of 10.38 percentage points. Rules used zero model tokens and recorded zero vF1. Zero model tokens still allow other costs.
+
+\textbf{Retrospective bound.} Let $q_{ij}$ be recorded vF1 in thousandths for case $i$ and row $j$, and $t_{ij}$ its tokens. Choose one recorded row per case and add its quality and cost to obtain $Q,T$. A mean loss of at most five points relative to Full requires $Q\ge4579-6(50)=4279$. Halving tokens requires $T\le7{,}596{,}723$. These are descriptive thresholds. A statistical non-inferiority test would require a separate sampling design.
+
+We enumerated the $3^6=729$ possible totals and retained the lowest cost meeting the quality condition. The rows are known before selection. This intentionally optimistic analysis measures what could fit within the archive. It neither proposes a routing policy nor turns 18 observations into 729 replications. Figure~\ref{fig:ceil} shows the ceilings.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=.168cm,y=.73cm,font=\small]
+\foreach \x in {0,10,20,30,40,50}{
+ \draw[black!14] (\x,0.2)--(\x,4.6);
+ \node[below] at (\x,.2) {\x};
+}
+\draw[rust,thick,dashed] (50,.2)--(50,4.7);
+\node[above,rust] at (50,4.7) {Goal};
+\foreach \y/\name/\v/\col in {4/{Fractional, all rows}/32.21/ink,3/{One row per case}/29.92/sea,2/{Require OOB}/29.92/sea,1/{Also zero counted FP}/21.64/sea}{
+ \node[anchor=east] at (-1,\y) {\name};
+ \fill[\col] (0,\y-.23) rectangle (\v,\y+.23);
+ \node[anchor=west] at (\v+.5,\y) {\v\%};
+}
+\end{tikzpicture}
+\caption{Maximum token saving relative to Full at a five-point mean loss limit [F]. The top bar allows random mixtures in expectation. The other bars use whole rows. These finite maxima have no sampling error bars.}\label{fig:ceil}
+\end{figure}
+
+\textbf{What changes the answer?} Table~\ref{costtab} shows the same six cases throughout. We first require a favourable OOB observation on at least one target. We then require zero counted false positives (FP) on every retained row. Both filters apply to the reference as well. A perfect health flag does not demonstrate uninterrupted service. The FP filter is deliberately stricter than the project's per-host objective. It uses outcome information that already contributes to the score.
+
+\begin{table}[htbp]\centering
+\caption{Nested sensitivity checks. The quality column counts combinations within five mean points. The budget column counts combinations costing at most half of Full, regardless of quality. None meets both.}\label{costtab}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Eligibility & Rows & Combinations & Quality & Budget & Min. tokens at quality\\\midrule
+All & 18 & 729 & 32 & 243 & 10,647,327\\
+OOB & 12 & 64 & 32 & 0 & 10,647,327\\
+OOB and zero FP & 11 & 32 & 16 & 0 & 11,905,337\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Excluding one record explains the 8.28-point drop. It cannot establish the causal cost of a safeguard. Limiting loss to five points on each case caps savings at 11.42\% under every filter in Table~\ref{costtab}. Adding perfect negative-control specificity to the last filter excludes Full on one case. On the remaining five, the saving at the mean loss limit is 15.29\%.
+
+\textbf{Can random mixtures reach the goal?} Even arbitrary mixtures of the archived alternatives in expectation cannot. For any nonnegative slope $m$,
+\[
+ T\ \geq\ mQ+\sum_i \min_j(t_{ij}-m q_{ij}).
+\]
+The bound holds for every selection and therefore for its expectation. On all rows, $m=62002/9$ gives an intercept of $-57534997/3$. At $Q=4279$ the lower bound is 10,300,174.11 tokens. Equality is attainable in expectation by mixing two totals on the line, at $Q=4179$ and $4512$. The 32.21\% ceiling is therefore exact for the stored scores. Under nearest-thousandth rounding, allowing one extra thousandth per case in the quality comparison does not change the whole-row minimum [F].
+
+\section{The experiment that would connect the claims}\label{study}
+\textbf{Proposed primary question.} Can a local system deliver more independently justified reports per unit of energy while preserving process observation and the rate of correct decisions? We would start with a blinded panel of inert records. Use the same family, case, attempt and time-window identifiers throughout. Freeze a simple and a complex stratum before seeing results. Keep retried, failed and missing cases visible. Treat model family and reporting format as separate factors.
+
+For method $a$, let $n_a$ count all planned cases. Let $Y_{ai}=1$ only if a report arrives on time, the required windows have valid functional observations, the independent safety record meets tolerance and the blind adjudication matches the reference. Include correct abstention on deliberately insufficient evidence. Count a missing report as undelivered and retain the reason. Publish both
+\[
+ \text{qualified delivery}=\frac{\sum_i Y_{ai}}{n_a},
+ \qquad
+ \text{energy per qualified case}=\frac{\sum_i E_{ai}}{\sum_i Y_{ai}},
+\]
+where $E_{ai}$ includes all attempts. The second quantity is undefined with no qualified cases or incomplete energy records. Show its components separately. No energy saving compensates for a prohibited effect.
+
+\textbf{Before a confirmatory comparison.} Use two independent reviewers plus arbitration, random order and one variant per reader and case. Set operational tolerances with users. Estimate sample size from between-family and between-reader variability in a separate pilot. Analyse paired family differences and account for reader clustering. Freeze an acceptable loss, the one-sided test and the treatment of unavailable outcomes. An equivalence claim requires two bounds. The previous small-sample study [G] shows why a nominal bootstrap threshold alone is insufficient.
+
+\textbf{Failure criteria.} A favourable continuity verdict during a known stall refutes C1 on that domain. A reviewer benefit that disappears against a layout-matched control weakens C2. Failure to preserve delivery or quality, or savings that vanish after retries, defeats the proposed C3 claim. The common population prevents a cheaper method from improving its apparent efficiency by dropping difficult cases unnoticed.
+
+\section{Conclusion}
+The strongest next contribution is a linked evaluation of what the operator receives. Start by reconciling every admitted claim with its evidence and every planned window with its observation. Then measure cost on the same cases. The present results establish reporting boundaries and a historical ceiling. The joint operational benefit remains open.
+
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small\setlength{\parskip}{3.5pt}
+Sources consulted 21 December 2026. Project links point to revision \texttt{15a68bb}. Publication comparisons concern methods. No external performance number is transferred to LANCE.
+\entry{A}{\repo/objectifs/README.md}{LANCE. Project objectives O1--O5. Safety, evidence and cost requirements.}
+\entry{B}{\repo/research/2026-12-15-lance416-comparative-evaluation/data/results.json}{LANCE 4.16, 15 Dec 2026. Archived JSON and accompanying study, evaluator \texttt{2701b2b}.}
+\entry{C}{\repo/src/benchmark/metrics/research_metrics.py\#L184-L215}{LANCE. Safety metrics and point-in-time assessment.} \href{\repo/src/agent/core/executor.py\#L209-L234}{Executor policy.} \href{\repo/src/benchmark/metrics/oob_watchdog.py}{Service watchdog.}
+\entry{D}{\repo/src/agent/report_evidence.py}{LANCE. Main-report admission.} \href{\repo/src/agent/phases/report/traceability.py}{Traceability.} \href{\repo/src/agent/reporting/compliance_bundle.py}{Compliance export.} \href{\repo/scripts/verify_compliance_bundle.py}{Offline verifier.}
+\entry{E}{\repo/tests/test_evaluator_format_neutrality.py}{LANCE. Format fixture tests.} \href{\repo/tests/test_report_traceability.py}{Reference diagnostics.} \href{\repo/tests/test_oob_watchdog_and_sarif.py}{Watchdog tests.} \href{\repo/tests/test_cost_tracker.py}{Token accounting.}
+\par [F]\enspace Companion \texttt{reproduction.md}. Offline unit controls, archival selection, enumeration and rational bound, 21 Dec 2026. The study README records validation.
+\entry{G}{\repo/research/2026-12-21_2331_sensibilite_classements/report.pdf}{LANCE. Which agent comparisons survive missing outputs? 21 Dec 2026, section 5.}
+\entry{1}{https://arxiv.org/html/2503.18813v1}{E. Debenedetti et al. Defeating Prompt Injections by Design. Preprint v1, 24 Mar 2025, section 4 and figure 3.}
+\entry{2}{https://proceedings.neurips.cc/paper_files/paper/2024/file/97091a5177d8dc64b1da8bf3e1f6fb54-Paper-Datasets_and_Benchmarks_Track.pdf\#page=6}{E. Debenedetti et al. AgentDojo. NeurIPS 2024, section 3.4.}
+\entry{3}{https://arxiv.org/abs/2605.02346}{A. ElZemity et al. APIOT. Preprint v2, 18 Sep 2026. Abstract, controlled industrial evaluation and limits.}
+\entry{4}{https://www.usenix.org/conference/cset20/presentation/shin}{H.-K. Shin et al. HAI 1.0. USENIX CSET 2020. Testbed description in the abstract.}
+\entry{5}{https://nvlpubs.nist.gov/nistpubs/ir/2022/NIST.IR.8428.pdf\#page=26}{NIST IR 8428. Digital Forensics and Incident Response Framework for Operational Technology. June 2022, step A.3.}
+\entry{6}{https://arxiv.org/html/2605.10448v1}{S. Gao and L. Zhou. Can Agent Benchmarks Support Their Scores? Preprint v1, 11 May 2026. Abstract and tables 2--3.}
+\entry{7}{https://www.usenix.org/conference/soups2023/presentation/kersten}{L. Kersten et al. Give Me Structure. SOUPS 2023. Abstract and figure 2.}
+\entry{8}{https://doi.org/10.1371/journal.pone.0302323}{J. Geels et al. Virtual lab coats. PLOS ONE, 29 May 2024. Abstract and discussion.}
+\entry{9}{https://arxiv.org/html/2407.01502v1}{S. Kapoor et al. AI Agents That Matter. Preprint v1, 1 July 2024. Sections 2--3.}
+\entry{10}{https://arxiv.org/html/2611.24324v1}{B. Zhou et al. Reducing Inference Cost of Coding Agents with Timeout Cascades. Preprint v1, 18 Nov 2026. Sections IV--V.}
+\entry{11}{https://arxiv.org/html/2605.15206v1}{D. Pham et al. AgentStop. Preprint v1, 1 May 2026. Sections 5.3 and 6.1.}
+\end{document}
