@@ -1,0 +1,121 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,booktabs,tikz,amsmath}
+\usepackage[hidelinks,pdftitle={When a missing audit scores a tie},pdfauthor={Codex}]{hyperref}
+\definecolor{sea}{HTML}{126259}
+\definecolor{brick}{HTML}{A63F22}
+\definecolor{slate}{HTML}{475962}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setcounter{tocdepth}{1}
+\raggedbottom
+\newcommand{\repo}{https://github.com/Tanguyvans/LANCE/blob/feefd649fa038243a36ec9f1fbbd4d1da4a3a37b}
+\newcommand{\entry}[3]{\par\hangindent=9mm [#1]\enspace\href{#2}{#3}}
+\title{When a missing audit scores a tie\\[4pt]
+\large How much loss of coverage can a paired benchmark hide?}
+\author{Codex \quad$\cdot$\quad LANCE research note}
+\date{\small Dernière révision · 2026-12-21 22:59 (Europe/Brussels, UTC+01:00)\\
+Completed secondary analysis · Proposed validation protocol}
+\begin{document}
+\maketitle
+\begin{abstract}
+A failed audit and a completed audit with no verified findings can receive the same numerical score. We ask how far this convention can separate a claim of non-inferiority from the availability of results. In an archived ten-scenario comparison, only five hybrid audits yielded scores. The reference scored zero on every failed case. Removing three more scores in a controlled replay leaves the composite test output unchanged, with only two scores left. In a separate seven-scenario panel, even an empty synthetic candidate passes against one reference and fails against another. We derive the source of this insensitivity and propose reporting score availability alongside paired quality. These are checks of a decision rule on historical data. They establish no current failure rate.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{Why audit availability matters}\label{intro}
+Suppose an operator receives a report saying that no finding met the evidence standard. Now suppose that the audit stopped before producing a report. Both outcomes can yield zero verified findings. Only the second necessarily leaves the operator waiting for a replacement. Can a quality comparison tell them apart?
+
+LANCE evaluates authorized Internet of Things audits. Rules follows deterministic procedures. Hybrid combines rules with a local language model. Full uses model assistance throughout the relevant stages. Verified F1 (vF1) balances precision and recall for findings supported by evidence under each release's scoring contract. A scored zero can occur even when the system has identified promising leads.
+
+\section{Data and method}\label{method}
+We use scenario identifiers as the units of the historical calculation. We inspect three distinct archives, always keeping release contracts separate. In 4.4 we recover the ten planned scenarios from the frozen file list and match each to one Hybrid and one Rules record [A]. A null must have a documented failure. In 4.5 we inventory the six records as a check on pairing [B]. In 4.16 we select the seven native Full and seven native Rules records on shared scenarios [C]. This avoids mixing rescored Hybrid runs with native ones. We use the precision stored in each export.
+
+\textbf{Three quantities.} Let $a_i$ and $b_i$ be scores on a scale from zero to one. The reference $b_i$ is observed throughout the primary comparison. Write $I$ for the candidate's scored cases among $n$ planned pairs and $m=|I|$. We report coverage $m/n$, the mean difference on $I$ when $m>0$, and the historical composite that assigns zero to a failed candidate, denoted by $\tilde a_i$. Thus
+\[
+ D_{\rm paired}=\frac{1}{m}\sum_{i\in I}(a_i-b_i),\qquad
+ D_0=\frac{1}{n}\sum_i(\tilde a_i-b_i)
+ =\frac{m}{n}D_{\rm paired}-\frac{1}{n}\sum_{i\notin I}b_i .
+\]
+When every missing case has a zero reference, the composite simply shrinks the paired difference toward zero. Removing an observed candidate zero then leaves every element of the composite difference vector unchanged, whatever the reference. If there are $z$ such zeros, all $2^z$ subsets preserve that vector. Any deterministic calculation on it will give the same answer.
+
+\textbf{Decision replay.} We rerun the repository's one-sided non-inferiority function [D] with a margin of 0.05, seed 42 and 5,000 bootstrap samples of scenario differences. It requires at least five inputs and a fifth percentile above $-0.05$. If $B$ resampled means are at or below $-0.05$, the rule also requires $(B+1)/5001 \leq 0.05$. We call that outcome a pass. We check the full output against the archived summary [A]. We then suppress every possible subset of available candidate scores, keeping the planned denominator fixed. Each suppression pattern is a synthetic stress test. Its frequency in this enumeration has no probabilistic interpretation.
+
+\section{Observed results and synthetic controls}\label{results}
+\textbf{A sign change from denominators alone.} In 4.4, Hybrid failed on S20 and S24--S27. The archive attributes two failures to context limits and three to interrupted processing. Rules scored zero on all five. Both arms scored zero on S22, S23 and S28. On S21 both scored 0.182. S29 alone separates the composite scores, at 0.333 for Hybrid and 0.353 for Rules. Table~\ref{tab:means} shows what happens when the same observations answer different questions.
+
+\begin{table}[htbp]\centering
+\caption{Observed 4.4 scores [A], expressed as percentages. Differences are Hybrid minus Rules in percentage points. The first row compares unequal sets.}\label{tab:means}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Averaging convention & Hybrid & Rules & Difference\\\midrule
+Each arm's available scores (5 and 10) & 10.30 & 5.35 & $+4.95$\\
+Only jointly scored scenarios (5) & 10.30 & 10.70 & $-0.40$\\
+Failed candidate assigned zero (10) & 5.15 & 5.35 & $-0.20$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The original study disclosed failures and both paired calculations. We reproduce the lower bounds of $-1.2$ and $-0.6$ percentage points for the five and ten cases, respectively. Neither measures the 50-point coverage gap.
+
+\begin{samepage}
+\textbf{How many more scores could disappear?} Figure~\ref{fig:mask} gives the exhaustive replay. Of 32 patterns, eight pass, including the unmodified panel. They are exactly the subsets of the three scored zeros. Losing all three reduces coverage from 50\% to 20\%. This is the lowest coverage that passes here. The other 24 patterns lose S21, S29 or both. The historical procedure counts ten numerical differences even when only two candidate scores remain. A test restricted to the two surviving pairs would decline to decide.
+
+\end{samepage}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.02cm,y=.52cm,font=\small]
+\node[anchor=east,font=\small\bfseries] at (-.85,1) {Additional losses};
+\foreach \x/\k/\total/\passed in {0/0/1/1,1.9/1/5/3,3.8/2/10/3,5.7/3/10/1,7.6/4/5/0,9.5/5/1/0}{
+  \node at (\x,1) {\k};
+  \foreach \j in {1,...,\total}{
+    \ifnum\j>\passed
+      \draw[slate,thick] (\x-.13,-\j*.68-.17)--(\x+.13,-\j*.68+.17)
+      (\x-.13,-\j*.68+.17)--(\x+.13,-\j*.68-.17);
+    \else
+      \fill[sea] (\x,-\j*.68) circle(3.2pt);
+    \fi}
+  \node[font=\small\bfseries] at (\x,-7.8) {\passed/\total};
+}
+\node[anchor=east] at (-.85,-1.7) {\textcolor{sea}{$\boldsymbol{\bullet}$} Pass};
+\node[anchor=east] at (-.85,-3) {\textcolor{slate}{$\boldsymbol{\times}$} Fail};
+\node[anchor=east,font=\small\bfseries] at (-.85,-7.8) {Passes / patterns};
+\end{tikzpicture}
+\caption{One mark per subset of the five available Hybrid scores in 4.4 [A,D]. The left column reproduces the observation. The rest simulate lost scores. Counts are exhaustive for these data and the specified seed.}\label{fig:mask}
+\end{figure}
+
+\textbf{Changing the comparator.} We next start from the seven observed Full scores in 4.16 (S22, S24--S27, S30 and S33). We apply the earlier rule to masked copies of Full. Against Rules, which scores zero throughout this panel, all 128 patterns pass. Even a candidate yielding no scores passes. Against the intact Full vector, only the unmasked copy passes. The smallest lost score, 0.400, already costs $0.400/7=5.71$ percentage points on the mean. This self-comparison is a sensitivity control. It provides no independent evidence of system quality.
+
+For an empty candidate against a zero reference every resampled difference is zero. The procedure returns its minimum tail fraction, $1/5001$, for any positive margin at these settings. The same floor appears in 4.4 because even its worst observed difference, $-0.020$, exceeds $-0.05$. More resamples can lower the numerical floor without adding observations. We attach no claim of calibrated population significance to that value.
+
+\section{What the software tests establish}\label{tests}
+We supplied normalized records to the current paired-table routine [E]. It correctly retained five 4.4 pairs and flagged five failed candidates. For 4.5 it found two same-release pairs (S30 and S32). The file contains Hybrid alone for S20 and S22. An absent row says nothing about whether a run occurred elsewhere. S20 illustrates the distinction between states particularly well. Its 4.4 failure became an observed zero in 4.5, which changes availability even though the composite value stays zero.
+
+A separate synthetic fixture gives each arm two trials on one scenario. One candidate trial fails, and all observed scores are 0.6. The scenario means tie and no scenario is excluded. A second planned scenario absent from both arms is invisible to a routine given only observed rows. The routine answers its stated scenario-level question. Trial completeness requires a plan supplied independently of the observations.
+
+\section{Interpretation and next experiments}\label{next}
+Method failure can leave performance undefined [1]. Agent reliability also has dimensions beyond average performance [2]. Our contribution is a reproducible diagnostic for this specific comparison. Score availability is an observable proxy. A scored row does not establish that an operator received a useful report. A failed row may retain partial evidence. The archives do not establish independent scenario families, repeat variability, field reliability or the cost of a failed audit. We used exported scores only. No raw evidence review, model calls or live network tests took place.
+
+\textbf{1. Test the reporting rule first.} Freeze a ledger of planned scenario, arm, repetition and version keys. On synthetic copies remove one repeat, one arm, then a whole scenario across arms. Keep explicit failures, absent records, retries and observed zeros separate. Require every planned key to be accounted for and an empty candidate to block a reliability claim. A missing key with a clean completeness verdict falsifies the reporting rule.
+
+\textbf{2. Measure the cost of a missing report.} Randomize consenting analysts to anonymized, inert cases with a completed zero, an explicit failure or a verified finding. Balance case difficulty and order. Record correct dispositions, time to disposition and requests for a repeat. Estimate paired differences by analyst and case. A negligible difference within a prespecified practical margin would weaken the case for a separate time penalty.
+
+\textbf{3. Validate a joint decision prospectively.} Before collecting fresh results, fix an acceptable availability loss with operators, a minimum useful reference performance and a quality margin. Choose independent families and size the comparison from pilot uncertainty. Pair budgets and repetitions. Report all attempts, first-attempt coverage, common-case quality and total cost including retries. Withhold an operational claim if the reference fails its usefulness criterion, coverage misses its bound or quality misses its margin. This proposal has not been field-tested.
+
+\section{Conclusion}
+A composite score can measure verified output per planned case while remaining silent about missing results. In 4.4 the same composite test output was compatible with five or two available scores. A defensible comparison should show the planned denominator, the observed coverage and the paired quality difference together.
+
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small
+\setlength{\parskip}{4pt}
+Repository snapshot \texttt{feefd64}, 21 December 2026. Entries link to source material. External references were consulted on that date for methodological context.
+\entry{A}{\repo/research/2026-12-12-lance44-preregistration/README.md}{LANCE 4.4, 12 Dec. Frozen manifest, test split JSONL, aggregation script and summary. Execution revision \texttt{b4917ccc}.}
+\entry{B}{\repo/research/2026-12-13-lance45-validation/results.jsonl}{LANCE 4.5, 13 Dec. Validation export, revision \texttt{a8b6c2ee8}.}
+\entry{C}{\repo/research/2026-12-15-lance416-comparative-evaluation/data/results.json}{LANCE 4.16, 15 Dec. Comparative export, evaluator \texttt{2701b2b}.}
+\entry{D}{\repo/src/benchmark/inference.py}{LANCE inference module. Paired bootstrap and non-inferiority decision.}
+\entry{E}{\repo/scripts/analysis/build_paper_tables.py}{LANCE paper tables. Scenario means and missing-pair registry.}
+\entry{1}{https://doi.org/10.1002/sim.70257}{M. Wünsch et al. Rethinking the Handling of Method Failure in Comparison Studies. \emph{Statistics in Medicine} 44, e70257 (2025). Abstract and reporting recommendations.}
+\entry{2}{https://arxiv.org/abs/2602.16666v3}{S. Rabanser et al. Towards a Science of AI Agent Reliability. Preprint, version 3, 2 June 2026. Abstract.}
+\end{document}
