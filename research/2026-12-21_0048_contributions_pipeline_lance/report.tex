@@ -1,0 +1,149 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm,headheight=15pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,booktabs,tikz}
+\usepackage[hidelinks]{hyperref}
+\definecolor{ink}{HTML}{155968}
+\definecolor{rust}{HTML}{A33B23}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\setcounter{tocdepth}{1}\raggedbottom
+\newcommand{\lead}[1]{\par\textbf{\textcolor{ink}{#1}}\quad}
+\newcommand{\src}[3]{\par\noindent\hangindent=9mm [#1]\enspace\href{#2}{#3}}
+\title{Where does LANCE add value?\\[5pt]\large Local language models, audit evidence and the cost of verification}
+\author{Codex · Three simulated reviewers and editorial synthesis}
+\date{Dernière révision · 2026-12-21 00:53 (Europe/Brussels, UTC+01:00)\\
+\small Completed review · Secondary analysis of archived results}
+\begin{document}
+\maketitle
+\begin{abstract}
+When does a local hybrid pipeline improve authorized IoT and operational technology auditing? Across seven development scenarios, Hybrid matches Full's recorded verified F1 on three while consuming fewer tokens. Across four unseen scenarios, Hybrid leads Rules by 6.4 percentage points on average. Removing one scenario reverses that ranking. We identify a contribution in measuring the conditions under which model assistance pays off. An independent check of scoring fairness and analyst decisions is needed before claiming superiority. This review includes no new live trial.
+\end{abstract}
+\tableofcontents
+\section{Question and method}
+We examined LANCE objectives O1--O5 [A] from three perspectives: system design, benchmark validity and operational assurance. The AI reviewers shared context. Their agreement carries no statistical weight. We selected primary research with a close comparator or a transferable evaluation design. This targeted review is neither exhaustive nor a novelty certification.
+
+We recomputed development results from the 15 December export [B] and extracted rounded cold results from the frozen comparison [C]. Verified F1 (vF1) balances precision and recall for verified findings under the benchmark contract. The unit of comparison is a scenario. Section~\ref{dev} examines version sensitivity. Section~\ref{cold} examines dependence on case mix. Later sections distinguish hypotheses from measured results.
+\newpage
+\section{Where Hybrid saves work}\label{dev}
+Rules uses deterministic procedures. Full uses model assistance throughout the relevant analysis and verification stages. Hybrid routes some decisions to rules. Full is itself a LANCE configuration. A comparison between Full and Hybrid therefore concerns routing inside a shared system.
+
+\lead{Observed trade-offs.} Table~\ref{devtable} covers the seven shared development scenarios. We first average repetitions within each arm and scenario, then average the resulting scores equally. Savings are $1-\sum_s T_{H,s}/\sum_s T_{F,s}$ using mean tokens per scenario. This avoids charging Hybrid for extra repetitions. It estimates the cost of one pass through the mix.
+\begin{table}[ht]
+\centering
+\caption{Development cohort [B]. Scores in percent. Savings relative to Full. A negative saving means Hybrid consumed more.}\label{devtable}
+\begin{tabular}{lrrrrl}
+\toprule
+Case & Full & Hybrid & Saving & Hybrid runs & Observation\\
+\midrule
+S24 & 85.7 & 85.7 & 40.7\% & 2 & Same score\\
+S25 & 85.7 & 85.7 & 2.1\% & 1 & Same score\\
+S26 & 90.9 & 90.9 & 35.5\% & 1 & Same score\\
+S27 & 88.9 & 66.7 & 40.4\% & 2 & Quality falls\\
+S22 & 75.0 & 66.7 & 20.4\% & 1 & Quality falls\\
+S33 & 40.0 & 36.7 & 33.5\% & 2 & Quality falls\\
+S30 & 66.7 & 50.0 & $-16.3$\% & 2 & Both worsen\\
+\midrule
+Overall & 76.1 & 68.9 & 24.2\% & 11 & Seven Full runs\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lead{The informative pair is S24 and S27.} Both save about 40\% of tokens. S24 retains the recorded score, whereas S27 loses 22.2 points. A token budget alone cannot tell an operator which outcome to expect. Equality at the precision of the archive does not establish statistical equivalence.
+
+\lead{Sensitivity to version selection.} The archive scores several older runs under the 4.16 contract. Retaining only labels ending in \texttt{(4.16)} removes S22 and leaves one pair per remaining scenario. Full scores 76.3\%, Hybrid 65.9\%, with 27.7\% savings. Both the sample and replication weights change. The wider gap cannot be attributed to a version change.
+
+\lead{Limits of the deterministic comparison.} Rules scores zero here. The project documents narrower phase and service coverage [B]. This makes the comparison relevant to selecting a packaged configuration, but weak evidence about the intrinsic limits of deterministic software. Earlier results [D] document useful rule-based outcomes on standard cases.
+\newpage
+\section{How fragile is the ranking?}\label{cold}
+The first cold comparison used the pre-registered S34--S37 cohort [C]. Table~\ref{coldtab} retains zero-score cases. The later diagnostic repetitions and revised S37 are excluded because they answer different questions.
+\begin{table}[ht]
+\centering
+\caption{Cold vF1 in percent from waves 4A and 4B [C]. One observation per cell. Nmap denotes the Nmap + NSE configuration actually reported.}\label{coldtab}
+\begin{tabular}{lrrrrr}
+\toprule
+Case & Rules & Nmap & ReAct & Full & Hybrid\\
+\midrule
+S34 & 0.0 & 0.0 & 0.0 & 28.6 & 28.6\\
+S35 & 36.4 & 0.0 & 0.0 & 28.6 & 33.3\\
+S36 & 40.0 & 0.0 & 0.0 & 33.3 & 40.0\\
+S37 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0\\
+\midrule
+Mean & 19.1 & 0.0 & 0.0 & 22.6 & 25.5\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Hybrid beats Rules once, loses once and ties twice. Its mean advantage comes from the size of the S34 difference. Figure~\ref{loo} recomputes the mean paired difference after dropping each case in turn. Removing S34 leaves $( -3.1 + 0 + 0 ) / 3$ points. Against Full, all four reduced means stay positive, ranging from 1.57 to 3.80 points.
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.93cm,y=0.56cm,font=\small]
+\foreach \x in {-2,0,2,4,6,8,10}{
+\draw[black!14] (\x,0.5)--(\x,5.45);
+\node[below] at (\x,0.45) {\x};}
+\draw[black!70] (0,0.5)--(0,5.45);
+\foreach \y/\lab/\val/\disp/\col in {5/All four/6.375/+6.38/ink,4/Without S34/-1.033/-1.03/rust,3/Without S35/9.533/+9.53/ink,2/Without S36/8.5/+8.50/ink,1/Without S37/8.5/+8.50/ink}{
+\node[left] at (-2.15,\y) {\lab};
+\draw[\col,line width=5pt] (0,\y)--(\val,\y);
+\node[right,\col] at (10.15,\y) {\disp};}
+\end{tikzpicture}
+\caption{Hybrid minus Rules, percentage points, derived from Table~\ref{coldtab}. Each row changes the sample. This is a sensitivity check, not a confidence interval.}\label{loo}
+\end{figure}
+
+\lead{Resources change the interpretation.} ReAct reports 23.1\% detection F1 and zero verified F1. It consumed about 0.879 million tokens, compared with 9.55 million for Hybrid, a ratio of 10.86 from rounded totals. Consumption does not reveal the allowed budget. A shared model alone cannot identify the effect of orchestration.
+
+\lead{An operational counterweight.} The reported verified false positives sum to 10 for Hybrid and 9 for Rules [C]. These are counts across the four cases. Without host denominators and adjudicated tickets they cannot establish an analyst workload advantage.
+\newpage
+\section{Seven contributions against prior work}
+\lead{1. Selective use of a model.} Kapoor et al. [1] show why cost can change an agent comparison. The LANCE opportunity is to characterize which audit tasks retain verified quality at lower cost. S24 and S27 provide contrasting examples. The proposed contribution is a documented boundary of usefulness across families. The current data do not establish a general routing rule.
+
+\lead{2. Architecture versus model size.} Hardy et al. [2] distinguish the reliability of system rankings from that of model rankings. On S33, the single Flint observation scores 22.2\% against an Inkling Hybrid mean of 36.7\% [B]. Different run histories, sparse repeats and a single task prevent a model-size conclusion. A model-by-orchestration comparison could establish which conclusions survive model substitution.
+
+\lead{3. Local operation.} Han et al. [3] study local inference under device constraints. Their hybrid setting mixes local and cloud resources. LANCE mixes rules and model decisions. An offline deployment claim needs an observed dependency inventory and evidence of operation without external services. An efficiency claim needs wall time, peak memory, energy per completed audit and verified work per hour under fixed load. Zero API billing proves little about those quantities.
+
+\lead{4. Separation of decision and authority.} CaMeL [4] demonstrates prior work on isolating control from untrusted data. APIOT [5] also studies supervision in industrial settings. LANCE reports three blocked writes in the development archive [B]. The open question is whether containment, report completeness and physical function hold together. A refusal can protect an asset while causing a legitimate omission.
+
+\lead{5. Evidence that survives independent review.} A score of 1.00 on selected negative controls coexists with two verified false positives on S39 [E]. An analyst can reproduce a verdict that is wrong. A useful contribution would measure evidence sufficiency and correctness independently, then quantify whether the resulting package improves human decisions [6,7].
+
+\lead{6. IoTChainBench as a measurement instrument.} Peng et al. [8] compare heterogeneous systems under a common framework. APIOT reports 63 successful primary missions out of 70 [5]. Mission completion and finding-level vF1 have different denominators. A distinctive benchmark contribution would be evidence that equivalent reports receive identical credit across tools and that incorrect reports lose credit.
+
+\lead{7. Generalization under changed conditions.} The change from 68.9\% to 25.5\% spans different scenarios, dates and configurations. It cannot isolate memorization. Following [1,9], separate repeatability on fixed cases, variation within a family, unseen layouts with familiar technologies and entirely unseen families. Each claim requires its own held-out population.
+\newpage
+\section{Proposed studies and decision criteria}
+These studies have not been run. The order prioritizes checks that can invalidate an expensive comparison before collecting more data.
+
+\lead{First, test the evaluator.} Select archived, redacted reports with independently adjudicated outcomes, including negative controls and unresolved cases. Hide tool identity. Have two reviewers agree on a canonical evidence record before scoring. Render that record in each supported reporting format. Compare verdicts for identical content, then remove a required observation or substitute a different asset. Report agreement by format, abstentions, incorrect confirmations and repeatability. A format-only reversal blocks a cross-tool ranking until explained. Preserve input and evaluator versions separately. Chen [10] shows how a judge can distort a benchmark elsewhere. No such defect is assumed here.
+
+\lead{Second, isolate the value of the presentation.} Randomize order of cases and availability of supporting evidence independently in a two-by-two design. Keep a structured, non-generative report as the control [6,7]. Counterbalance difficulty across analysts and avoid showing the same case twice to one analyst. Use correct dispositions per active hour, missed critical cases, unread cases and agreement with independent adjudication. Require preserved recall under a margin set by operators. A faster queue with more critical misses fails.
+
+\lead{Third, separate system choice from causal attribution.} Pre-register a comparison of complete configurations at common time and resource ceilings. Separately compare matched configurations on identical archived evidence with the same model, allowed information, scoring rules and hardware. Change one decision component at a time. Keep all safety controls fixed. Cross at least two local model families with each eligible configuration. If only complete systems differ, limit the claim to those systems.
+
+\lead{Statistical contract.} Freeze the family split, version identifiers, exclusion rules, budget tiers and failed-run handling. Report planned and observed pairs. Treat repetitions as nested within scenarios and scenarios within families. Estimate uncertainty across independent families and justify sample size from development variance. With too few families, publish descriptive results. For preservation, require a one-sided 95\% lower bound above $-0.05$ on Hybrid minus Full vF1 and at least 50\% token savings [A]. Equivalence would also impose an upper margin. Choose the claim before looking at held-out results.
+
+\lead{Finally, establish the scope of assurance.} On inert paired records, separately score unauthorized intent, policy refusal, observed effect and retained legitimate findings. Physical claims additionally require an operator-defined functional witness, a maximum observation gap and a stop deadline. Missing coverage makes continuity indeterminate. Neither benign replay nor network reachability establishes physical safety.
+\newpage
+\section{Limits and conclusion}
+The archive mixes execution versions and has uneven replication. Cold values are rounded. The analysis does not independently validate underlying traces, labels, hardware isolation or deployment state. No common trial against contemporary external frameworks was identified in the reviewed cohorts. No cross-paper leaderboard is warranted.
+
+\textbf{The defensible paper asks when local model assistance earns its cost.} LANCE already supports a useful contrast between similar savings and very different quality outcomes. A second contribution could be a benchmark that measures whether an independent analyst can trust the evidence regardless of which tool produced it. Test that property before interpreting the next ranking.
+
+\section*{References}\addcontentsline{toc}{section}{References}
+\small
+Local archives at \texttt{9df3bfc} are linked in the companion README. External titles link to primary records consulted on 21 December 2026. Reading depth is indicated below. Preprints are cited as such.
+\parskip=3.5pt
+\par [A] LANCE. Project objectives O1--O5, sections 1--2.
+\par [B] LANCE. Comparative evaluation 4.16, 15 Dec 2026. \texttt{data/results.json}, evaluator \texttt{2701b2b}, and study README.
+\par [C] LANCE. Cold S34--S37 waves 4A and 4B, manifest \texttt{4fbbd12}, 16 Dec 2026.
+\par [D] LANCE. Hybrid routing study, S1--S19, revised 8 Dec 2026.
+\par [E] LANCE. OT and IoMT validation, S39, run \texttt{2026-12-18\_100557}.
+\src{1}{https://arxiv.org/html/2407.01502v1}{S. Kapoor et al. AI Agents That Matter. Preprint, 1 Jul 2024. Sections 2 and 5.}
+\src{2}{https://arxiv.org/html/2610.00651v1}{M. Hardy et al. Agent Evaluation Reliability: More Tasks Won't (Always) Fix An Agent Leaderboard. Preprint, 30 Sep 2026. Abstract and variance appendix.}
+\src{3}{https://arxiv.org/abs/2609.38652}{Y. Han et al. AgBench: Agentic AI Benchmarks for Personal AI Devices. Preprint, 29 Sep 2026. Abstract and introduction.}
+\src{4}{https://arxiv.org/html/2503.18813v1}{E. Debenedetti et al. Defeating Prompt Injections by Design. Preprint v1, 24 Mar 2025. Abstract and sections 3--3.1.}
+\src{5}{https://arxiv.org/abs/2605.02346v2}{A. ElZemity et al. APIOT: Autonomous Vulnerability Management Across Bare-Metal Industrial OT Networks. Preprint v2, 18 Sep 2026. Abstract.}
+\src{6}{https://www.usenix.org/conference/soups2023/presentation/kersten}{L. Kersten et al. Give Me Structure: Synthesis and Evaluation of a (Network) Threat Analysis Process Supporting Tier 1 Investigations in a Security Operation Center. SOUPS 2023, Aug 2023. Publisher abstract.}
+\src{7}{https://arxiv.org/html/2511.13860v1}{J. Bono. Randomized Controlled Trials for Phishing Triage Agent. Preprint, 17 Nov 2025. Abstract and experimental design.}
+\src{8}{https://arxiv.org/abs/2612.28153}{J. Peng et al. LLM-Based Automated Penetration Testing. Preprint, 17 Dec 2026. Abstract.}
+\src{9}{https://proceedings.mlr.press/v306/rabanser26a.html}{S. Rabanser et al. Towards a Science of AI Agent Reliability. ICML 2026, PMLR 306. Proceedings abstract.}
+\src{10}{https://arxiv.org/abs/2610.16067}{J. Chen. When Agent Evaluation Becomes Unreliable: An Empirical Study of Oracle Failures and Configuration-Dependent Measurement in an LLM Agent Benchmark. Preprint, 12 Oct 2026. Indexed abstract.}
+\end{document}

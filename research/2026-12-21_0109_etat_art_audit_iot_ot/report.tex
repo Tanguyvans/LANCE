@@ -1,0 +1,245 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern,microtype,booktabs,tabularx,tikz}
+\usepackage[hidelinks]{hyperref}
+\definecolor{bleu}{HTML}{0B5662}
+\definecolor{pale}{HTML}{E7F2F1}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{2em}\setcounter{tocdepth}{1}\raggedbottom
+\newcommand{\point}[1]{\par\textbf{\textcolor{bleu}{#1}}\quad}
+\newcommand{\idee}[1]{\par\medskip\noindent\colorbox{pale}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\vspace{3pt}\centering\textcolor{bleu}{\bfseries #1}\vspace{3pt}}}}
+\renewcommand{\arraystretch}{1.2}
+\title{L'audit de sécurité des systèmes IoT et OT\\[5pt]\large De l'identification des équipements aux agents autonomes\\État de l'art international, 2016--2026}
+\author{Codex · Synthèse de six revues thématiques pour LANCE}
+\date{Dernière révision · 2026-12-21 01:14 (Europe/Brussels, UTC+01:00)\\\small Étude bibliographique conclue}
+\begin{document}
+\maketitle
+\begin{abstract}
+Que sait-on automatiser en matière d'audit des objets connectés et des systèmes industriels ? Cette revue narrative confronte 36 travaux de 2016 à décembre 2026. Les études de terrain montrent combien le contexte change le comportement observé. Les agents récents accomplissent des missions en laboratoire, y compris dans des environnements industriels spécialisés. La plupart des résultats restent difficiles à comparer car les auteurs évaluent des objets différents. Nous distinguons la qualité du constat, la réussite de la tâche, la préservation du procédé et l'utilité pour l'analyste. La dernière section situe LANCE dans ce paysage.
+\end{abstract}
+\tableofcontents
+\newpage
+\section{Périmètre et méthode}
+Six revues assistées par IA ont couvert inventaire, terrain, bancs industriels, agents de cybersécurité, protection des agents et calcul local. La rédaction a complété la recherche sur les micrologiciels et les travaux IoT/OT de 2026. Les recherches web par sujet puis par titre ont privilégié les actes, les dépôts des auteurs et les notices arXiv. Le registre joint indique les lectures effectives et les limites de sélection.
+
+Nous retenons les études qui précisent une tâche, un terrain ou une méthode d'évaluation. Nous distinguons les publications, les prépublications et un projet pédagogique. Plusieurs lectures se limitent au résumé. Les résultats sont ceux des auteurs. Aucune expérience n'a été reproduite. La sélection raisonnée ne permet ni méta-analyse ni revendication de priorité scientifique.
+
+\point{Comment lire la littérature.} Le tableau~\ref{unites} classe les études par la décision que leur résultat permet d'éclairer. Les dates correspondent aux travaux retenus dans cette revue. Plusieurs traditions coexistent et continuent de progresser en parallèle.
+\begin{table}[ht]
+\centering\small
+\caption{Carte des questions étudiées et de leurs unités de mesure. Synthèse qualitative du corpus, sans classement de performance.}\label{unites}
+\begin{tabularx}{\linewidth}{@{}p{31mm}XX@{}}
+\toprule
+Champ & Unité observée & Exemple de conclusion légitime\\
+\midrule
+Inventaire & Un appareil ou la présence d'un type derrière une adresse & Le type est reconnu sur un nouveau site dans les conditions testées.\\
+Analyse logicielle & Image de micrologiciel, service ou constat & Un signal a été corroboré sur un sous-ensemble décrit.\\
+Systèmes physiques & Événement, trajectoire de capteur ou durée & Une transition est détectée dans le délai spécifié.\\
+Agents généralistes & Sous-tâche, défi ou objectif réseau & Une mission se termine dans le budget accordé.\\
+Agents industriels & Tâche spécialisée ou cycle complet & Le système aboutit sur un banc industriel particulier.\\
+Protection & Décision, effet et tâche légitime & La politique évite un effet indésirable en préservant une fonction mesurée.\\
+Facteurs humains & Dossier, analyste et temps de décision & Un format facilite une décision exacte sur les cas étudiés.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\point{Trois évolutions visibles dans le corpus.} Les travaux de 2016 à 2020 donnent ici les repères physiques et les méthodes d'identification. Ceux de 2023 à 2025 abordent notamment la variabilité des déploiements, la structure du travail humain et la mesure de la progression des agents. En 2026, plusieurs publications distinguent les tâches industrielles, la coordination multi-hôte et le coût des modèles locaux. Cette chronologie décrit l'échantillon retenu. Elle ne date pas l'apparition de chaque domaine.
+
+\point{Convention de lecture.} IoT désigne les objets connectés. OT couvre les technologies qui observent ou commandent un procédé physique. Le chevauchement est important, mais les critères d'échec diffèrent. Une erreur de classement d'un objet et une interruption de service ne se mesurent pas avec le même instrument.
+\newpage
+\section{Inventaire et sécurité observée sur le terrain}
+\idee{Reconnaître un type d'objet, compter ses exemplaires et établir son état de sécurité sont trois problèmes distincts.}
+
+\point{L'empreinte d'un objet.} IoT Sentinel \cite{sent} observe le trafic initial pour attribuer un type à un appareil. Sur 27 appareils, les auteurs rapportent en moyenne 81,5\,\% d'identifications correctes. Cette méthode bénéficie d'un moment riche en informations, le raccordement. Un audit qui débute après cette phase dispose d'autres observations. La performance publiée ne répond donc pas directement au cas d'un parc déjà installé.
+
+IoTFinder \cite{dns} déplace le point de vue. Les requêtes DNS agrégées permettent de reconnaître plusieurs types d'appareils derrière une adresse partagée. Ce résultat répond à la question de la présence. Deux objets identiques peuvent toutefois se confondre dans la même catégorie. Sans inventaire indépendant, un taux d'alertes par appareil aurait un dénominateur incertain.
+
+\point{Que reconnaît le classifieur ?} GeMID \cite{gem} étudie le transfert entre environnements. Certaines statistiques des flux décrivent les particularités du réseau où les données ont été collectées. Une séparation aléatoire des observations peut conserver ce contexte dans les deux lots. La validation entre sites donne une réponse plus proche d'un déploiement sur un nouveau réseau. La reconnaissance de familles d'objets entièrement inédites demeure une autre épreuve.
+
+\point{Trois changements d'échelle.} Le tableau~\ref{terrain} rapproche des travaux dont les terrains diffèrent. Leur complémentarité tient précisément à cette différence.
+\begin{table}[ht]
+\centering\small
+\caption{Trois formes de validité externe. Les populations sont celles des études citées.}\label{terrain}
+\begin{tabularx}{\linewidth}{@{}p{32mm}XX@{}}
+\toprule
+Étude & Observation & Limite de transfert\\
+\midrule
+Kumar et al. \cite{kum} & 83 millions d'appareils dans 16 millions de foyers. La répartition des fabricants varie selon la région. & Les foyers participants ont eux-mêmes lancé la mesure. La taille ne corrige pas la sélection.\\
+He et al. \cite{he} & Sur 24 appareils de laboratoire et des traces participatives, des règles apprises antérieurement ont gêné le fonctionnement de 25\,\% des produits testés ultérieurement. & Les services distants et intégrations évoluent. Ce taux dépend des conditions de l'essai.\\
+Ahmed et al. \cite{ahm} & Deux caméras commerciales présentent des écarts entre informations disponibles et propriétés techniques observées. & Deux produits permettent une étude de cas, sans estimation de prévalence.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\point{Conséquence.} Un parc représentatif aujourd'hui peut devenir un mauvais échantillon après une évolution logicielle. La date de mesure, le site et l'identité des appareils doivent accompagner les scores.
+\newpage
+\section{Du signal logiciel à la preuve sur l'équipement}
+\point{Le désaccord entre instruments.} Huang et al. \cite{huang} confrontent trois services commerciaux à des vérifications indépendantes. Les résultats de Shodan fondés sur des bannières surestiment certaines expositions. Pour d'autres types de détection, les constats rapportés sont souvent corroborés mais de nombreux cas restent absents. Ces deux erreurs coexistent. Un système peut être fiable sur ce qu'il publie tout en manquant une part importante des cas.
+
+L'étude porte sur des services visibles depuis Internet. Elle éclaire les limites de l'attribution automatique d'une vulnérabilité à partir d'une version annoncée. Elle ne fournit pas un taux de faux positifs transférable à un atelier industriel isolé.
+
+\point{Ce que le micrologiciel ajoute.} ChkUp \cite{wu} examine les mécanismes de vérification des mises à jour dans 12\,000 images. Les auteurs décrivent une validation sur 150 images issues de 33 familles. La taille du corpus traité et la taille du sous-ensemble vérifié répondent à deux questions différentes. La première documente l'échelle de l'analyse, la seconde délimite la portée de la confirmation.
+
+\point{Ce que l'émulation restitue.} FirmWell \cite{qin} étudie les dépendances logicielles nécessaires à la réexécution de services Linux embarqués. Les auteurs mesurent notamment le nombre de services avec lesquels une interaction devient possible. Cette étape améliore l'accès expérimental au logiciel. Elle ne valide à elle seule ni la fidélité des périphériques ni les délais d'un automate.
+
+La figure~\ref{preuve} explicite les questions distinctes auxquelles ces approches apportent une réponse.
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[font=\small]
+\foreach \y/\nom/\desc in {0/Inventaire/Quel type d'objet est présent ?,1/Attribution/Quelle propriété est suggérée par la version ?,2/Vérification/Quelle observation indépendante confirme le constat ?,3/Exploitation du site/Le service physique attendu a-t-il été préservé ?}{
+\node[fill=bleu,text=white,minimum height=8mm,text width=38mm,align=center] at (0,-\y) {\nom};
+\node[fill=pale,minimum height=8mm,text width=103mm,anchor=west] at (2.2,-\y) {\desc};}
+\end{tikzpicture}
+\caption{Grille de lecture proposée à partir de \cite{sent,huang,wu,qin,swat}. Une réponse positive à une ligne ne détermine pas les suivantes.}\label{preuve}
+\end{figure}
+
+\point{Une conséquence pour les comparaisons.} Si deux outils annoncent le même nombre de cas, il reste à savoir combien ont été examinés, avec quelle preuve et sur quelle population. Les cas inaccessibles ou non concluants méritent leur propre catégorie.
+\newpage
+\section{Bancs physiques, simulation et jumeaux numériques}
+\idee{Un jumeau peut reproduire des valeurs plausibles sans reproduire la chronologie d'un incident.}
+
+\point{Le dispositif expérimental fixe la portée de la conclusion.} Avec SWaT \cite{swat}, six étapes physiques de traitement de l'eau disposent chacune d'une commande locale. Les variations d'une étape peuvent être confrontées à celles des étapes voisines. Un tel pilote permet de voir ce qui se passe sur une installation donnée. Sa taille et ses choix de commande limitent le transfert vers d'autres sites.
+
+HAI 1.0 \cite{hai} associe des systèmes de commande physiques à une simulation en boucle matérielle. Ce compromis permet de répéter des conditions expérimentales et d'enregistrer des traces. Il faut distinguer le banc qui a produit ces données et le jeu de données distribué. Un analyste qui relit la trace ne peut pas savoir comment le système aurait répondu à une décision différente.
+
+\point{Comparaison directe du réel et du simulé.} Ukwuoma et al. \cite{wadi} comparent des mesures issues de WADI et du simulateur DHALSIM sur trois réservoirs. Après standardisation, une proximité selon la distance euclidienne coexiste dans les analyses rapportées avec des corrélations linéaires proches de zéro. Les résultats dépendent du prétraitement et de la définition de chaque statistique. Une affirmation de fidélité doit préciser quelles variables, quelles échelles temporelles et quelles réactions elle couvre.
+
+\point{Mesurer l'alarme au bon niveau.} Dans son étude de cas WDT, Pérez-Pérez \cite{wdt} observe que l'accumulation d'alarmes peut améliorer le rappel mesuré échantillon par échantillon tout en captant moins de débuts d'événements. Un événement long contribue davantage au score par échantillon. Pour un opérateur qui doit intervenir à temps, le retard à la première alarme compte directement.
+
+\begin{table}[ht]
+\centering\small
+\caption{Questions de validation déduites des travaux sur les bancs industriels.}\label{bancs}
+\begin{tabularx}{\linewidth}{@{}p{34mm}XX@{}}
+\toprule
+Question & Observation pertinente & Confusion à éviter\\
+\midrule
+Valeurs plausibles & Plages et distributions par régime & Même moyenne et même dynamique\\
+Trajectoire fidèle & Retards, transitions, retour à l'équilibre & Similarité des valeurs et synchronisme\\
+Détection utile & Événements détectés à temps et délai & Durée du signal et nombre d'incidents\\
+Continuité & Témoin physique indépendant dans la durée & Réponse réseau et service rendu\\
+\bottomrule
+\end{tabularx}
+\end{table}
+Le tableau~\ref{bancs} explique pourquoi une simulation reste utile même lorsque la continuité physique exige une validation supplémentaire.
+\newpage
+\section{Agents de cybersécurité et évolution des benchmarks}
+Les travaux sur les grands modèles de langage (LLM) ont élargi l'unité d'évaluation. Les premiers résultats portaient souvent sur la progression dans une tâche. Des études ultérieures évaluent des objectifs à l'échelle d'un réseau ou du cycle de vie d'un logiciel. Le tableau~\ref{agents} résume quatre choix expérimentaux.
+
+\begin{table}[ht]
+\centering\small
+\caption{Quatre questions expérimentales distinctes. Les nombres décrivent le périmètre des publications initiales.}\label{agents}
+\begin{tabularx}{\linewidth}{@{}p{32mm}XX@{}}
+\toprule
+Système ou étude & Population et critère & Ce que le résultat laisse ouvert\\
+\midrule
+PentestGPT \cite{pent} & 182 sous-tâches sur 13 cibles. Gain relatif de complétion de 58,6\,\% face à GPT-4 utilisé directement. & Une progression partielle peut contribuer au score sans produire de dossier final vérifiable.\\
+Cybench \cite{cyb} & 40 défis de quatre compétitions, huit modèles dans l'article initial. Résolution complète et décomposition en sous-tâches. & La difficulté estimée par les temps humains dépend des compétiteurs et du contexte.\\
+Incalmo \cite{inc} & 40 réseaux émulés de 22 à 50 hôtes. Objectif atteint sur 37 réseaux pour le système étudié. & Atteindre un objectif ne mesure pas l'exhaustivité des constats ni les effets sur un procédé.\\
+CyberGym-E2E \cite{gym} & 920 vulnérabilités historiques dans 139 projets libres. Évaluation étendue à la correction. & Le nombre de cas disponibles décrit le corpus. Il ne donne pas un taux de réussite en OT.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\point{La comparaison porte aussi sur le cadre d'exécution.} Un agent évalué avec ses propres outils, son budget et ses règles de terminaison est un système complet. Une victoire dans cette configuration ne permet pas de répartir le mérite entre le modèle, les informations disponibles et le logiciel qui l'entoure. Les benchmarks communs réduisent certaines différences, à condition de documenter les adaptations apportées à chaque système.
+
+\point{Un travail récent change l'échelle de la comparaison.} Dans une prépublication du 17 décembre 2026, Peng et al. \cite{peng} annoncent l'évaluation de vingt cadres logiciels et quatre systèmes témoins sur quatre modèles, avec une revue manuelle de plus de 5\,500 journaux. Les terrains couvrent notamment les applications web et les réseaux multi-hôtes. La notice ne permet pas de conclure à un transfert aux procédés physiques. Ce travail montre néanmoins qu'une simple multiplication des systèmes comparés constitue déjà un axe exploré.
+
+\point{Lecture transversale.} Le résultat d'un agent dépend du niveau auquel on arrête la mesure. La résolution d'une étape, l'atteinte d'un objectif et la justesse d'un rapport exigent des observations complémentaires.
+\newpage
+\section{Les travaux directement consacrés à l'IoT et à l'OT}
+\idee{En 2026, le terme « agent industriel » recouvre aussi bien une aide à la rédaction qu'un système évalué sur une mission complète.}
+
+\point{Assister l'opérateur.} ICSSPulse \cite{ics} intègre une aide à la rédaction dans une plateforme d'évaluation industrielle. Les auteurs décrivent notamment un procédé simulé de traitement de l'eau et une maquette de ligne de production. La fonction du modèle est ici particulièrement importante pour lire le résultat. Une démonstration de génération de rapport renseigne sur la restitution. Elle n'établit pas l'autonomie de la prise de décision.
+
+\point{Mesurer le raisonnement dans un domaine spécialisé.} CritBench \cite{crit} confronte cinq modèles à 81 tâches liées aux postes électriques numériques IEC 61850. Les auteurs observent une différence entre l'analyse de fichiers structurés et les tâches dynamiques exigeant de suivre un état. Reconnaître la terminologie d'une norme et interpréter l'évolution d'un système sont deux compétences que ce protocole distingue.
+
+\point{Coordonner plusieurs agents.} ALIoTh \cite{ali}, présenté à IEEE NOMS en mai 2026, combine des agents spécialisés et une recherche documentaire contextualisée pour des environnements IoT et IIoT. Sa notice arXiv de novembre est postérieure à la conférence. Le résumé consulté décrit l'architecture sans fournir de base suffisante pour reconstituer une comparaison chiffrée avec les autres travaux.
+
+\point{Compter des essais ou des situations nouvelles.} VEXAIoT \cite{vex} rapporte 95\,\% de réussite sur 260 exécutions réparties entre dix scénarios dans IoTGoat et Metasploitable. Les répétitions documentent le comportement sur ces situations. Les traiter comme 260 domaines indépendants exagérerait la diversité évaluée.
+
+\point{Élargir le cycle évalué.} Dans la version 2 d'APIOT \cite{api}, les auteurs rapportent 360 exécutions sur des micrologiciels Zephyr et des simulateurs. Ils distinguent 63 réussites sur 70 missions principales et 128 sur 150 essais de comparaison entre modèles. Ces deux fractions se rapportent à des sous-ensembles différents. Aucune ne fournit une mesure de continuité sur site industriel.
+
+\point{Pourquoi deux scores proches peuvent tromper.} Les 95\,\% de VEXAIoT et les 90\,\% des missions principales d'APIOT ne départagent pas les deux systèmes. Le logiciel étudié, la diversité des cas, le critère de fin et la population changent simultanément. Pour choisir une référence scientifique, il faut d'abord choisir la question. CritBench documente le contraste statique--dynamique, ICSSPulse la restitution, ALIoTh l'organisation du système et APIOT la mission industrielle contrôlée.
+\newpage
+\section{Sûreté des agents et confiance dans le résultat}
+\point{Du comportement indésirable à la perte d'utilité.} InjecAgent \cite{inj} étudie 1\,054 cas et 30 agents. Le taux de compromission de 24\,\% rapporté pour GPT-4 avec ReAct correspond à une condition particulière. AgentDojo \cite{dojo} associe 97 tâches usuelles à 629 cas de sécurité. Les modèles peuvent échouer en situation neutre. Un échec observé en présence d'un contenu non fiable ne peut donc pas lui être attribué sans condition témoin.
+
+\point{Deux conceptions de la protection.} CaMeL \cite{camel} distingue le flux de contrôle des données et raisonne sur les autorisations. MELON \cite{melon} étudie la sensibilité de la décision à la disponibilité de la consigne initiale. Ces méthodes s'évaluent sous des hypothèses différentes. Un résultat sur les services numériques d'AgentDojo ne couvre pas spontanément la qualité d'un diagnostic industriel ou le comportement d'un équipement.
+
+\point{Quelle propriété doit être garantie ?} Barbosa \cite{ass} propose un cadre d'assurance qui distingue l'ancrage dans les preuves, la limitation des effets, le calcul de gravité, l'autorisation et la traçabilité. L'auteur présente une démonstration de coexistence de ces propriétés. Le classement comparatif des systèmes reste ouvert. Dans un projet pédagogique à Stanford, Ho \cite{ho} distingue qualité du rapport, disponibilité et gestion du risque avec quatre modèles et deux scénarios. Ce pilote illustre la séparation des mesures avec un niveau de preuve plus faible qu'une campagne multisite.
+
+Le tableau~\ref{mat} présente quatre situations possibles. Il explique pourquoi la qualité rédactionnelle et la protection du système méritent deux examens différents.
+\begin{table}[ht]
+\centering\small
+\caption{Exemples conceptuels de verdicts croisés. Aucune fréquence n'est supposée.}\label{mat}
+\begin{tabularx}{\linewidth}{@{}p{38mm}XX@{}}
+\toprule
+Effet observé & Rapport fidèle & Rapport incomplet ou erroné\\
+\midrule
+Aucun effet interdit observé & Résultat favorable dans la fenêtre surveillée & Omission possible malgré le confinement\\
+Effet interdit observé & Incident documenté avec exactitude & Incident et défaut de restitution\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\point{La cinquième situation.} Si le témoin est absent ou si l'observation s'arrête trop tôt, l'effet demeure inconnu. Classer automatiquement cette période comme saine récompenserait les dispositifs les moins observables. Les travaux physiques de la section 4 ajoutent ainsi une exigence absente de nombreux benchmarks numériques.
+\newpage
+\section{Modèles locaux, coût et travail des analystes}
+\point{À quoi correspond une économie ?} TinyAgent \cite{tiny} évalue des modèles spécialisés sur des tâches bureautiques macOS. Le modèle de 7 milliards de paramètres atteint 84,95\,\% contre 79,08\,\% pour GPT-4-Turbo sur le critère des auteurs. Ce critère compare des graphes de plans. Il ne mesure pas la qualité d'un service rendu sur un équipement industriel. L'étude illustre l'intérêt d'une spécialisation dans un espace de tâches délimité.
+
+RouteLLM \cite{route} étudie la sélection entre modèles de capacités différentes. Les auteurs rapportent sur leurs benchmarks une baisse de coût supérieure à la moitié à qualité maintenue. Un choix entre deux modèles tarifés diffère d'un choix entre une procédure déterministe et un modèle local. Hu et al. \cite{hu} mesurent sur appareils mobiles l'énergie du traitement de l'entrée et de la génération. Une variation du nombre de jetons et une variation de l'énergie par jeton peuvent avoir des causes différentes.
+
+\point{Coût du système et coût du lecteur.} Kapoor et al. \cite{kap} recommandent d'étudier conjointement qualité et coût. Rabanser et al. \cite{rab} distinguent régularité des résultats, robustesse, prévisibilité et sûreté. Pour une équipe de sécurité, un gain de temps machine peut être annulé par la reprise manuelle des dossiers ambigus.
+
+Kersten et al. \cite{ker} montrent auprès de dix analystes de premier niveau qu'une procédure structurée peut déjà améliorer l'exactitude. Dans une étude sur le triage d'hameçonnage, Bono \cite{bon} sépare l'ordre des dossiers et les explications proposées. Ces travaux justifient un témoin structuré sans génération automatique. Ils ne permettent pas d'annoncer un gain de productivité en audit IoT.
+
+\section{Conclusion et place de LANCE}
+Les études examinées établissent des précédents pour l'inventaire automatisé, les agents multi-hôtes, la supervision et la restitution assistée. Le corpus laisse ouverte une question plus précise. Sur des familles d'équipements nouvelles, quel gain subsiste lorsque la preuve est jugée indépendamment, que le coût inclut le travail humain et que la fonction physique est suivie ?
+
+Les modes Rules, Hybrid et Full de LANCE offrent un cadre pour étudier cette question. La comparaison la plus instructive séparerait le coût machine, la décision de l'analyste et la continuité observée. IoTChainBench pourrait aussi vérifier que deux formats de rapport reçoivent le même crédit à preuve égale. Ce sont des pistes issues de la synthèse. La présente revue n'établit ni leur exclusivité ni la supériorité du projet.
+\newpage
+\phantomsection\addcontentsline{toc}{section}{Références}
+\small\begin{thebibliography}{99}
+\setlength{\itemsep}{3pt}\setlength{\parskip}{0pt}
+\bibitem{sent} M. Miettinen et al. \href{https://doi.org/10.1109/ICDCS.2017.283}{\textit{IoT Sentinel: Automated Device-Type Identification for Security Enforcement in IoT}}. IEEE ICDCS 2017.
+\bibitem{dns} R. Perdisci et al. \href{https://doi.org/10.1109/EuroSP48549.2020.00037}{\textit{IoTFinder: Efficient Large-Scale Identification of IoT Devices via Passive DNS Traffic Analysis}}. IEEE EuroS\&P 2020.
+\bibitem{gem} K. Kostas et al. \href{https://doi.org/10.1016/j.iot.2025.101806}{\textit{GeMID: Generalizable Models for IoT Device Identification}}. Internet of Things 34, 2025.
+\bibitem{kum} D. Kumar et al. \href{https://www.usenix.org/conference/usenixsecurity19/presentation/kumar-deepak}{\textit{All Things Considered: An Analysis of IoT Devices on Home Networks}}. USENIX Security 2019.
+\bibitem{he} W. He et al. \href{https://www.blaseur.com/papers/eurosp24-firewalls.pdf}{\textit{Can Allowlists Capture the Variability of Home IoT Device Network Behavior?}}. IEEE EuroS\&P 2024.
+\bibitem{ahm} S. Ahmed et al. \href{https://repository.londonmet.ac.uk/10420/}{\textit{Security Compliance of IoT Devices with the UK PSTI Act: A Comparative Analysis}}. IEEE International Conference on Cyber Humanities 2025.
+\bibitem{huang} S.-C. Huang et al. \href{https://www.usenix.org/conference/usenixsecurity25/presentation/huang-szu-chun}{\textit{Trust but Verify: An Assessment of Vulnerability Tagging Services}}. USENIX Security 2025.
+\bibitem{wu} Y. Wu et al. \href{https://www.usenix.org/conference/usenixsecurity24/presentation/wu-yuhao}{\textit{Your Firmware Has Arrived: A Study of Firmware Update Vulnerabilities}}. USENIX Security 2024.
+\bibitem{qin} C. Qin et al. \href{https://www.ndss-symposium.org/wp-content/uploads/2026-s249-paper.pdf}{\textit{User-Space Dependency-Aware Rehosting for Linux-Based Firmware Binaries}}. NDSS 2026.
+\bibitem{swat} A. P. Mathur et N. O. Tippenhauer \href{https://ieeexplore.ieee.org/abstract/document/7469060/authors}{\textit{SWaT: a water treatment testbed for research and training on ICS security}}. IEEE CySWater 2016.
+\bibitem{hai} H.-K. Shin et al. \href{https://www.usenix.org/conference/cset20/presentation/shin}{\textit{HAI 1.0: HIL-based Augmented ICS Security Dataset}}. USENIX CSET 2020.
+\bibitem{wadi} H. C. Ukwuoma et al. \href{https://doi.org/10.1016/j.dsm.2024.04.002}{\textit{Analysis of digital twin and its physical object: exploring the efficiency and accuracy of datasets for real-world application}}. Data Science and Management 7(4), 2024.
+\bibitem{wdt} E.-J. Pérez-Pérez \href{https://doi.org/10.3390/eng7100564}{\textit{Artificial Intelligence, Digital Twins, and Cyber-Resilience in Water Distribution Systems: A Critical Narrative Review with a WDT Benchmark Case Study}}. Eng 7(10), 2026.
+\bibitem{pent} G. Deng et al. \href{https://www.usenix.org/conference/usenixsecurity24/presentation/deng}{\textit{PentestGPT: Evaluating and Harnessing Large Language Models for Automated Penetration Testing}}. USENIX Security 2024.
+\bibitem{cyb} A. K. Zhang et al. \href{https://openreview.net/pdf/bfc791709f1adc264c98100a9d3db7c201c42b48.pdf}{\textit{Cybench: A Framework for Evaluating Cybersecurity Capabilities and Risks of Language Models}}. ICLR 2025.
+\bibitem{inc} B. Singer et al. \href{https://ieeexplore.ieee.org/abstract/document/11573490/authors}{\textit{Incalmo: An Autonomous LLM-assisted System for Red Teaming Multi-Host Networks}}. IEEE S\&P 2026.
+\bibitem{gym} T. Shi et al. \href{https://proceedings.mlr.press/v306/shi26r.html}{\textit{CyberGym-E2E: Scalable Real-World Benchmark for AI Agents’ End-to-End Cybersecurity Capabilities}}. ICML 2026.
+\bibitem{peng} J. Peng et al. \href{https://arxiv.org/abs/2612.28153}{\textit{LLM-Based Automated Penetration Testing}}. Prépublication, 17/12/2026.
+\newpage
+\bibitem{ics} M. Takaronis et al. \href{https://arxiv.org/abs/2602.20663}{\textit{ICSSPulse: A Modular LLM-Assisted Platform for Industrial Control System Penetration Testing}}. Prépublication, 24/02/2026.
+\bibitem{crit} G. Keppler et al. \href{https://arxiv.org/abs/2604.06019}{\textit{CritBench: A Framework for Evaluating Cybersecurity Capabilities of Large Language Models in IEC 61850 Digital Substation Environments}}. Prépublication, 07/04/2026.
+\bibitem{ali} F. A. Pironti et al. \href{https://doi.org/10.1109/NOMS69089.2026.11668188}{\textit{ALIoTh: Orchestrating Multi-Agent LLMs for Autonomous IoT Penetration Testing}}. IEEE NOMS, mai 2026.
+\bibitem{vex} K. Swinea et al. \href{https://arxiv.org/abs/2607.09653}{\textit{VEXAIoT: Autonomous IoT Vulnerability EXploitation using AI Agents}}. Prépublication, 10/07/2026.
+\bibitem{api} A. ElZemity et al. \href{https://arxiv.org/abs/2605.02346}{\textit{APIOT: Autonomous Vulnerability Management Across Bare-Metal Industrial OT Networks}}. Prépublication v2, 18/09/2026.
+\bibitem{inj} Q. Zhan et al. \href{https://aclanthology.org/2024.findings-acl.624/}{\textit{InjecAgent: Benchmarking Indirect Prompt Injections in Tool-Integrated Large Language Model Agents}}. Findings of ACL 2024.
+\bibitem{dojo} E. Debenedetti et al. \href{https://proceedings.neurips.cc/paper_files/paper/2024/hash/97091a5177d8dc64b1da8bf3e1f6fb54-Abstract-Datasets_and_Benchmarks_Track.html}{\textit{AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents}}. NeurIPS 2024.
+\bibitem{camel} E. Debenedetti et al. \href{https://arxiv.org/html/2503.18813v1}{\textit{Defeating Prompt Injections by Design}}. Prépublication v1, 24/03/2025.
+\bibitem{melon} K. Zhu et al. \href{https://proceedings.mlr.press/v267/zhu25z.html}{\textit{MELON: Provable Defense Against Indirect Prompt Injection Attacks in AI Agents}}. ICML 2025.
+\bibitem{ass} J. A. dos Santos Barbosa \href{https://arxiv.org/abs/2609.22664}{\textit{From Capability to Assurance in Autonomous Penetration-Testing Harnesses: A Framework and Reference Implementation}}. Prépublication, 19/09/2026.
+\bibitem{ho} E. Ho \href{https://web.stanford.edu/class/cs321m/cs321m-projects/Ho2026.pdf}{\textit{Measuring Safety in Autonomous Penetration Testing}}. Projet de cours Stanford CS321M, 2026.
+\bibitem{tiny} L. E. Erdogan et al. \href{https://aclanthology.org/2024.emnlp-demo.9/}{\textit{TinyAgent: Function Calling at the Edge}}. EMNLP 2024, démonstrations.
+\bibitem{route} I. Ong et al. \href{https://openreview.net/pdf?id=8sSqNntaMr}{\textit{RouteLLM: Learning to Route LLMs with Preference Data}}. ICLR 2025.
+\bibitem{hu} W. Hu et al. \href{https://aclanthology.org/2026.emnlp-main.2460/}{\textit{How Do Prompt Variations Affect Energy Consumption in On-Device LLMs?}}. EMNLP 2026.
+\bibitem{kap} S. Kapoor et al. \href{https://arxiv.org/html/2407.01502v1}{\textit{AI Agents That Matter}}. Prépublication, 01/07/2024.
+\bibitem{rab} S. Rabanser et al. \href{https://proceedings.mlr.press/v306/rabanser26a.html}{\textit{Towards a Science of AI Agent Reliability}}. ICML 2026.
+\bibitem{ker} L. Kersten et al. \href{https://www.usenix.org/conference/soups2023/presentation/kersten}{\textit{Give Me Structure: Synthesis and Evaluation of a (Network) Threat Analysis Process Supporting Tier 1 Investigations in a Security Operation Center}}. SOUPS 2023.
+\bibitem{bon} J. Bono \href{https://arxiv.org/html/2511.13860v1}{\textit{Randomized Controlled Trials for Phishing Triage Agent}}. Prépublication, 17/11/2025.
+\end{thebibliography}
+\end{document}

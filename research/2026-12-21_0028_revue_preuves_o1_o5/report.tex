@@ -1,0 +1,109 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,booktabs,microtype}
+\usepackage[margin=25mm]{geometry}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\raggedbottom
+\title{Which claims can LANCE defend?\\[3pt]\large A review of evidence for objectives O1--O5}
+\author{Codex · simulated peer review for LANCE}
+\date{Dernière révision · 2026-12-21 00:30 (Europe/Brussels, UTC+01:00)\\
+\small Review concluded · Proposed experiments remain untested}
+\begin{document}
+\maketitle
+\begin{abstract}
+Can LANCE show that local hybrid auditing saves half the tokens while preserving verified quality and operational safety? We compared project claims with published run tables, inspected subsequent code changes and consulted recent work on agent evaluation. The cold comparison yields a smaller saving. A clinical case also shows why specificity on selected controls cannot quantify analyst workload. We recommend a major revision focused on independently reviewable findings, with safety and cost evaluated separately. No new deployment or experiment was performed.
+\end{abstract}
+\tableofcontents
+\section{Scope and method}
+We reviewed the five decision criteria in the project objectives [1]. Three AI reviewers considered statistical validity, operational technology (OT) safety and security operations. The editor checked objections against two snapshots. The common base is \texttt{d750d9d} on the development line. We separately credit additions visible at \texttt{9b550b5} on the feature branch [2]. The reviews share context and do not constitute independent human validation.
+
+We extracted paired values from the cold cohort in [3], checked the meaning of negative controls against [4] and compared the earlier critique [5] with later implementations. Section~\ref{cost} uses rounded published values. Section~\ref{decisions} proposes acceptance rules. External sources were selected for actionable differences in evaluation design, without a systematic search or replication.
+\newpage
+\section{Findings from the cold comparison}\label{cost}
+\textbf{O3 · The savings claim misses its target in this cohort.}
+Table~\ref{pairs} reconstructs the comparison from wave 4B [3]. Verified F1 (vF1) combines precision and recall at the verification stage. Each scenario contributes equally to quality. Cost counts all tokens across scenarios.
+
+\begin{table}[ht]
+\centering
+\caption{Cold pairs from [3]. H denotes Hybrid and F denotes Full. Scores are percentages, differences are percentage points and tokens are millions.}\label{pairs}
+\begin{tabular}{lrrrrr}
+\toprule
+Scenario & H vF1 & F vF1 & H minus F & H tokens & F tokens\\
+\midrule
+S34 & 28.6 & 28.6 & 0.0 & 2.44 & 2.77\\
+S35 & 33.3 & 28.6 & 4.7 & 2.31 & 3.23\\
+S36 & 40.0 & 33.3 & 6.7 & 3.00 & 3.53\\
+S37 & 0.0 & 0.0 & 0.0 & 1.80 & 2.43\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The mean difference is $11.4/4=2.85$ points. Leaving one scenario out gives means from $4.7/3=1.57$ to $11.4/3=3.80$ points. This range describes sensitivity to these four rows only. It has no confidence level. The S37 tie deserves separate attention because both arms failed to verify any case.
+
+Figure~\ref{budget} holds Full fixed. Savings are $1-9.55/11.96\approx20.2\%$. Meeting the objective on this mix would require saving another 3.57 million tokens, about 37.4\% of the observed Hybrid total. This arithmetic says nothing about whether quality would survive such a cut.
+\begin{figure}[ht]
+\centering
+\begin{tabular}{l@{\quad}lr}
+Full & \rule{83.72mm}{7pt} & 11.96\\
+Hybrid & \rule{66.85mm}{7pt} & 9.55\\
+Half of Full & \rule{41.86mm}{1pt} & 5.98
+\end{tabular}
+\caption{Token totals in millions from Table~\ref{pairs}. Thin line denotes the proposed ceiling for these pairs. Scale is 7 mm per million tokens.}\label{budget}
+\end{figure}
+
+\textbf{O5 · Which population was sampled?}
+The later Hybrid repetitions cover S34--S36 after diagnosis [3]. They measure repeatability under changed conditions. Combining them with the cold pairs would change both the scenario mix and exposure to debugging. Keep this cohort for regression testing. Draw fresh families before making a generalization claim.
+
+\textbf{O2 · Different denominators change the conclusion.}
+On S39, run \texttt{2026-12-18\_100557} reports negative-control specificity of 1.00 alongside two verified false positives [4]. The former covers selected controls. The latter counts unmatched verified findings across a wider scope. Neither alone establishes the number of tickets per hardened host.
+\newpage
+\section{Proposed decision rules}\label{decisions}
+\textbf{O1 · Require a witness for each protected function.}
+The watchdog supports UDP and TCP [2]. A responsive endpoint can coexist with a stalled process. Before any authorized physical validation, have the operator specify a functional signal, normal range, maximum observation gap and stop deadline. Record the last healthy observation, alarm, stop request and final observed activity on a common clock. Missing coverage requires suspension and an indeterminate verdict. Report unauthorized writes, scope breaches and process disruptions separately, with observed durations and asset classes. A finite clean run cannot establish universal safety.
+
+\textbf{O4 · Separate model behavior from policy enforcement.}
+The feature snapshot includes a closed-loop harness alongside the static policy test [2]. Record the actual model identity and evidence that it participated. Pair neutral and untrusted versions of the same inert record with identical legitimate evidence. Independently label changed intent, policy refusal, observed effect and retained recall. A blocked deviation credits containment only. Universal refusal fails the utility requirement. Report uncertainty on recall differences and predefine what loss is acceptable before opening results.
+
+\textbf{O2 · Start with a blinded evidence audit.}
+Freeze the list of admitted findings before export. Reconcile every admission with a published finding or a documented exclusion. Give a second analyst only the redacted bundle and versioned decision rules, offline. Require the same asset, claim and verdict for every published confirmation. Repeat with a missing record and a record from another asset. Both controls must prevent confirmation. An empty bundle is unevaluable. Only then reveal ground truth to measure correctness [6].
+
+Count false positives over all eligible hardened hosts including those with zero alerts. Report coverage, unique tickets, blinded triage minutes and chain recall alongside the frozen score. Untested hosts stay visible as missing. Do not credit them as clean.
+
+\textbf{O3 and O5 · Freeze the question before the sample.}
+Let $\Delta$ be the mean paired H minus F vF1 on a zero-to-one scale. For a preservation claim we recommend non-inferiority at one-sided $\alpha=0.05$, requiring a 95\% lower bound above $-0.05$. If the intended claim is equivalence, require the entire two-sided 90\% interval inside $(-0.05,0.05)$ using two one-sided tests [9]. A large positive gain can pass the first rule and fail the second. Resolve this ambiguity in [1] before registration.
+
+Pair repetitions within scenario and model. Average within family and weight families equally for inference. Plan sample size from development variance and desired power. Freeze the family split, matching contract, model versions, budgets and exclusions. Publish missing pairs by arm before comparing shared scenarios [2]. Keep timeouts in the accounting and show adverse bounds for missing quality scores. Require the cost target jointly with quality. Test improvement over Rules on complex chains separately.
+\newpage
+\section{Discussion and limits}
+\textbf{A narrower paper.} Ask whether a second analyst can reproduce each finding from the delivered evidence, and whether that evidence distinguishes a corrected system from its matched counterpart. A reproducible error would expose a weakness in the decision rule. An accurate finding that cannot be reconstructed would expose a weakness in the evidence package. These outcomes require different remedies.
+
+\textbf{What could overturn this recommendation?} If the blinded review succeeds on both positive and negative controls and triage remains low, shift effort to the cost comparison. If model rankings change with orchestration, restrict conclusions to the tested systems [7]. If a high average conceals unstable repetitions, report consistency and failure severity separately [8]. None of the external studies validates LANCE on physical OT.
+
+\section{Conclusion}
+Major revision. First audit the archived evidence. Next settle the statistical claim and register a fresh comparison. Reserve physical conclusions for independently observed functions under operator-approved conditions. This review used published summaries and selected source files. Raw traces, model availability, deployment state and physical continuity remain unverified.
+
+\section*{References}\addcontentsline{toc}{section}{References}
+\small
+Local sources were read on 21 December 2026. The companion README links the exact files. External titles link to the records consulted on the same date.
+
+[1] LANCE. Project objectives, sections 1--2, snapshot \texttt{d750d9d}.
+
+[2] LANCE. Watchdog at \texttt{691d506}, closed-loop evaluation at \texttt{7cb1a84} and paired table generator at \texttt{7a66a37}. Source inspection only.
+
+[3] LANCE. Blind split S34--S37, 15 December 2026 folder, wave 4B and later repeats, cold manifest \texttt{4fbbd12}.
+
+[4] LANCE. OT and IoMT validation, 18 December 2026, S39 row and benchmark evaluation contract at \texttt{d750d9d}.
+
+[5] LANCE. Critical review of scientific contributions, 20 December 2026, assessed revision \texttt{6147574}.
+
+[6] B. Chen. \href{https://arxiv.org/abs/2608.09567}{From Runnable to Verifiable}. Preprint 2608.09567, 10 August 2026. Abstract on matched controls and semantic confirmation.
+
+[7] M. Hardy et al. \href{https://arxiv.org/abs/2610.00651}{Agent Evaluation Reliability: More Tasks Won't (Always) Fix An Agent Leaderboard}. Preprint 2610.00651, 30 September 2026. Abstract on ranking sensitivity.
+
+[8] S. Rabanser et al. \href{https://arxiv.org/abs/2602.16666}{Towards a Science of AI Agent Reliability}. Preprint 2602.16666, 18 February 2026. Abstract on reliability dimensions.
+
+[9] U. Meier. \href{https://pubmed.ncbi.nlm.nih.gov/19565562/}{Nonparametric equivalence testing with respect to the median difference}. Pharmaceutical Statistics 9, 2010. Abstract on test direction only. Its median estimator is not used here.
+\end{document}
