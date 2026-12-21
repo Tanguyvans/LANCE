@@ -182,18 +182,25 @@ def export_nmap_nuclei_run(
             "evidence_level": evidence_level,
             "evidence": v["evidence"],
             "evidence_refs": [ev_ref],
-            "tools_used": ["nmap", "nuclei"] if source == "nuclei" else ["nmap"],
+            "tools_used": [source],
         })
         if not any(r.get("evidence_ref") == ev_ref for r in tool_records):
-            res_payload = json.dumps({"matched": v["evidence"], "severity": v["severity"]}, ensure_ascii=False)
+            res_dict = {
+                "ok": True,
+                "return_code": 0,
+                "matched": v["evidence"],
+                "severity": v["severity"],
+            }
             tool_records.append({
                 "phase": 4,
                 "tool": source,
                 "vuln_id": v["id"],
                 "evidence_ref": ev_ref,
                 "args": {"target": f"{v['device_ip']}:{v['port']}", "template_id": v.get("template_id", source)},
-                "result": res_payload,
-                "output": res_payload,
+                "ok": True,
+                "return_code": 0,
+                "result": res_dict,
+                "output": json.dumps(res_dict, ensure_ascii=False),
             })
 
     confirmed_count = sum(1 for t in tests if t["status"] == "CONFIRMED")

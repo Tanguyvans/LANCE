@@ -276,9 +276,13 @@ def run_nmap_nuclei_baseline(
         ncmd = [
             nuclei_bin,
             "-l", str(targets_file),
+            "-as",
+            "-ni",
+            "-severity", "low,medium,high,critical",
             "-jsonl", "-silent", "-nc",
-            "-rate-limit", "50",
-            "-timeout", "8",
+            "-c", "50",
+            "-rate-limit", "200",
+            "-timeout", "5",
             "-retries", "1",
             "-o", str(out_jsonl),
         ]
