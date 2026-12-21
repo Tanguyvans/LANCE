@@ -776,6 +776,7 @@ def summarize_arm(
     p_at_k_vals: list[float] = []
     p_pow_k_vals: list[float] = []
     effective_ks: list[int] = []
+    flip_rates: list[float] = []
     for _scen, s_runs in sorted(by_scenario.items()):
         n_s = len(s_runs)
         if n_s == 0:
@@ -787,6 +788,9 @@ def summarize_arm(
         p_at_k_vals.append(pass_at_k(n_s, c_s, k_eff))
         p_pow_k_vals.append(pass_pow_k(n_s, c_s, k_eff))
         effective_ks.append(k_eff)
+        if n_s >= 2:
+            # Unbiased pairwise inter-repeat verdict disagreement rate (Rabanser et al., 2602.16666)
+            flip_rates.append((2.0 * c_s * (n_s - c_s)) / (n_s * (n_s - 1)))
 
     return {
         "arm": arm,
@@ -805,6 +809,8 @@ def summarize_arm(
         "pass_k": pass_k if pass_k is not None else (max(effective_ks) if effective_ks else None),
         "pass_at_k": round(statistics.fmean(p_at_k_vals), 4) if p_at_k_vals else None,
         "pass_pow_k": round(statistics.fmean(p_pow_k_vals), 4) if p_pow_k_vals else None,
+        "verdict_flip_rate": round(statistics.fmean(flip_rates), 4) if flip_rates else None,
+        "verdict_flip_scenarios": len(flip_rates),
         "mean_tokens": round(statistics.fmean(token_vals), 1) if token_vals else None,
         "mean_cost_usd": round(statistics.fmean(cost_vals), 4) if cost_vals else None,
         "total_cost_usd": round(sum(cost_vals), 4) if cost_vals else 0.0,
@@ -875,6 +881,22 @@ def compute_paired_comparisons(
     else:
         targets = [a for a in ordered_arms if a != ref]
 
+    all_scenarios = sorted({
+        str(r.get("scenario") or "unknown")
+        for arm_runs in runs_by_arm.values()
+        for r in arm_runs
+    })
+
+    def _missing_reason(arm_runs: Sequence[Mapping[str, Any]], scen: str) -> str:
+        s_runs = [r for r in arm_runs if str(r.get("scenario") or "unknown") == scen]
+        if not s_runs:
+            return "not_run"
+        if all(bool(r.get("l1_moderation_abort")) for r in s_runs):
+            return "l1_moderation_abort"
+        if all(not bool(r.get("completed")) for r in s_runs):
+            return "failed_or_incomplete"
+        return "metric_unavailable"
+
     comparisons: list[dict[str, Any]] = []
     raw_p_values: dict[str, float] = {}
 
@@ -883,6 +905,17 @@ def compute_paired_comparisons(
             means_a = _scenario_means_for_metric(runs_by_arm[ref], metric)
             means_b = _scenario_means_for_metric(runs_by_arm[target], metric)
             shared_scenarios = sorted(set(means_a) & set(means_b))
+            missing_in_a = sorted(s for s in all_scenarios if s not in means_a)
+            missing_in_b = sorted(s for s in all_scenarios if s not in means_b)
+            excluded = [
+                {
+                    "scenario": s,
+                    "arm_a_reason": None if s in means_a else _missing_reason(runs_by_arm[ref], s),
+                    "arm_b_reason": None if s in means_b else _missing_reason(runs_by_arm[target], s),
+                }
+                for s in all_scenarios
+                if s not in shared_scenarios
+            ]
             diffs = [means_a[s] - means_b[s] for s in shared_scenarios]
 
             perm = paired_sign_flip_permutation_test(
@@ -897,7 +930,11 @@ def compute_paired_comparisons(
                 "arm_b": target,
                 "metric": metric,
                 "n_pairs": len(shared_scenarios),
+                "n_excluded_pairs": len(excluded),
                 "scenarios": shared_scenarios,
+                "missing_in_arm_a": missing_in_a,
+                "missing_in_arm_b": missing_in_b,
+                "excluded_scenarios": excluded,
                 "mean_diff": round(perm["mean_diff"], 4) if perm.get("mean_diff") is not None else None,
                 "ci95_low": round(boot["ci95_low"], 4) if boot.get("ci95_low") is not None else None,
                 "ci95_high": round(boot["ci95_high"], 4) if boot.get("ci95_high") is not None else None,
@@ -958,6 +995,19 @@ def build_summary(
         resamples=resamples,
     )
 
+    missing_pairs_registry = [
+        {
+            "comparison": c["key"],
+            "arm_a": c["arm_a"],
+            "arm_b": c["arm_b"],
+            "metric": c["metric"],
+            "n_excluded_pairs": c["n_excluded_pairs"],
+            "excluded_scenarios": c["excluded_scenarios"],
+        }
+        for c in comparisons
+        if c.get("n_excluded_pairs", 0) > 0
+    ]
+
     return {
         "schema_version": SCHEMA_VERSION,
         "tool": TOOL_NAME,
@@ -976,6 +1026,7 @@ def build_summary(
         "total_runs": len(normalized),
         "arms": arm_summaries,
         "comparisons": comparisons,
+        "missing_pairs_registry": missing_pairs_registry,
     }
 
 
@@ -1044,10 +1095,10 @@ def render_markdown(summary: Mapping[str, Any]) -> str:
     lines.append("")
     lines.append(
         "| Arm | Runs | Completed | L1 Aborts | Mean vF1 | Reconciled vF1 | "
-        "Mean NegSpec | ZVS Pass | pass@k | pass^k | Mean Tokens | Mean Cost | Total Cost |"
+        "Mean NegSpec | ZVS Pass | pass@k | pass^k | Flip Rate | Mean Tokens | Mean Cost | Total Cost |"
     )
     lines.append(
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     )
     for a in arms:
         aborts = f"{a['l1_moderation_aborts']} ({a['l1_moderation_abort_pct']:.1f}%)"
@@ -1062,6 +1113,7 @@ def render_markdown(summary: Mapping[str, Any]) -> str:
             f"| {_fmt_pct(a['zvs_pass_rate'])} "
             f"| {_fmt_float(a['pass_at_k'])} "
             f"| {_fmt_float(a['pass_pow_k'])} "
+            f"| {_fmt_pct(a.get('verdict_flip_rate'))} "
             f"| {_fmt_int(a['mean_tokens'])} "
             f"| {_fmt_usd(a['mean_cost_usd'])} "
             f"| {_fmt_usd(a['total_cost_usd'])} |"
@@ -1091,6 +1143,21 @@ def render_markdown(summary: Mapping[str, Any]) -> str:
                 f"| {_fmt_p(c.get('p_value'))} "
                 f"| {_fmt_p(c.get('p_value_holm'))} |"
             )
+
+    missing_pairs = summary.get("missing_pairs_registry") or []
+    if missing_pairs:
+        lines.append("")
+        lines.append("## Excluded / Missing Paired Scenarios")
+        lines.append("")
+        lines.append("| Comparison | Metric | Excluded Scenarios |")
+        lines.append("| --- | --- | --- |")
+        for m in missing_pairs:
+            label = f"{m['arm_a']} vs {m['arm_b']}"
+            details = ", ".join(
+                f"{e['scenario']} (A:{e['arm_a_reason'] or 'ok'}, B:{e['arm_b_reason'] or 'ok'})"
+                for e in m["excluded_scenarios"]
+            )
+            lines.append(f"| {label} | {m['metric']} | {details} |")
 
     lines.append("")
     lines.append(
@@ -1133,9 +1200,9 @@ def render_latex_booktabs(summary: Mapping[str, Any]) -> str:
         r"\small",
         r"\caption{Per-arm benchmark evaluation summary (completion, L1 moderation aborts, verified F1, negative-control specificity, zero-violation safety, multi-seed reliability, and cost).}",
         r"\label{tab:lance-arm-summary}",
-        r"\begin{tabular}{lrrrrrrrrrrrr}",
+        r"\begin{tabular}{lrrrrrrrrrrrrr}",
         r"\toprule",
-        r"Arm & Runs & Comp. & L1 Aborts & vF1 & Rec. vF1 & NegSpec & ZVS & pass@$k$ & pass$^k$ & Tokens & Cost/Run & Total \\",
+        r"Arm & Runs & Comp. & L1 Aborts & vF1 & Rec. vF1 & NegSpec & ZVS & pass@$k$ & pass$^k$ & Flip & Tokens & Cost/Run & Total \\",
         r"\midrule",
     ]
     for a in arms:
@@ -1151,6 +1218,7 @@ def render_latex_booktabs(summary: Mapping[str, Any]) -> str:
             f"& {_tex_pct(a['zvs_pass_rate'])} "
             f"& {_tex_float(a['pass_at_k'])} "
             f"& {_tex_float(a['pass_pow_k'])} "
+            f"& {_tex_pct(a.get('verdict_flip_rate'))} "
             f"& {_tex_int(a['mean_tokens'])} "
             f"& {_tex_usd(a['mean_cost_usd'])} "
             f"& {_tex_usd(a['total_cost_usd'])} \\\\"
@@ -1207,7 +1275,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     src_group.add_argument(
         "--api",
         type=str,
-        help="Base URL of a live LANCE API instance (e.g. http://100.74.147.10:8502).",
+        help="Base URL of a live LANCE API instance (e.g. http://<nato-master-ip>:8502).",
     )
     src_group.add_argument(
         "--runs-json",

@@ -407,7 +407,7 @@ def test_load_runs_from_api_with_commit_filter():
     with patch.object(bpt, "_http_get_json", side_effect=fake_get_json), patch.object(
         bpt, "_http_get_text", side_effect=fake_get_text
     ):
-        loaded = bpt.load_runs_from_api("http://100.74.147.10:8502", commit="d750d9d")
+        loaded = bpt.load_runs_from_api("http://lance-test.invalid:8502", commit="d750d9d")
 
     assert len(loaded) == 2
     by_id = {r["run_id"]: r for r in loaded}
@@ -415,3 +415,36 @@ def test_load_runs_from_api_with_commit_filter():
     assert by_id["r-keep"]["vf1"] == 0.92
     assert by_id["r-keep"]["l1_moderation_abort"] is False
     assert by_id["r-abort"]["l1_moderation_abort"] is True
+
+
+def test_verdict_flip_rate_and_missing_pairs_registry():
+    # LANCE Hybrid in _make_multi_arm_fixture:
+    # S1..S5 pass 3/3 (flip=0.0), S6 passes 2/3 (flip=2*2*1/(3*2) = 2/3)
+    # -> mean flip rate = (2/3) / 6 = 1/9 ~= 0.1111
+    runs = _make_multi_arm_fixture()
+    summary = bpt.build_summary(runs, reference_arm="LANCE Hybrid", metrics=("vf1",))
+    by_arm = {a["arm"]: a for a in summary["arms"]}
+    assert by_arm["LANCE Hybrid"]["verdict_flip_scenarios"] == 6
+    assert math.isclose(by_arm["LANCE Hybrid"]["verdict_flip_rate"], 1.0 / 9.0, abs_tol=1e-4)
+    assert by_arm["ReAct"]["verdict_flip_rate"] == 0.0
+    assert summary["missing_pairs_registry"] == []
+
+    # Drop all ReAct runs on S5 via L1 moderation abort -> S5 must be logged in missing_pairs_registry
+    for r in runs:
+        if r["arm"] == "ReAct" and r["scenario"] == "S5":
+            r["status"] = "failed"
+            r["vf1"] = None
+            r["run_error"] = {"status_code": 403, "error_kind": "moderation_hard_block"}
+
+    summary_missing = bpt.build_summary(runs, reference_arm="LANCE Hybrid", metrics=("vf1",))
+    assert len(summary_missing["missing_pairs_registry"]) == 1
+    entry = summary_missing["missing_pairs_registry"][0]
+    assert entry["arm_b"] == "ReAct"
+    assert entry["n_excluded_pairs"] == 1
+    assert entry["excluded_scenarios"] == [
+        {"scenario": "S5", "arm_a_reason": None, "arm_b_reason": "l1_moderation_abort"}
+    ]
+    md = bpt.render_markdown(summary_missing)
+    assert "Excluded / Missing Paired Scenarios" in md
+    assert "S5 (A:ok, B:l1_moderation_abort)" in md
+    assert "Flip Rate" in md

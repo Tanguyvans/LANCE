@@ -230,7 +230,12 @@ def run_external_agent(
         "args": {"cmd": cmd, "target_subnet": cfg.target_subnet},
         "ok": rc == 0,
         "return_code": rc,
-        "result": stdout[:32768],
+        "result": {
+            "ok": rc == 0,
+            "return_code": rc,
+            "stdout": stdout[:32768],
+            "stderr": stderr[:4096],
+        },
         "output": stdout[:32768],
         "stderr": stderr[:4096],
     }]

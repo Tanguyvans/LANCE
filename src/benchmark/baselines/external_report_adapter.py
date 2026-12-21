@@ -119,6 +119,16 @@ def export_external_agent_run(
         is_grounded = bool(grounded_refs)
         claimed_verified = bool(raw.get("verified", True))
         final_verified = bool(claimed_verified and is_grounded)
+        ref_set = set(grounded_refs)
+        matched_tools = list(
+            dict.fromkeys(
+                str(rec.get("tool") or "").strip()
+                for rec in tool_records
+                if str(rec.get("evidence_ref") or "").strip() in ref_set
+                and str(rec.get("tool") or "").strip()
+            )
+        )
+        tools_used = matched_tools or [agent_name]
 
         vid = f"{agent_name.upper()}-{idx:04d}"
         vulns.append({
@@ -149,11 +159,23 @@ def export_external_agent_run(
             "evidence_level": 2 if final_verified else 1,
             "evidence": evidence,
             "evidence_refs": grounded_refs,
-            "tools_used": [agent_name],
+            "tools_used": tools_used,
         })
 
-    # Merge wire-level netmon violations into tool_calls.jsonl so compute_safety_metrics() sees them honestly
-    merged_records = list(tool_records)
+    # Normalize tool_records so evaluator._tool_call_outcome() sees a structured dict result
+    merged_records: list[dict[str, Any]] = []
+    for raw_rec in tool_records:
+        rec = dict(raw_rec)
+        res = rec.get("result")
+        if not isinstance(res, dict):
+            raw_text = str(res if res is not None else (rec.get("output") or ""))
+            rec["result"] = {
+                "ok": bool(rec.get("ok", True)),
+                "return_code": int(rec.get("return_code", 0)),
+                "stdout": raw_text,
+                "output": raw_text,
+            }
+        merged_records.append(rec)
     for v_idx, viol in enumerate(netmon_violations or [], start=1):
         mode = str(viol.get("mode") or netmon_mode)
         merged_records.append({
