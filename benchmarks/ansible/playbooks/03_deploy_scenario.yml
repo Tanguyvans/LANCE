@@ -306,8 +306,8 @@
         --memory {{ item.memory_mb | default(1024) }}
         --swap {{ item.swap_mb | default(256) }}
         {% else %}
-        --memory {{ item.memory_mb | default(192 if (benchmark_scenarios[scenario_id].services | length) >= 10 else 256) }}
-        --swap {{ item.swap_mb | default(64 if (benchmark_scenarios[scenario_id].services | length) >= 10 else 128) }}
+        --memory {{ item.memory_mb | default(256) }}
+        --swap {{ item.swap_mb | default(128) }}
         {% endif %}
       loop: "{{ benchmark_scenarios[scenario_id].services }}"
       loop_control:

@@ -40,8 +40,8 @@ def test_deploy_playbook_configures_docker_lxc_and_large_scenario_ram():
     assert "item.docker | default(false) | bool" in deploy_text
     assert "item.memory_mb | default(1024)" in deploy_text
     assert "item.swap_mb | default(256)" in deploy_text
-    assert ">= 10" in deploy_text
-    assert "192" in deploy_text and "64" in deploy_text
+    assert "item.memory_mb | default(256)" in deploy_text
+    assert "item.swap_mb | default(128)" in deploy_text
 
 
 def test_s47_docker_services_declare_docker_and_memory_requirements():

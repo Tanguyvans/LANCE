@@ -1919,7 +1919,7 @@
           set -euo pipefail
           mkdir -p /opt/opcua
           DEBIAN_FRONTEND=noninteractive apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv python3-pip python3-cryptography python3-lxml openssl
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-venv python3-pip python3-cryptography python3-lxml openssl
           USE_ASYNCUA=0
           python3 -m venv --system-site-packages /opt/opcua/venv
           if timeout 60 /opt/opcua/venv/bin/pip install -q --only-binary :all: --retries 1 --timeout 15 asyncua==1.1.5 2>/dev/null; then
