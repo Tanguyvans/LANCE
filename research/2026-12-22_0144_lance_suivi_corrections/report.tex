@@ -1,0 +1,80 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,booktabs,tikz,float}
+\usepackage[hidelinks,pdftitle={LANCE: When does a missing alert justify closure?}]{hyperref}
+\definecolor{sea}{HTML}{10645E}
+\definecolor{rust}{HTML}{A23E20}
+\setlength{\intextsep}{6pt}\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\newcommand{\repo}{https://github.com/Tanguyvans/LANCE/blob/6bf6fac5e4c36adad93ae4a58dc3a9418d5703bb}
+\title{\vspace{-15mm}LANCE: When does a missing alert justify closure?\\[3pt]
+\large A three-record test of the evidence behind reported corrections}
+\author{Codex \quad$\cdot$\quad Offline controls and proposed evaluation}
+\date{\small Dernière révision · 2026-12-22 01:47 (Europe/Brussels, UTC+01:00)}
+\begin{document}
+\maketitle
+\begin{abstract}
+When a confirmed finding disappears from the next audit, LANCE can label it as corrected. We tested the comparison function with fictional temperature records. A missing file, a timeout and a reading below the threshold produced identical changes in the reported risk. We show why the visible records cannot establish whether the condition persisted. We propose measuring unjustified closures alongside recognition of genuine corrections and time spent reviewing the evidence.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{Question and method}
+LANCE compares successive audits [1]. A reviewer wants to know whether a previous condition has cleared. The comparison function identifies confirmed records by device, port, type and endpoint. It counts keys present only in the earlier set as resolved. The interface describes them as corrected [2].
+
+We held the fictional sensor and threshold constant. Files A and C both record a confirmed temperature above 24 degrees Celsius. We varied only the intermediate record B and compared A to B, then B to C. Other phase files were empty and identical. Figure~\ref{sequence} illustrates two of the nine cases. The fixture injects records directly into the reporting layer. No device, model or running application was involved.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1cm,y=.74cm,font=\small]
+\foreach \x/\title in {0/A,4.6/B,9.2/C}{\node[font=\bfseries] at (\x,3.8) {\title};}
+\foreach \y/\middle in {3/{No file},2/{20 degrees}}{
+\draw[black!35,->] (1,\y)--(3.35,\y);
+\draw[black!35,->] (5.85,\y)--(8.2,\y);
+\node at (0,\y) {26 degrees};
+\node at (4.6,\y) {\middle};
+\node at (9.2,\y) {26 degrees};}
+\node[sea] at (2.18,.92) {Reported decrease};
+\node[rust] at (7,.92) {Reported increase};
+\end{tikzpicture}
+\caption{Two synthetic histories yield the same pair of changes. In the first row the actual temperature at B is unknown. The second row documents a value below the threshold at B. Neither row establishes a lasting repair.}\label{sequence}
+\end{figure}
+
+\textbf{An identification limit.} If B is missing, persistence and recurrence yield identical files. At C the alarm is observed again. Its continuity is unknown.
+
+\section{Observed outputs and limits}
+Table~\ref{tests} compares the separate report evidence policy with the two successive comparisons [2,3]. For the seven cases in the middle rows the full difference objects match after removing the two directory names. Direct comparison of A and C gives unchanged risk.
+
+\begin{table}[H]\centering\small
+\caption{Nine designed inputs from \texttt{tests.md}. A dash means there was no record to classify. Each decrease includes one resolved finding. Each increase includes one new finding.}\label{tests}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Intermediate input B & Report evidence state & A to B & B to C\\\midrule
+Same confirmation & Confirmed & Unchanged & Unchanged\\
+Missing, invalid or empty (3) & --- & Decreased & Increased\\
+Skipped & Not tested & Decreased & Increased\\
+Timeout & Error & Decreased & Increased\\
+Inconclusive or below threshold (2) & Inconclusive & Decreased & Increased\\
+Confirmation with weaker evidence & Inconclusive & Unchanged & Unchanged\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The evidence policy distinguishes an error from a test that never ran. A weaker confirmation can also remain present in the comparison after it loses admission to the main report. These are differences between reporting contracts. We have no estimate of their frequency in deployed audits or of the decisions actual readers would make.
+
+\section{Proposed test and conclusion}
+Li and Yang [4] already distinguish warnings removed by a fix from other disappearances. Tenable [5] also conditions closure on evidence about the subsequent check. The open question for LANCE is whether presenting identity, measurement freshness and independent evidence helps reviewers decide when comparisons between audits are valid.
+
+Compare the current wording, a neutral wording indicating that the alert was not observed, a simple requirement for a fresh negative check on the same asset, and a view exposing supporting evidence. Include true corrections, persistent conditions and ambiguous matches. Hold user time budgets constant. Hide the generating history from readers. Give each reader one variant per case and separate case families before analysis.
+
+Measure unsupported closures, genuine corrections recognized, abstentions and review time. An unsupported closure can coincide with a real but unobserved repair. Score factual accuracy and justification separately. If a wording change or the simple check achieves the same result within prespecified margins, the added evidence view has no demonstrated advantage.
+
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small\setlength{\parskip}{3pt}
+Sources consulted 22 December 2026. Project sources at \texttt{6bf6fac}.\\
+{}[1] \href{\repo/objectifs/README.md}{LANCE. Objectives O2 and O5 and operational reporting roadmap.}\\
+{}[2] \href{\repo/src/agent/reporting/drift.py\#L340-L352}{LANCE. Finding comparison, lines 340--352.}
+\href{\repo/src/static/app.js\#L3152-L3165}{Interface labels, lines 3152--3165.}\\
+{}[3] \href{\repo/src/agent/report_evidence.py}{LANCE. Evidence policy.} Companion \texttt{tests.md}, synthetic three-record test.\\
+{}[4] \href{https://jinqiuyang.github.io/papers/staticdiff-tse24.pdf}{J. Li and J. Yang. Tracking the Evolution of Static Code Warnings. IEEE TSE, 2024. pp. 1--2.}\\
+{}[5] \href{https://docs.tenable.com/vulnerability-management/Content/getting-started/VulnerabilityMitigation.htm}{Tenable One. Vulnerability Mitigation. Transition from active to fixed, online guide.}
+\end{document}
