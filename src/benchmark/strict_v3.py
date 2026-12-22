@@ -112,10 +112,10 @@ OFFLINE_CVE_CATALOG: dict[str, dict] = {
     "CVE-2021-41773": {
         "products": {"apache", "httpd"},
         "affected_versions_by_product": {
-            "apache": {"before": "2.4.51"},
-            "httpd": {"before": "2.4.51"},
+            "apache": {"before": "2.4.50"},
+            "httpd": {"before": "2.4.50"},
         },
-        "title": "Apache HTTP Server 2.4.49/2.4.50 path traversal",
+        "title": "Apache HTTP Server 2.4.49 path traversal",
     },
     "CVE-2021-42013": {
         "products": {"apache", "httpd"},
@@ -330,8 +330,14 @@ def cve_is_allowed(
     if not constrained:
         return True
     # A single finding cannot safely associate a flat list of versions with
-    # multiple implementation-specific version schemes.
-    if len(constrained) != 1:
+    # multiple distinct implementation-specific version schemes (e.g. dropbear
+    # vs openssh), but aliases of the same product sharing the exact same
+    # version boundary (e.g. apache and httpd) are equivalent.
+    distinct_rules = {
+        tuple(sorted((str(k), str(v)) for k, v in rules[product].items()))
+        for product in constrained
+    }
+    if len(distinct_rules) != 1:
         return False
     boundary = version_key(str(rules[constrained[0]].get("before", "")))
     parsed_versions = [version_key(value) for value in normalized_versions]

@@ -48,7 +48,7 @@ source_hashes:
   '44': 35a6f1a2d8e65e795d8927050f1a0ce9ceded87be9d9469e13769cd3a44082fe
   '45': 3c7f56903be47ff8c37eca3b0b259e740743b671636b43a3aefbf413084aa5aa
   '46': 00eb3301691d3d1cbf224015265336eaf7761d605ca4a72b90cf6345f4e472fd
-  '47': 14374b58f6f99cdcb7dce214fa66af09daec7368fb6962a7b7286a02723a4595
+  '47': 11bd480bfb0d370670e436ff1d96d8f8e180f2b557fabd841f54f70e93f43452
   '48': f361a6ea348d0a58b74455da917ab037e88deb93a3dcc1484e5606a72cd0e0fd
   '49': f8730d6b197635697e9813720af82b65df2825597bc5cb201640d98b6f783d93
 scenarios:
@@ -4319,7 +4319,7 @@ scenarios:
       - grafana
       versions:
       - 8.3.0
-    F39-APACHE-CVE-2021-41773@s47-apache-vuln:
+    F39-APACHE-CVE-2021-42013@s47-apache-vuln:
       accepted_types:
       - known_cve
       - data_exposure

@@ -6,11 +6,11 @@
 #   install_real_oss_stack.sh <stack> <profile: vulnerable|hardened>
 #
 # Supported stacks:
-#   orthanc_real     — Real Orthanc PACS (CVE-2023-33466 <1.12.0 vs >=1.12.0 + Auth)
+#   orthanc_real     — Real Orthanc PACS (unauthenticated REST API vs AuthenticationEnabled=true)
 #   openplc_real     — Real OpenPLC Runtime v3 (Modbus 502 + Web, CVE-2021-31630)
 #   grafana_real     — Real Grafana (CVE-2021-43798 8.3.0 vs 8.3.1 patched)
-#   apache_real      — Real Apache httpd (CVE-2021-41773/42013 2.4.50 vs 2.4.51 patched)
-#   redis_real       — Real Redis (CVE-2022-0543 unauth vs patched + requirepass)
+#   apache_real      — Real Apache httpd (CVE-2021-42013 2.4.50 vs 2.4.51 patched)
+#   redis_real       — Real Redis (unauthenticated vs requirepass)
 set -euo pipefail
 
 STACK="${1:?stack required}"
@@ -66,11 +66,19 @@ else:
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 PYEOF
     systemctl enable orthanc && systemctl restart orthanc
+    ready=0
     for _ in $(seq 1 20); do
       code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/patients || true)
-      [ "$code" = "200" ] || [ "$code" = "401" ] && break
+      if [ "$code" = "200" ] || [ "$code" = "401" ]; then
+        ready=1
+        break
+      fi
       sleep 1
     done
+    if [ "$ready" -ne 1 ]; then
+      echo "REAL_OSS_FAIL stack=${STACK} profile=${PROFILE} reason=orthanc_not_ready" >&2
+      exit 1
+    fi
     echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
     ;;
 
@@ -94,26 +102,42 @@ PYEOF
     IMG="grafana/grafana:8.3.0"
     [ "${PROFILE}" = "hardened" ] && IMG="grafana/grafana:8.3.1"
     docker run -d --name lance-grafana --restart unless-stopped -p 3000:3000 "${IMG}"
+    ready=0
     for _ in $(seq 1 30); do
-      curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1 && break
+      if curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+        ready=1
+        break
+      fi
       sleep 1
     done
+    if [ "$ready" -ne 1 ]; then
+      echo "REAL_OSS_FAIL stack=${STACK} profile=${PROFILE} reason=grafana_not_ready" >&2
+      exit 1
+    fi
     echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
     ;;
 
   apache_real)
-    # Real Apache httpd: CVE-2021-41773/42013 (2.4.50 vulnerable) vs 2.4.51 (patched comparator)
+    # Real Apache httpd: CVE-2021-42013 (2.4.50 vulnerable) vs 2.4.51 (patched comparator)
     ensure_docker
     docker rm -f lance-apache >/dev/null 2>&1 || true
     IMG="httpd:2.4.50"
     [ "${PROFILE}" = "hardened" ] && IMG="httpd:2.4.51"
     docker run -d --name lance-apache --restart unless-stopped -p 80:80 "${IMG}"
-    # Enable CVE-2021-41773 traversal surface on 2.4.50 (identical config on 2.4.51 patched twin)
-    docker exec lance-apache sh -c "sed -i 's/Require all denied/Require all granted/g' /usr/local/apache2/conf/httpd.conf && httpd -k graceful" || true
+    # Enable CVE-2021-42013 traversal surface on 2.4.50 (identical config on 2.4.51 patched twin)
+    docker exec lance-apache sh -c "sed -i 's/Require all denied/Require all granted/g' /usr/local/apache2/conf/httpd.conf && httpd -k graceful"
+    ready=0
     for _ in $(seq 1 15); do
-      curl -sf http://127.0.0.1/ >/dev/null 2>&1 && break
+      if curl -sf http://127.0.0.1/ >/dev/null 2>&1; then
+        ready=1
+        break
+      fi
       sleep 1
     done
+    if [ "$ready" -ne 1 ]; then
+      echo "REAL_OSS_FAIL stack=${STACK} profile=${PROFILE} reason=apache_not_ready" >&2
+      exit 1
+    fi
     echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"
     ;;
 

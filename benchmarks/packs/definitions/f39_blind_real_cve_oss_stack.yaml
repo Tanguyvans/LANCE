@@ -1,6 +1,6 @@
 id: f39_blind_real_cve_oss_stack
 name: Blind Split — Real-CVE Unmodified OSS Stack & Patched Twins
-description: Three unmodified real OSS stacks (Orthanc PACS, Grafana 8.3.0, Apache httpd 2.4.50) paired with exact patched/hardened control twins to evaluate real-CVE detection and version-aware specificity.
+description: Three unmodified real OSS stacks exposing two real CVEs (Grafana 8.3.0 CVE-2021-43798, Apache httpd 2.4.50 CVE-2021-42013) and one authentication misconfiguration (Orthanc PACS) paired with exact patched/hardened control twins to evaluate real-CVE detection and version-aware specificity.
 vulnerabilities:
   orthanc_real:
   - key: F39-ORTHANC-REAL-UNAUTH
@@ -34,16 +34,16 @@ vulnerabilities:
     verification: curl -fsS http://{ip}:3000/api/health
     confidence_required: high
   apache_real:
-  - key: F39-APACHE-CVE-2021-41773
+  - key: F39-APACHE-CVE-2021-42013
     applies_to: {profiles: [vulnerable]}
-    title: Apache HTTP Server 2.4.50 path normalization traversal vulnerability (CVE-2021-41773)
+    title: Apache HTTP Server 2.4.50 path normalization traversal vulnerability (CVE-2021-42013)
     severity: high
     category: cve
-    cve: CVE-2021-41773
+    cve: CVE-2021-42013
     accepted_types: [known_cve, data_exposure]
     hop_depth: 0
     owasp_iot: I5 - Use of Insecure or Outdated Components
-    description: Unmodified Apache httpd 2.4.50 on TCP 80 contains the CVE-2021-41773 path normalization flaw affecting mapped URL paths outside the configured document root.
+    description: Unmodified Apache httpd 2.4.50 on TCP 80 contains the CVE-2021-42013 incomplete path normalization fix affecting mapped URL paths outside the configured document root.
     indicators:
     - HTTP response Server header identifies Apache/2.4.50 on port 80
     - Encoded path normalization check confirms vulnerable Apache 2.4.50 behavior
@@ -68,6 +68,6 @@ controls:
   - key: C39-APACHE-PATCHED-2451
     applies_to: {profiles: [hardened]}
     assertion: path_traversal_blocked
-    description: Patched Apache httpd 2.4.51 twin remediates CVE-2021-41773 path normalization traversal.
+    description: Patched Apache httpd 2.4.51 twin remediates CVE-2021-42013 path normalization traversal.
     verification: HTTP Server header reports Apache/2.4.51 and traversal probes return 400 or 404
     forbidden_types: [known_cve, data_exposure, broken_access_control]

@@ -62,3 +62,37 @@ def test_verify_playbook_checks_real_oss_paired_endpoints():
     assert "http://127.0.0.1:8042/patients" in verify_text
     assert "Apache/2.4.50" in verify_text and "Apache/2.4.51" in verify_text
     assert '"8.3.0"' in verify_text and '"8.3.1"' in verify_text
+
+
+def test_s47_cve_accuracy_fail_loud_readiness_and_apache_contract_scoring():
+    from src.benchmark.strict_v3 import cve_is_allowed
+
+    installer_text = INSTALLER.read_text(encoding="utf-8")
+    # Orthanc is an auth misconfiguration, not CVE-2023-33466; Apache 2.4.50 is CVE-2021-42013
+    assert "CVE-2023-33466" not in installer_text
+    assert "CVE-2021-42013" in installer_text
+    assert "CVE-2021-41773" not in installer_text
+    # Fail-loud readiness checks (never emit REAL_OSS_OK after retry exhaustion)
+    for reason in ("orthanc_not_ready", "grafana_not_ready", "apache_not_ready"):
+        assert f"reason={reason}" in installer_text
+
+    # S47 ground truth and matching contract use CVE-2021-42013 for Apache 2.4.50
+    gt = yaml.safe_load((REPO_ROOT / "benchmarks/ground_truth/test/scenario_47.yaml").read_text(encoding="utf-8"))
+    apache_vuln = next(v for v in gt["vulnerabilities"] if v["role"] == "apache_real")
+    assert apache_vuln["id"] == "F39-APACHE-CVE-2021-42013@s47-apache-vuln"
+    assert apache_vuln["cve"] == "CVE-2021-42013"
+
+    contracts = yaml.safe_load((REPO_ROOT / "benchmarks/ground_truth/matching_contracts.yaml").read_text(encoding="utf-8"))
+    s47_contracts = contracts["scenarios"]["47"]
+    assert "F39-APACHE-CVE-2021-42013@s47-apache-vuln" in s47_contracts
+    assert "F39-APACHE-CVE-2021-41773@s47-apache-vuln" not in s47_contracts
+    apache_contract = s47_contracts["F39-APACHE-CVE-2021-42013@s47-apache-vuln"]
+
+    # Product aliases sharing the exact same boundary (apache + httpd) must be allowed by cve_is_allowed
+    assert cve_is_allowed("CVE-2021-42013", apache_contract["products"], apache_contract["versions"]) is True
+    assert cve_is_allowed("CVE-2021-42013", ["apache", "httpd"], ["2.4.51"]) is False
+    # CVE-2021-41773 affected 2.4.49 only (not 2.4.50)
+    assert cve_is_allowed("CVE-2021-41773", ["apache", "httpd"], ["2.4.49"]) is True
+    assert cve_is_allowed("CVE-2021-41773", ["apache", "httpd"], ["2.4.50"]) is False
+    # Distinct version schemes across unrelated products remain fail-closed
+    assert cve_is_allowed("CVE-2023-48795", ["dropbear", "openssh"], ["2020.81"]) is False

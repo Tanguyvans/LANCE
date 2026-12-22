@@ -1,6 +1,6 @@
 id: blind_real_cve_oss_stack
 name: Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 + Patched Twins)
-description: Unmodified OSS stacks exposing three real CVEs (Orthanc PACS, Grafana 8.3.0, Apache 2.4.50) paired 1-to-1 with patched/hardened control twins
+description: Unmodified OSS stacks exposing two real CVEs (Grafana 8.3.0 CVE-2021-43798, Apache 2.4.50 CVE-2021-42013) and one authentication misconfiguration (Orthanc PACS) paired 1-to-1 with patched/hardened control twins
 base_vmid: 990
 router:
   name_template: 's{sid}-router'
