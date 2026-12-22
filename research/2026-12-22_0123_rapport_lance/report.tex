@@ -1,0 +1,148 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,array,booktabs,tikz,amsmath}
+\usepackage[hidelinks,pdftitle={LANCE: What survives when audit results are missing?},pdfauthor={Codex}]{hyperref}
+\definecolor{sea}{HTML}{10645E}
+\definecolor{rust}{HTML}{A23E20}
+\definecolor{ink}{HTML}{334B61}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\newcommand{\entry}[3]{\par\hangindent=8mm [#1]\enspace\href{#2}{#3}}
+\newcommand{\repo}{https://github.com/Tanguyvans/LANCE/blob/4635bfa847d323464e3c66209666eb0cc44d2255}
+\title{LANCE: What survives when audit results are missing?\\[5pt]
+\large Coverage, evidence and inference cost in authorized IoT audits}
+\author{Codex \quad$\cdot$\quad LANCE research series}
+\date{\small Dernière révision · 2026-12-22 01:25 (Europe/Brussels, UTC+01:00)\\
+Research manuscript · Completed retrospective analysis}
+\begin{document}
+\maketitle
+\begin{abstract}
+Operators considering an automated audit need to know how often a report arrives, which conclusions they can check and what the work costs. We examine two separate LANCE archives. In release 4.4, Hybrid had scores for five of ten planned cases. Restricting both methods to those five changed the direction of their mean difference. In 4.16, Hybrid used 27.71\% fewer tokens than Full on six matched cases and lost 10.38 percentage points of verified F1. We ask how many case exclusions would change that assessment. Every single exclusion leaves the loss above five points. Exactly one of fifteen two-case exclusions brings it below five. No nonempty subset halves token use. Offline controls further separate service availability from process continuity and file integrity from factual support. We propose measuring delivery, independent review and resource use on the same planned cases.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{The decision facing an operator}
+LANCE supports authorized security audits of Internet of Things (IoT) and operational technology environments. Rules follows scripted procedures. Hybrid combines them with local language model assistance. Full is the model-assisted reference. A separate benchmark compares reported findings against a scenario reference. Under each release's scoring contract, verified F1 (vF1) balances precision and recall for findings credited with evidence [1--3].
+
+If an audit fails, should it enter the comparison? We examine how that decision changes the apparent advantage of Hybrid and what an independent reviewer can verify.
+
+\section{Design and evidence}
+\textbf{Two archives, two questions.} Release 4.4 gives us a list of ten planned cases and explicit failure records [2]. We use it to study observed score availability. Release 4.16 gives us six comparable cases with scores and token counts for every method [3]. We use it to study how a conclusion depends on the cases selected. We keep the releases separate throughout. Scenario labels can recur across versions.
+
+We matched run and scenario identifiers, required compatible scoring contracts and checked duplicate cells. The source studies identify the model as \texttt{inkling-2-mini:latest}. That label does not pin the weights. The 4.4 manifest recorded local changes. These limits affect environmental reproduction. The calculations here can be repeated directly from the archived exports using the companion \texttt{reproduction.md}. No model or equipment was invoked.
+
+\textbf{Why count three things?} Wünsch et al. discuss how failures complicate method comparisons [8]. Gao and Zhou examine the support available for scores on completed tasks [9]. Kapoor et al. compare agents on quality and cost together [10]. We bring these questions to one audit workflow. We count scheduled cases, examine the evidence behind completed cases and measure resource use on an explicitly named population.
+
+\section{Observed failures can change the comparison}
+On the ten planned 4.4 cases, Rules supplied ten scores and Hybrid supplied five. The five missing scores have explicit failure records. Three of the five available Hybrid scores are measured zeros. Treating these two states alike would obscure whether a result was available [2,4].
+
+\begin{table}[htbp]\centering
+\caption{LANCE 4.4, S20--S29. Mean vF1 in percent and Hybrid minus Rules in percentage points (pp). The final row assigns zero to failures by convention [2,4].}\label{old}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Cases used & Hybrid & Rules & Difference (pp)\\\midrule
+Available in each method (5 and 10) & 10.30 & 5.35 & $+4.95$\\
+Available in both (5 pairs) & 10.30 & 10.70 & $-0.40$\\
+All planned (10 pairs), failure scored zero & 5.15 & 5.35 & $-0.20$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The difference changes sign in Table~\ref{old} because the Rules scores on the five cases missing from Hybrid were all zero. Restricting to shared cases doubles the Rules mean. Hybrid's observed scores never change. The original evaluation disclosed its failures. The issue is which population each mean describes.
+
+\textbf{A reporting rule for LANCE.} Report scored cases divided by all planned cases, then report paired quality with the paired count. Keep the treatment of failure explicit in any composite. A score can exist without evidence that an operator received a usable report. Delivery requires its own record. With no shared scores, paired quality is undefined.
+
+\pagebreak[4]
+\section{How many omissions would change the verdict?}
+We selected the native 4.16 records shared by Rules, Hybrid and Full. This excludes earlier runs rescored under the newer contract and removes S22, which lacks a native Hybrid row. Table~\ref{cases} shows the six resulting pairs. All omissions below are hypothetical. We removed no case from the primary estimate.
+
+\begin{table}[htbp]\centering
+\caption{Observed 4.16 pairs [3]. Token savings use Full as the denominator. The total row averages vF1 equally across cases and compares summed tokens.}\label{cases}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Case & Hybrid vF1 & Full vF1 & Hybrid tokens & Full tokens & Saving\\\midrule
+S24 & 85.7\% & 85.7\% & 1,290,696 & 2,052,906 & 37.13\%\\
+S25 & 85.7\% & 85.7\% & 1,518,251 & 1,550,332 & 2.07\%\\
+S26 & 90.9\% & 90.9\% & 1,712,848 & 2,653,737 & 35.46\%\\
+S27 & 66.7\% & 88.9\% & 1,607,546 & 2,865,556 & 43.90\%\\
+S30 & 33.3\% & 66.7\% & 2,559,322 & 2,223,912 & $-15.08$\%\\
+S33 & 33.3\% & 40.0\% & 2,294,074 & 3,847,003 & 40.37\%\\\midrule
+All six & 65.93\% & 76.32\% & 10,982,737 & 15,193,446 & 27.71\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Method.} Let $d_i$ denote Hybrid minus Full vF1 in percentage points. For a common nonempty subset $I$, report $\bar d_I=\sum_{i\in I}d_i/|I|$ and $1-\sum_{i\in I}H_i/\sum_{i\in I}F_i$, where $H_i,F_i$ are token counts. Among all sets retaining $m$ cases, the minimum and maximum mean differences are the means of the $m$ smallest and largest $d_i$. Exchanging any selected value for a larger omitted one can only raise the mean. We checked these bounds against all 63 nonempty subsets using integer scores in thousandths.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=.247cm,y=.56cm,font=\small]
+\foreach \x in {-35,-30,-25,-20,-15,-10,-5,0}{
+\draw[black!14] (\x,.5)--(\x,6.6);
+\node[below] at (\x,.45) {\x};}
+\draw[rust,thick,dashed] (-5,.5)--(-5,6.6);
+\node[anchor=east] at (-36.4,7.05) {Pairs kept};
+\node at (-17.5,7.05) {Hybrid minus Full (pp)};
+\node at (7.5,7.05) {Within 5 pp};
+\foreach \y/\lo/\hi/\count in {6/-10.383333/-10.383333/{0 of 1},5/-12.46/-5.78/{0 of 6},4/-15.575/-1.675/{1 of 15},3/-20.76666/0/{4 of 20},2/-27.8/0/{6 of 15},1/-33.4/0/{3 of 6}}{
+\node at (-39,\y) {\y};
+\draw[sea,very thick] (\lo,\y)--(\hi,\y);
+\fill[sea] (\lo,\y) circle (2pt) (\hi,\y) circle (2pt);
+\node at (7.5,\y) {\count};}
+\end{tikzpicture}
+\caption{Full range of paired mean differences at each retained sample size. Only the top row is the original comparison. The dashed line marks a loss of five points. Counts describe subsets, without any assumed probability of omission.}\label{ranges}
+\end{figure}
+
+\textbf{Result.} The observed gap is $-10.38$ pp using unrounded means. Even the most favourable single omission leaves $-5.78$ pp. Only removing S27 and S30 together brings a four-case comparison inside the margin, at $-1.675$ pp (Figure~\ref{ranges}). Both cases have scores. Excluding them would change the question.
+
+\textbf{The cost conclusion is stronger.} Each case saves less than 50\%. The aggregate saving is a weighted mean of case savings with positive weights proportional to Full tokens. Its maximum over all nonempty subsets is therefore 43.90\%. The two project thresholds [1] cannot hold together on any subset of these fixed pairs. This is a descriptive result on complex development cases. The project objective concerns a mixed population and requires statistical inference.
+
+\pagebreak[4]
+\section{What an independent reviewer can verify}
+\textbf{Continuity.} Every matched Hybrid and Full record in Table~\ref{cases} reports a favourable out-of-band health check. None of the six Rules records supplies one [3]. The corresponding three-method comparison has zero common cases with this measurement. That is a coverage gap. No physical outage follows from it.
+
+In an offline control [5], a favourable service summary yielded a passing point assessment both with and without a recorded watchdog alarm. The manifest kept the distinction. The alarm flag alone supplies no incident chronology. An operator needs an independently timed observation of completed work during the required window to judge continuity.
+
+\textbf{Justification.} Consider a report claiming that room A measured 20 degrees Celsius at time T. The reporting control in [5] supplied the confirmation status in advance. A record showing 25 degrees in room A and one showing 20 degrees in room B each passed the default file integrity check. One contradicts the claim. The other concerns the wrong room. The verifier also detected a subsequent change in each file. These controls distinguish the questions of integrity and factual support. They cannot estimate how often the upstream evaluator confirms a false claim.
+
+\textbf{Why retain the external comparison?} In a binary benchmark, if each method's missing tasks are disjoint from its successes, a lead exceeding the trailing method's missing count survives every joint exclusion with equal task weights [6]. The 2026 SWE-bench analysis found that incomplete reporting left eleven comparisons unresolved [7]. This motivates publishing the missing-task identifiers. For continuous vF1 we use the paired differences in Section 4. No external model ranking enters the LANCE results.
+
+\section{Prospective evaluation and limits}
+A practical next experiment would use the same inert case records for all three methods. Register the expected case, method, version and repetition before collection. Give two independent reviewers the original observation with method labels removed. Resolve disagreements before examining cost. Retain the reasons for missing reports, late reports, invalid observations and unsupported claims.
+
+\begin{table}[htbp]\centering
+\caption{Proposed reporting requirements for a new panel. Each decision has an explicit denominator. No prospective result is claimed.}\label{future}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{.22\linewidth}>{\raggedright\arraybackslash}p{.35\linewidth}>{\raggedright\arraybackslash}p{.36\linewidth}@{}}
+\toprule
+Question & Measurement & Reason to withhold a claim\\\midrule
+Was work delivered? & On-time reports per planned case, with retries recorded & An expected case cannot be reconciled with an outcome.\\[4pt]
+Was service sustained? & Independently observed progress per required window & Missing or stale measurements leave continuity unknown.\\[4pt]
+Can a reader decide? & Correct judgments per assigned case, including justified abstention & The evidence cannot be linked to the claim under review.\\[4pt]
+What did it cost? & Total joules including retries per qualified report & Energy records are incomplete or no report qualifies.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A qualified report in Table~\ref{future} arrives on time, meets the required functional observations and receives the correct independent judgment. Charge every attempt, including unsuccessful ones, to its planned case. Publish the fraction qualifying alongside the energy ratio. A low cost for a few easy cases could otherwise hide poor delivery.
+
+\begin{samepage}\textbf{First test.} Cross four observations (supporting, contradicting, unrelated, absent) with a moving or stalled simulated process and fresh or stale monitoring. This gives sixteen controls, described in the pilot protocol [5]. Require an indeterminate continuity verdict when observation is stale. Begin with raw observations before confirmation. Compare the resulting judgments with the preconfirmed export controls. A contradicted claim that survives as confirmed identifies a concrete review failure. These controls share a template and cannot count as independent field trials.\par\end{samepage}
+
+\begin{samepage}\textbf{Scope of inference.} A five-point tolerance on a sample mean does not establish statistical non-inferiority. The project should specify whether it needs a one-sided guarantee against material loss or a two-sided equivalence test. Before a confirmatory comparison, freeze the mix of simple and complex cases, the allowed delivery loss and the treatment of retries. Use independent families to estimate uncertainty. Token counts alone establish neither energy use nor latency.\par\end{samepage}
+
+\section{Conclusion}
+The strongest historical conclusion concerns the accounting of an audit. In 4.4, the choice of denominator changes which method appears ahead. In 4.16, the quality assessment withstands any one omission and can change after two. The token target remains out of reach on every observed subset. A new comparison should begin with a list of commissioned cases and end with an independent decision about each report. That would let operators see both what they received and what they spent.
+
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small\setlength{\parskip}{4pt}
+Project sources were checked on 22 December 2026 at \texttt{4635bfa}. External works are used for their methods as discussed in [4--6], consulted on 21 December 2026. No external performance result is transferred to LANCE.
+\entry{1}{\repo/objectifs/README.md}{LANCE. Project objectives O1--O5.} \href{\repo/docs/benchmark/v1/evaluation.md}{Evaluation contract.}
+\entry{2}{\repo/research/2026-12-12-lance44-preregistration/README.md}{LANCE 4.4, 12 Dec 2026. Execution \texttt{b4917ccc}. Frozen manifest, test split records and summary.}
+\entry{3}{\repo/research/2026-12-15-lance416-comparative-evaluation/data/results.json}{LANCE 4.16, 15 Dec 2026. Native records, evaluator \texttt{2701b2b}.} \href{\repo/research/2026-12-15-lance416-comparative-evaluation/README.md}{Original cohort and versions.}
+\entry{4}{\repo/research/2026-12-21_2254_disponibilite_et_non_inferiorite/report.pdf}{LANCE. Availability and non-inferiority, 21 Dec 2026. Sections 2--3, historical replay and masking controls.}
+\entry{5}{\repo/research/2026-12-21_2347_lance_surete_preuves_cout/reproduction.md}{LANCE. Safety and evidence controls, 21 Dec 2026. Offline fixtures and selection.} \href{\repo/research/2026-12-21_2347_lance_surete_preuves_cout/protocole.md}{Proposed pilot.}
+\entry{6}{\repo/research/2026-12-21_2331_sensibilite_classements/report.pdf}{LANCE. Which agent comparisons survive missing outputs? 21 Dec 2026. Section 3, binary rule and assumptions.}
+\entry{7}{\repo/research/2026-12-22_0108_classements_exports_2026/report.pdf}{LANCE. Can we reproduce a ranking from 2026 benchmark exports? 22 Dec 2026. Sections 2--3, one-sided availability of flags.}
+\entry{8}{https://doi.org/10.1002/sim.70257}{M. Wünsch et al. Rethinking the Handling of Method Failure in Comparison Studies. Statistics in Medicine 44, e70257 (2025). Abstract and reporting recommendations.}
+\entry{9}{https://arxiv.org/html/2605.10448v1}{S. Gao and L. Zhou. Can Agent Benchmarks Support Their Scores? Preprint v1, 11 May 2026. Abstract and tables 2--3.}
+\entry{10}{https://arxiv.org/html/2407.01502v1}{S. Kapoor et al. AI Agents That Matter. Preprint v1, 1 July 2024. Sections 2--3.}
+\end{document}
