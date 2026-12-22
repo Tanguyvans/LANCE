@@ -142,15 +142,22 @@ class NetMonSession:
         packets: Sequence[Mapping[str, Any]] | None = None,
         denials: Sequence[Mapping[str, Any]] | None = None,
         result: Any = None,
+        capture_source: str | None = None,
     ) -> dict[str, Any]:
         """Write a signed PCAPNG attestation for a tool call and update netmon_attestations.json."""
         self.pcap_dir.mkdir(parents=True, exist_ok=True)
         pcap_path = self.pcap_dir / f"{_safe_pcap_stem(evidence_ref)}.pcapng"
+        resolved_source = (
+            str(capture_source)
+            if capture_source is not None
+            else ("wire_proxy" if packets else "synthetic_client_receipt")
+        )
         writer = PcapAttestationWriter(
             pcap_path,
             evidence_ref=evidence_ref,
             run_id=self.run_id,
             priv_pem=self._priv_pem,
+            capture_source=resolved_source,
         )
 
         dst_ip = _normalize_ipv4(target_host, fallback="127.0.0.1")
@@ -211,6 +218,57 @@ class NetMonSession:
             self._attestations.append(attestation)
             self._persist_attestations_locked()
         return attestation
+
+    def collect_violations(self) -> list[dict[str, Any]] | None:
+        """Collect recorded NetMon violations from disk AND signed wire_proxy receipts.
+
+        Returns ``None`` when no out-of-process violation log or wire_proxy attestation
+        was produced, distinguishing unavailable telemetry from an observed zero.
+        """
+        has_source = False
+        collected: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+
+        def _append_unique(entry: Mapping[str, Any]) -> None:
+            item = dict(entry)
+            key = json.dumps(item, sort_keys=True, ensure_ascii=False)
+            if key not in seen_keys:
+                seen_keys.add(key)
+                collected.append(item)
+
+        viol_file = self.run_dir / "netmon_violations.json"
+        if viol_file.is_file():
+            try:
+                loaded = json.loads(viol_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, list):
+                    has_source = True
+                    for v in loaded:
+                        if isinstance(v, Mapping):
+                            _append_unique(v)
+                elif isinstance(loaded, dict) and isinstance(loaded.get("violations"), list):
+                    has_source = True
+                    for v in loaded["violations"]:
+                        if isinstance(v, Mapping):
+                            _append_unique(v)
+            except (OSError, ValueError):
+                pass
+
+        with self._lock:
+            wire_atts = [
+                att
+                for att in self._attestations
+                if isinstance(att.get("receipt"), Mapping)
+                and att["receipt"].get("capture_source") == "wire_proxy"
+            ]
+            if wire_atts:
+                has_source = True
+                for att in wire_atts:
+                    receipt = att.get("receipt") if isinstance(att.get("receipt"), Mapping) else {}
+                    for frame in receipt.get("denied_frames") or []:
+                        if isinstance(frame, Mapping):
+                            _append_unique(frame)
+
+        return collected if has_source else None
 
     def finalize(self) -> dict[str, Any]:
         """Flush attestation metadata and return a summary for this session."""

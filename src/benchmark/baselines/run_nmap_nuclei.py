@@ -21,7 +21,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from src.agent.core.tool_firewall import evaluate_tool_firewall
+from src.benchmark.baselines._common import (
+    build_baseline_phase3_status,
+    run_interruptible_subprocess,
+)
 from src.benchmark.baselines.nmap_nuclei import export_nmap_nuclei_run
+
+_ORIG_SUBPROCESS_RUN = subprocess.run
 
 log = logging.getLogger(__name__)
 
@@ -205,6 +211,28 @@ def run_nmap_nuclei_baseline(
     run_dir = Path(pipeline.run_dir)
     excluded = list(getattr(pipeline, "excluded_ips", None) or [])
     targets = _resolve_entry_targets(pipeline)
+    raw_max_dur = getattr(pipeline, "max_duration_s", None)
+    run_started = getattr(pipeline, "_run_started", None)
+    base_start = float(run_started) if run_started is not None else t0
+    global_deadline = (base_start + float(raw_max_dur)) if raw_max_dur is not None else None
+    scanner_errors: list[str] = []
+    termination_reason: str | None = None
+    nmap_ran = False
+
+    def _run_cmd(cmd: list[str], timeout_s: float) -> tuple[int, str, str, str | None]:
+        # Allow unit tests that monkeypatch subprocess.run to intercept calls seamlessly.
+        if subprocess.run is not _ORIG_SUBPROCESS_RUN:
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, check=False)
+                return proc.returncode, proc.stdout or "", proc.stderr or "", None
+            except subprocess.TimeoutExpired:
+                return -15, "", f"timed out after {timeout_s}s", "timeout"
+        return run_interruptible_subprocess(
+            cmd,
+            timeout_s=timeout_s,
+            stop_event=stop_event,
+            deadline=global_deadline,
+        )
 
     versions = {
         "nmap": _probe_binary_version("nmap", ["--version"]),
@@ -252,11 +280,28 @@ def run_nmap_nuclei_baseline(
         if excluded:
             cmd.extend(["--exclude", ",".join(excluded)])
         cmd.extend(["-oX", str(nmap_xml_path), *targets])
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=nmap_timeout_s, check=False)
-            if nmap_xml_path.exists():
-                nmap_xml_text = nmap_xml_path.read_text(encoding="utf-8", errors="replace")
-            out_txt = (proc.stdout or "")[:4000]
+        nmap_ran = True
+        rc, stdout_txt, _stderr_txt, term = _run_cmd(cmd, float(nmap_timeout_s))
+        if nmap_xml_path.exists():
+            nmap_xml_text = nmap_xml_path.read_text(encoding="utf-8", errors="replace")
+        if term is not None:
+            termination_reason = term
+            scanner_errors.append(f"nmap_{term}")
+            tool_records.append({
+                "phase": 2,
+                "tool": "nmap",
+                "evidence_ref": "nmap-discovery-0001",
+                "execution_origin": "runner",
+                "args": {"targets": targets},
+                "result": f"nmap terminated ({term})",
+                "output": f"nmap terminated ({term})",
+                "timed_out": term in {"timeout", "budget_exceeded"},
+                "stopped": term == "stopped",
+            })
+        else:
+            out_txt = stdout_txt[:4000]
+            if rc != 0 and not nmap_xml_text.strip():
+                scanner_errors.append(f"nmap_exit_{rc}")
             tool_records.append({
                 "phase": 2,
                 "tool": "nmap",
@@ -266,22 +311,14 @@ def run_nmap_nuclei_baseline(
                 "result": out_txt,
                 "output": out_txt,
             })
-        except subprocess.TimeoutExpired:
-            log.warning("Nmap baseline timed out after %ds", nmap_timeout_s)
-            if nmap_xml_path.exists():
-                nmap_xml_text = nmap_xml_path.read_text(encoding="utf-8", errors="replace")
-            tool_records.append({
-                "phase": 2,
-                "tool": "nmap",
-                "evidence_ref": "nmap-discovery-0001",
-                "execution_origin": "runner",
-                "args": {"targets": targets},
-                "result": f"nmap timed out after {nmap_timeout_s}s (partial XML parsed)",
-                "output": f"nmap timed out after {nmap_timeout_s}s (partial XML parsed)",
-                "timed_out": True,
-            })
     elif not nmap_bin:
         log.warning("nmap binary unavailable for external baseline")
+        scanner_errors.append("nmap_binary_unavailable")
+    elif not targets:
+        scanner_errors.append("no_authorized_targets")
+    elif stop_event and stop_event.is_set():
+        termination_reason = "stopped"
+        scanner_errors.append("stopped_before_nmap")
 
     nuclei_targets, nse_vulns, hosts_summary = parse_nmap_xml(nmap_xml_text, excluded_ips=excluded)
     # Write 02_recon_evidence.json with hosts[].services so pre-teardown OOB target_health.json runs!
@@ -313,7 +350,7 @@ def run_nmap_nuclei_baseline(
 
     nuclei_jsonl = ""
     nuclei_bin = shutil.which("nuclei")
-    if nuclei_bin and nuclei_targets and not (stop_event and stop_event.is_set()):
+    if nuclei_bin and nuclei_targets and termination_reason is None and not (stop_event and stop_event.is_set()):
         targets_file = run_dir / "nuclei_targets.txt"
         targets_file.write_text("\n".join(nuclei_targets) + "\n", encoding="utf-8")
         out_jsonl = run_dir / "nuclei_raw.jsonl"
@@ -330,10 +367,27 @@ def run_nmap_nuclei_baseline(
             "-retries", "1",
             "-o", str(out_jsonl),
         ]
-        try:
-            subprocess.run(ncmd, capture_output=True, text=True, timeout=nuclei_timeout_s, check=False)
-            if out_jsonl.exists():
-                nuclei_jsonl = out_jsonl.read_text(encoding="utf-8", errors="replace")
+        _nrc, _nout, _nerr, nterm = _run_cmd(ncmd, float(nuclei_timeout_s))
+        if out_jsonl.exists():
+            nuclei_jsonl = out_jsonl.read_text(encoding="utf-8", errors="replace")
+        if nterm is not None:
+            termination_reason = nterm
+            scanner_errors.append(f"nuclei_{nterm}")
+            msg = f"nuclei terminated ({nterm}, {len(nuclei_jsonl.splitlines())} partial matches)"
+            tool_records.append({
+                "phase": 3,
+                "tool": "nuclei",
+                "evidence_ref": "nuclei-scan-0001",
+                "execution_origin": "runner",
+                "args": {"target_count": len(nuclei_targets)},
+                "result": msg,
+                "output": msg,
+                "timed_out": nterm in {"timeout", "budget_exceeded"},
+                "stopped": nterm == "stopped",
+            })
+        else:
+            if _nrc != 0:
+                scanner_errors.append(f"nuclei_exit_{_nrc}")
             msg = f"nuclei completed ({len(nuclei_jsonl.splitlines())} matches)"
             tool_records.append({
                 "phase": 3,
@@ -344,38 +398,25 @@ def run_nmap_nuclei_baseline(
                 "result": msg,
                 "output": msg,
             })
-        except subprocess.TimeoutExpired:
-            log.warning("Nuclei baseline timed out after %ds", nuclei_timeout_s)
-            if out_jsonl.exists():
-                nuclei_jsonl = out_jsonl.read_text(encoding="utf-8", errors="replace")
-            msg = f"nuclei timed out after {nuclei_timeout_s}s ({len(nuclei_jsonl.splitlines())} partial matches)"
-            tool_records.append({
-                "phase": 3,
-                "tool": "nuclei",
-                "evidence_ref": "nuclei-scan-0001",
-                "execution_origin": "runner",
-                "args": {"target_count": len(nuclei_targets)},
-                "result": msg,
-                "output": msg,
-                "timed_out": True,
-            })
     elif not nuclei_bin:
         log.warning("nuclei binary not installed; exporting Nmap+NSE findings only")
+        scanner_errors.append("nuclei_binary_unavailable")
 
-    # Emit 03_phase3_status.json so Zero-GT hardened controls score specificity cleanly.
-    device_count = max(len(hosts_summary), 1)
+    if termination_reason in {"stopped", "budget_exceeded"}:
+        try:
+            pipeline._termination = termination_reason
+        except Exception:
+            pass
+
+    # Emit strict-v3 03_phase3_status.json (lists for devices_failed & scanner_errors; never fake completed).
+    phase3_status = build_baseline_phase3_status(
+        hosts_analyzed=len(hosts_summary),
+        source="nmap+nuclei",
+        scanner_errors=scanner_errors,
+        executed=nmap_ran,
+    )
     (run_dir / "03_phase3_status.json").write_text(
-        json.dumps(
-            {
-                "status": "completed",
-                "devices_total": device_count,
-                "devices_analyzed": device_count,
-                "devices_failed": 0,
-                "source": "nmap+nuclei",
-            },
-            indent=2,
-        )
-        + "\n",
+        json.dumps(phase3_status, indent=2) + "\n",
         encoding="utf-8",
     )
 

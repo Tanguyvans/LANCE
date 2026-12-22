@@ -116,7 +116,9 @@ def test_run_nmap_nuclei_baseline_emits_oob_recon_and_phase3_status(tmp_path: Pa
     recon = json.loads((tmp_path / "02_recon_evidence.json").read_text(encoding="utf-8"))
     assert len(recon["hosts"]) == 2 and recon["hosts"][0]["services"]
     p3 = json.loads((tmp_path / "03_phase3_status.json").read_text(encoding="utf-8"))
-    assert p3["status"] == "completed" and p3["devices_total"] == 2 and p3["devices_failed"] == 0
+    # nuclei binary is mocked as absent -> phase3 records explicit scanner_error rather than fake completed
+    assert p3["status"] == "failed" and p3["devices_total"] == 2 and p3["devices_failed"] == []
+    assert "nuclei_binary_unavailable" in p3["scanner_errors"]
 
 
 def test_react_baseline_schema_cost_tracker_and_provenance(tmp_path: Path):

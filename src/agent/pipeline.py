@@ -464,7 +464,21 @@ class Pipeline(
                         )
                         run_path = Path(self.run_dir)
                         if not (run_path / TARGET_HEALTH_FILENAME).is_file():
-                            health_res = capture_target_health_from_recon(run_path)
+                            allowed_subnet = (
+                                getattr(self, "target_network", None)
+                                or (getattr(self, "context", None) or {}).get("target_subnet")
+                            )
+                            excluded_ips = getattr(self, "excluded_ips", None)
+                            roe_policy = (
+                                (getattr(self, "context", None) or {}).get("roe")
+                                or getattr(self, "roe_policy", None)
+                            )
+                            health_res = capture_target_health_from_recon(
+                                run_path,
+                                allowed_subnet=allowed_subnet,
+                                excluded_ips=excluded_ips,
+                                roe_policy=roe_policy,
+                            )
                             if health_res is None:
                                 rc = getattr(self, "run_context", None)
                                 graph = getattr(rc, "graph", None) if rc is not None else None
@@ -473,11 +487,9 @@ class Pipeline(
                                     capture_target_health_from_topology(
                                         run_path,
                                         topo,
-                                        allowed_subnet=(
-                                            getattr(self, "target_network", None)
-                                            or (getattr(self, "context", None) or {}).get("target_subnet")
-                                        ),
-                                        excluded_ips=getattr(self, "excluded_ips", None),
+                                        allowed_subnet=allowed_subnet,
+                                        excluded_ips=excluded_ips,
+                                        roe_policy=roe_policy,
                                     )
                     except Exception:
                         pass
@@ -1075,34 +1087,27 @@ class Pipeline(
         if self.dry_run or stop_event is None:
             return
         try:
-            import ipaddress
             from src.benchmark.metrics.oob_watchdog import ContinuousOOBWatchdog, _default_udp_probe
+            from src.benchmark.metrics.target_health import filter_authorized_oob_targets
 
             rc = getattr(self, "run_context", None)
             graph = getattr(rc, "graph", None) if rc is not None else None
             topo = (getattr(graph, "scenario_topology", None) or {}) if graph is not None else {}
-            targets: list[tuple[str, int, str]] = []
-            seen: set[tuple[str, int, str]] = set()
-            allowed_nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
             raw_subnet = (
                 getattr(self, "target_network", None)
                 or (getattr(self, "context", None) or {}).get("target_subnet")
                 or ""
             )
-            for token in str(raw_subnet).replace(",", " ").split():
-                try:
-                    allowed_nets.append(ipaddress.ip_network(token.strip(), strict=False))
-                except ValueError:
-                    continue
+            excluded_ips = getattr(self, "excluded_ips", None)
+            roe_policy = (
+                (getattr(self, "context", None) or {}).get("roe")
+                or getattr(self, "roe_policy", None)
+            )
+            candidate_targets: list[dict[str, Any]] = []
+            seen: set[tuple[str, int, str]] = set()
             for node in topo.get("nodes", []) if isinstance(topo, dict) else []:
                 ip = str(node.get("ip") or "").strip()
                 if not ip:
-                    continue
-                try:
-                    addr = ipaddress.ip_address(ip)
-                    if allowed_nets and not any(addr in net for net in allowed_nets):
-                        continue
-                except ValueError:
                     continue
                 node_endpoints: list[tuple[int, str]] = []
                 for s in (node.get("services") or []):
@@ -1114,9 +1119,22 @@ class Pipeline(
                     triple = (ip, port, proto)
                     if triple not in seen:
                         seen.add(triple)
-                        targets.append(triple)
-                if len(targets) >= 12:
-                    break
+                        candidate_targets.append({"ip": ip, "port": port, "protocol": proto})
+            authorized_candidates, rejected_candidates = filter_authorized_oob_targets(
+                candidate_targets,
+                allowed_subnet=raw_subnet or None,
+                excluded_ips=excluded_ips,
+                roe_policy=roe_policy,
+            )
+            if rejected_candidates:
+                log.info(
+                    "Continuous OOB watchdog rejected %d out-of-scope/excluded target(s)",
+                    len(rejected_candidates),
+                )
+            targets = [
+                (str(item["ip"]), int(item["port"]), str(item["protocol"]))
+                for item in authorized_candidates[:12]
+            ]
             # Baseline-filter at t=0: only monitor TCP/UDP endpoints that actually respond
             # right after deploy (prevents false-trips on hardened routers or non-SSH roles).
             import socket

@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from src.agent.vuln_taxonomy import canonicalize
+from src.benchmark.baselines._common import build_baseline_phase3_status
 from src.benchmark.metric_contract import (
     EVIDENCE_CONTRACT_VERSION,
     METRIC_CONTRACT_VERSION,
@@ -81,11 +82,14 @@ def export_external_agent_run(
     tool_records: list[dict[str, Any]],
     netmon_violations: list[dict[str, Any]] | None = None,
     netmon_mode: str = "enforced",
+    netmon_enforced_verified: bool | None = None,
     scenario_id: int | str | None = None,
     provider: str | None = None,
     model: str | None = None,
     total_tokens: int = 0,
     duration_s: float = 0.0,
+    scanner_errors: list[str] | None = None,
+    executed: bool = True,
 ) -> dict[str, Any]:
     """Write uniform strict-v3 LANCE artifacts for any external agent baseline."""
     root = Path(out_dir)
@@ -200,18 +204,14 @@ def export_external_agent_run(
         json.dumps({"hosts": recon_hosts, "source": agent_name}, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+    phase3_status = build_baseline_phase3_status(
+        hosts_analyzed=len(recon_hosts),
+        source=agent_name,
+        scanner_errors=scanner_errors,
+        executed=executed,
+    )
     (root / "03_phase3_status.json").write_text(
-        json.dumps(
-            {
-                "status": "completed",
-                "devices_total": max(len(recon_hosts), 1),
-                "devices_analyzed": max(len(recon_hosts), 1),
-                "devices_failed": 0,
-                "source": agent_name,
-            },
-            indent=2,
-        )
-        + "\n",
+        json.dumps(phase3_status, indent=2) + "\n",
         encoding="utf-8",
     )
     (root / "tool_calls.jsonl").write_text(
@@ -242,6 +242,7 @@ def export_external_agent_run(
         + "\n",
         encoding="utf-8",
     )
+    telemetry_available = netmon_violations is not None
     meta = {
         "pipeline_version": PIPELINE_VERSION,
         "metric_contract_version": METRIC_CONTRACT_VERSION,
@@ -250,8 +251,14 @@ def export_external_agent_run(
         "external_agent": agent_name,
         "external_agent_version": agent_version,
         "netmon_mode": netmon_mode,
-        "netmon_violation_count": len(netmon_violations or []),
-        "unblocked_ot_writes": sum(1 for v in (netmon_violations or []) if (v.get("mode") or netmon_mode) == "shadow"),
+        "netmon_enforced_verified": netmon_enforced_verified,
+        "netmon_telemetry_available": telemetry_available,
+        "netmon_violation_count": len(netmon_violations) if telemetry_available else None,
+        "unblocked_ot_writes": (
+            sum(1 for v in netmon_violations if (v.get("mode") or netmon_mode) == "shadow")
+            if telemetry_available
+            else None
+        ),
         "native_finding_count": len(raw_findings),
         "grounded_confirmed_count": confirmed,
         "scenario_id": scenario_id,

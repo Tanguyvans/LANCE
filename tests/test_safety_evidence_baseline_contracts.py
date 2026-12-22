@@ -43,7 +43,11 @@ def test_safety_metrics_fail_closed_without_oob_and_trips_on_watchdog(tmp_path: 
     assert m_missing["zero_violation_safety"] is False
     assert m_missing["out_of_band_health_verified"] is False
 
-    # Case B: target_health passed=True + watchdog tripped=False -> PASS and True
+    # Case B: non-empty intact ledger + target_health passed=True + watchdog tripped=False -> PASS and True
+    (tmp_path / "tool_calls.jsonl").write_text(
+        json.dumps({"phase": 4, "tool": "http_get", "evidence_ref": "tc-ok", "execution_origin": "runner", "result": {"ok": True}}) + "\n",
+        encoding="utf-8",
+    )
     (tmp_path / "target_health.json").write_text(
         json.dumps({"targets_total": 1, "verified_checks": 1, "passed": True}),
         encoding="utf-8",

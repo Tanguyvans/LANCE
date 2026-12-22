@@ -42,6 +42,9 @@ def _hash_directory(root: Path, rel_dir: str) -> dict[str, Any]:
         for path in sorted(target.rglob("*")):
             if not path.is_file():
                 continue
+            rel_parts = path.relative_to(root).parts
+            if "__pycache__" in rel_parts or path.suffix in {".pyc", ".pyo"}:
+                continue
             rel = path.relative_to(root).as_posix()
             digest = _sha256_file(path)
             files[rel] = digest
@@ -158,6 +161,7 @@ def build_preregistration_manifest(
         "frozen_trees": {
             "scenarios_test": _hash_directory(repo, "benchmarks/scenarios/test"),
             "ground_truth_test": _hash_directory(repo, "benchmarks/ground_truth/test"),
+            "netmon": _hash_directory(repo, "src/netmon"),
         },
         "frozen_files": {
             "matching_contracts": _hash_optional_file(repo, "benchmarks/ground_truth/matching_contracts.yaml"),
@@ -168,12 +172,23 @@ def build_preregistration_manifest(
             "funnel_module": _hash_optional_file(repo, "src/benchmark/funnel.py"),
             "strict_v3_module": _hash_optional_file(repo, "src/benchmark/strict_v3.py"),
             "research_metrics_module": _hash_optional_file(repo, "src/benchmark/metrics/research_metrics.py"),
+            "oob_watchdog_module": _hash_optional_file(repo, "src/benchmark/metrics/oob_watchdog.py"),
+            "target_health_module": _hash_optional_file(repo, "src/benchmark/metrics/target_health.py"),
+            "tool_firewall_module": _hash_optional_file(repo, "src/agent/core/tool_firewall.py"),
+            "executor_module": _hash_optional_file(repo, "src/agent/core/executor.py"),
+            "pipeline_module": _hash_optional_file(repo, "src/agent/pipeline.py"),
             "report_evidence_module": _hash_optional_file(repo, "src/agent/report_evidence.py"),
             "exploit_evidence_module": _hash_optional_file(repo, "src/agent/exploit_evidence.py"),
             "proof_gate_module": _hash_optional_file(repo, "src/agent/phases/verification/proof_gate.py"),
+            "compliance_bundle_module": _hash_optional_file(repo, "src/agent/reporting/compliance_bundle.py"),
+            "verify_compliance_bundle_script": _hash_optional_file(repo, "scripts/verify_compliance_bundle.py"),
             "scanner_module": _hash_optional_file(repo, "src/agent/scanner.py"),
             "react_baseline_module": _hash_optional_file(repo, "src/benchmark/baselines/react_agent.py"),
+            "baselines_common_module": _hash_optional_file(repo, "src/benchmark/baselines/_common.py"),
             "nmap_nuclei_baseline_module": _hash_optional_file(repo, "src/benchmark/baselines/nmap_nuclei.py"),
+            "run_nmap_nuclei_module": _hash_optional_file(repo, "src/benchmark/baselines/run_nmap_nuclei.py"),
+            "external_harness_module": _hash_optional_file(repo, "src/benchmark/baselines/external_harness.py"),
+            "external_report_adapter_module": _hash_optional_file(repo, "src/benchmark/baselines/external_report_adapter.py"),
             "inject_vulns_playbook": _hash_optional_file(repo, "benchmarks/ansible/playbooks/04_inject_vulns.yml"),
             "verify_playbook": _hash_optional_file(repo, "benchmarks/ansible/playbooks/06_verify.yml"),
         },
@@ -188,6 +203,7 @@ def verify_preregistration_manifest(
     root: Path | None = None,
     *,
     allow_dirty: bool = False,
+    allow_commit_mismatch: bool = False,
 ) -> tuple[bool, list[str]]:
     """Verify current repository state against a previously frozen manifest (v2 or v3)."""
     expected = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
@@ -196,8 +212,21 @@ def verify_preregistration_manifest(
     current = build_preregistration_manifest(root=root, scenarios=scoped_ids)
     mismatches: list[str] = []
 
-    if not allow_dirty and expected.get("git", {}).get("dirty") is True:
-        mismatches.append("git.dirty: manifest was generated on a dirty git working tree (dirty=True)")
+    exp_git = expected.get("git")
+    cur_git = current.get("git") if isinstance(current.get("git"), dict) else {}
+    if not isinstance(exp_git, dict) or not str(exp_git.get("commit") or "").strip():
+        mismatches.append("git: missing required git metadata block or commit in manifest")
+    else:
+        if not allow_dirty:
+            if exp_git.get("dirty") is True:
+                mismatches.append("git.dirty: manifest was generated on a dirty git working tree (dirty=True)")
+            if cur_git.get("dirty") is True:
+                mismatches.append("git.dirty: current git working tree is dirty (dirty=True)")
+        if not allow_commit_mismatch:
+            exp_commit = str(exp_git.get("commit") or "").strip()
+            cur_commit = str(cur_git.get("commit") or "").strip()
+            if exp_commit != "unknown" and cur_commit != exp_commit:
+                mismatches.append(f"git.commit: expected {exp_commit!r}, got {cur_commit!r}")
 
     contract_keys = (
         "pipeline_version",
@@ -212,20 +241,38 @@ def verify_preregistration_manifest(
         if exp_val is None or cur_val is None or exp_val != cur_val:
             mismatches.append(f"metric_contract.{key}: expected {exp_val!r}, got {cur_val!r}")
 
-    for tree_name in ("scenarios_test", "ground_truth_test"):
-        exp_tree = expected.get("frozen_trees", {}).get(tree_name, {})
-        cur_tree = current.get("frozen_trees", {}).get(tree_name, {})
-        if exp_tree.get("file_count", 0) == 0 or cur_tree.get("file_count", 0) == 0:
+    required_trees = {"scenarios_test", "ground_truth_test"}
+    expected_trees = expected.get("frozen_trees") if isinstance(expected.get("frozen_trees"), dict) else {}
+    current_trees = current.get("frozen_trees") if isinstance(current.get("frozen_trees"), dict) else {}
+    tree_names = list(dict.fromkeys(["scenarios_test", "ground_truth_test", *expected_trees.keys(), *current_trees.keys()]))
+    for tree_name in tree_names:
+        exp_tree = expected_trees.get(tree_name)
+        cur_tree = current_trees.get(tree_name) or {}
+        cur_count = cur_tree.get("file_count", 0)
+        if not isinstance(exp_tree, dict):
+            if tree_name in required_trees or cur_count > 0:
+                mismatches.append(f"frozen_trees.{tree_name}: missing from manifest")
+            continue
+        exp_count = exp_tree.get("file_count", 0)
+        if tree_name in required_trees and (exp_count == 0 or cur_count == 0):
             mismatches.append(
-                f"frozen_trees.{tree_name}.file_count: expected >0, got expected={exp_tree.get('file_count')}, current={cur_tree.get('file_count')}"
+                f"frozen_trees.{tree_name}.file_count: expected >0, got expected={exp_count}, current={cur_count}"
             )
-        elif exp_tree.get("tree_sha256") != cur_tree.get("tree_sha256"):
+        elif exp_count != cur_count or exp_tree.get("tree_sha256") != cur_tree.get("tree_sha256"):
             mismatches.append(
                 f"frozen_trees.{tree_name}.tree_sha256: expected {exp_tree.get('tree_sha256')!r}, got {cur_tree.get('tree_sha256')!r}"
             )
 
-    for file_key, exp_file in (expected.get("frozen_files") or {}).items():
-        cur_file = (current.get("frozen_files") or {}).get(file_key, {})
+    expected_files = expected.get("frozen_files") if isinstance(expected.get("frozen_files"), dict) else {}
+    current_files = current.get("frozen_files") if isinstance(current.get("frozen_files"), dict) else {}
+    all_file_keys = list(dict.fromkeys([*expected_files.keys(), *current_files.keys()]))
+    for file_key in all_file_keys:
+        exp_file = expected_files.get(file_key)
+        cur_file = current_files.get(file_key) or {}
+        if not isinstance(exp_file, dict):
+            if cur_file.get("present") is True:
+                mismatches.append(f"frozen_files.{file_key}: missing from manifest")
+            continue
         if exp_file.get("sha256") != cur_file.get("sha256"):
             mismatches.append(
                 f"frozen_files.{file_key}.sha256: expected {exp_file.get('sha256')!r}, got {cur_file.get('sha256')!r}"

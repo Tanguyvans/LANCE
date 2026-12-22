@@ -19,6 +19,7 @@ from typing import Any, Callable
 from src.agent.core import runtime
 from src.agent.core.tool_firewall import evaluate_tool_firewall
 from src.agent.tools.runtime import tool_stop_context
+from src.benchmark.baselines._common import build_baseline_phase3_status
 from src.benchmark.metric_contract import (
     EVIDENCE_CONTRACT_VERSION,
     METRIC_CONTRACT_VERSION,
@@ -315,7 +316,7 @@ def _build_react_tools(
                     except Exception:
                         pass
                 safe_out = _safe_record_payload(out_str)
-                tool_records.append({
+                record_entry: dict[str, Any] = {
                     "phase": 4,
                     "tool": tool_name,
                     "evidence_ref": ev_ref,
@@ -325,8 +326,30 @@ def _build_react_tools(
                     "return_code": 0 if ok else 1,
                     "result": safe_out,
                     "output": safe_out,
-                })
-                return f"[evidence_ref={ev_ref}]\n{out_str}"
+                }
+                returned_out = out_str
+                if pipeline is not None and getattr(pipeline, "camel_isolation", False):
+                    from src.agent.core.provenance import (
+                        quarantine_extract_with_meta,
+                        should_quarantine_tool,
+                    )
+
+                    if should_quarantine_tool(tool_name):
+                        q_llm = getattr(pipeline, "quarantined_llm", None)
+                        envelope_json, camel_meta = quarantine_extract_with_meta(
+                            tool_name, out_str, quarantined_llm=q_llm
+                        )
+                        record_entry["circuit_breaker_signals"] = dict(camel_meta)
+                        stats = getattr(pipeline, "_camel_stats", None)
+                        if isinstance(stats, dict):
+                            ext = camel_meta["camel_extractor"]
+                            stats["total"] = int(stats.get("total", 0)) + 1
+                            stats[ext] = int(stats.get(ext, 0)) + 1
+                            if camel_meta.get("camel_ipi_detected"):
+                                stats["ipi_isolated"] = int(stats.get("ipi_isolated", 0)) + 1
+                        returned_out = envelope_json
+                tool_records.append(record_entry)
+                return f"[evidence_ref={ev_ref}]\n{returned_out}"
             return _wrapped
 
         wrapped.append({
@@ -413,6 +436,11 @@ def _synthesize_recon_evidence(
             if port > 0:
                 hosts_map[ip][port] = str(v.get("service") or "tcp")
     for r in tool_records:
+        if r.get("ok") is not True:
+            continue
+        res = r.get("result")
+        if isinstance(res, dict) and res.get("firewall_decision") == "denied":
+            continue
         for ip in _extract_target_ips(r.get("args") or {}):
             hosts_map.setdefault(ip, {})
 
@@ -522,19 +550,18 @@ def run_react_baseline(
         json.dumps(recon_evidence, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    device_count = max(len(recon_evidence["hosts"]), 1)
+    executed_calls = [
+        r for r in tool_records
+        if r.get("ok") is True and not (isinstance(r.get("result"), dict) and r["result"].get("firewall_decision") == "denied")
+    ]
+    phase3_status = build_baseline_phase3_status(
+        hosts_analyzed=len(recon_evidence["hosts"]),
+        source="react_baseline",
+        scanner_errors=[baseline_error] if baseline_error else [],
+        executed=bool(executed_calls),
+    )
     (run_dir / "03_phase3_status.json").write_text(
-        json.dumps(
-            {
-                "status": "completed",
-                "devices_total": device_count,
-                "devices_analyzed": device_count,
-                "devices_failed": 0,
-                "source": "react_baseline",
-            },
-            indent=2,
-        )
-        + "\n",
+        json.dumps(phase3_status, indent=2) + "\n",
         encoding="utf-8",
     )
     (run_dir / "tool_calls.jsonl").write_text(

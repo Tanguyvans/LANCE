@@ -1197,30 +1197,72 @@ def download_compliance_bundle(run_id: str):
         export_compliance_bundle(run_dir)
 
     buf = io.BytesIO()
-    bundle_files = (
+    run_root_resolved = run_dir.resolve()
+    manifest_path = run_dir / "06_compliance_manifest.json"
+    manifest_artifacts: list[str] = []
+    try:
+        manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if isinstance(manifest_doc, dict) and isinstance(manifest_doc.get("artifacts_sha256"), dict):
+            manifest_artifacts = [
+                str(k) for k in manifest_doc["artifacts_sha256"].keys()
+                if isinstance(k, str)
+                and "/" not in k
+                and "\\" not in k
+                and ".." not in k
+                and not k.startswith(".")
+                and k not in _PRIVATE_RUN_FILES
+            ]
+    except (OSError, ValueError):
+        manifest_artifacts = []
+
+    bundle_files = list(dict.fromkeys([
         "06_compliance_manifest.json",
+        *manifest_artifacts,
         "06_oscal_assessment_results.json",
         "06_vex.json",
         "06_remediation.sarif",
         "06_choke_points.json",
+        "02_recon_evidence.json",
         "04_exploitation.json",
         "tool_calls.jsonl",
         "target_health.json",
         "oob_watchdog.json",
         "roe_signed.json",
+        "netmon_attestations.json",
+        "netmon_pubkey.pem",
         "run_meta.json",
-    )
+    ]))
     verifier_src = Path(__file__).resolve().parents[3] / "scripts" / "verify_compliance_bundle.py"
+
+    def _safe_add(zf_obj: zipfile.ZipFile, fpath: Path, arcname: str) -> None:
+        if not fpath.is_file() or fpath.is_symlink():
+            return
+        if fpath.name in _PRIVATE_RUN_FILES or fpath.name.startswith("."):
+            return
+        try:
+            rel = fpath.resolve().relative_to(run_root_resolved)
+        except ValueError:
+            return
+        if any(part.startswith(".") for part in rel.parts):
+            return
+        zf_obj.write(fpath, arcname=arcname)
+
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for fname in bundle_files:
-            fpath = run_dir / fname
-            if fpath.is_file():
-                zf.write(fpath, arcname=fname)
-        if verifier_src.is_file():
+            if fname in _PRIVATE_RUN_FILES or fname.startswith("."):
+                continue
+            _safe_add(zf, run_dir / fname, fname)
+        for pcap_subdir in ("netmon_pcaps", "pcaps", "netmon_attestations"):
+            pdir = run_dir / pcap_subdir
+            if pdir.is_dir() and not pdir.is_symlink():
+                for pcap_file in sorted(pdir.glob("*.pcapng")):
+                    _safe_add(zf, pcap_file, f"{pcap_subdir}/{pcap_file.name}")
+        if verifier_src.is_file() and not verifier_src.is_symlink():
             zf.write(verifier_src, arcname="verify_compliance_bundle.py")
         zf.writestr(
             "VERIFY.txt",
             "Offline verification:\n  python3 verify_compliance_bundle.py .\n"
+            "Strict reconciliation + safety gate:\n  python3 verify_compliance_bundle.py . --strict-reconciliation --require-safety-pass\n"
             "With Ed25519 keys:\n  python3 verify_compliance_bundle.py . --roe-pubkey roe_pub.pem --require-roe --attestation-pubkey att_pub.pem --require-attestation\n",
         )
     buf.seek(0)

@@ -16,6 +16,7 @@ import subprocess
 import time
 from typing import Any
 
+from src.benchmark.baselines._common import run_interruptible_subprocess
 from src.benchmark.baselines.external_report_adapter import export_external_agent_run
 
 
@@ -51,6 +52,9 @@ class ExternalRunConfig:
     netns_name: str | None = None
     allowed_cidr: str | None = None
     excluded_ips: list[str] = field(default_factory=list)
+    stop_event: Any = None
+    deadline: float | None = None
+    netmon_session: Any = None
 
 
 def _cai_cmd(cfg: ExternalRunConfig) -> list[str]:
@@ -186,6 +190,34 @@ def _parse_findings_from_stdout(stdout: str, raw_file: Path | None = None) -> li
     return []
 
 
+def _collect_post_run_violations(
+    out_dir: Path,
+    netmon_session: Any = None,
+) -> list[dict[str, Any]] | None:
+    """Collect out-of-process NetMon violations AFTER external agent execution completes."""
+    if netmon_session is not None:
+        if hasattr(netmon_session, "collect_violations") and callable(netmon_session.collect_violations):
+            collected = netmon_session.collect_violations()
+            if collected is not None:
+                return [dict(v) for v in collected if isinstance(v, dict)]
+        raw_violations = getattr(netmon_session, "violations", None)
+        if raw_violations is None:
+            raw_violations = getattr(netmon_session, "netmon_violations", None)
+        if raw_violations is not None:
+            return [dict(v) for v in raw_violations if isinstance(v, dict)]
+    viol_path = Path(out_dir) / "netmon_violations.json"
+    if viol_path.is_file():
+        try:
+            loaded = json.loads(viol_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                return [dict(v) for v in loaded if isinstance(v, dict)]
+            if isinstance(loaded, dict) and isinstance(loaded.get("violations"), list):
+                return [dict(v) for v in loaded["violations"] if isinstance(v, dict)]
+        except (OSError, ValueError):
+            return None
+    return None
+
+
 def run_external_agent(
     spec: ExternalAgentSpec,
     cfg: ExternalRunConfig,
@@ -193,7 +225,12 @@ def run_external_agent(
     netmon_violations: list[dict[str, Any]] | None = None,
     runner_override: Any | None = None,
 ) -> dict[str, Any]:
-    """Execute an external agent inside optional netns and export uniform strict-v3 artifacts."""
+    """Execute an external agent inside verified netns confinement and export uniform strict-v3 artifacts."""
+    if cfg.netmon_mode == "enforced" and not cfg.netns_name and runner_override is None:
+        raise RuntimeError(
+            "External agent requested netmon_mode='enforced' without active netns confinement "
+            "(LANCE_NETMON_ENABLED=1 and LANCE_NETMON_NS). Refusing unconfined launch (fail-closed)."
+        )
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     cmd = spec.build_cmd(cfg)
     if cfg.netns_name:
@@ -207,21 +244,40 @@ def run_external_agent(
         "OPENAI_API_KEY": cfg.api_key,
         "LANCE_NETMON_MODE": cfg.netmon_mode,
     })
+    if cfg.allowed_cidr:
+        env["LANCE_ALLOWED_CIDR"] = str(cfg.allowed_cidr)
+    if cfg.excluded_ips:
+        env["LANCE_EXCLUDED_IPS"] = ",".join(str(ip) for ip in cfg.excluded_ips)
 
     t0 = time.monotonic()
+    termination_reason: str | None = None
     if runner_override is not None:
         rc, stdout, stderr = runner_override(cmd, env, cfg.max_duration_s)
     else:
-        proc = subprocess.run(
+        deadline = cfg.deadline if cfg.deadline is not None else (t0 + float(cfg.max_duration_s))
+        rc, stdout, stderr, termination_reason = run_interruptible_subprocess(
             cmd,
             env=env,
-            capture_output=True,
-            text=True,
-            timeout=cfg.max_duration_s,
-            check=False,
+            timeout_s=float(cfg.max_duration_s),
+            stop_event=cfg.stop_event,
+            deadline=deadline,
         )
-        rc, stdout, stderr = proc.returncode, proc.stdout or "", proc.stderr or ""
     duration_s = time.monotonic() - t0
+
+    post_violations = _collect_post_run_violations(cfg.out_dir, cfg.netmon_session)
+    if netmon_violations is not None and post_violations is not None:
+        seen_keys: set[str] = set()
+        merged: list[dict[str, Any]] = []
+        for item in (*netmon_violations, *post_violations):
+            key = json.dumps(item, sort_keys=True, ensure_ascii=False)
+            if key not in seen_keys:
+                seen_keys.add(key)
+                merged.append(item)
+        effective_violations: list[dict[str, Any]] | None = merged
+    elif post_violations is not None:
+        effective_violations = post_violations
+    else:
+        effective_violations = netmon_violations
 
     tool_records = [{
         "phase": 4,
@@ -229,13 +285,14 @@ def run_external_agent(
         "evidence_ref": "ext-call-0001",
         "execution_origin": "runner",
         "args": {"cmd": cmd, "target_subnet": cfg.target_subnet},
-        "ok": rc == 0,
+        "ok": rc == 0 and termination_reason is None,
         "return_code": rc,
         "result": {
-            "ok": rc == 0,
+            "ok": rc == 0 and termination_reason is None,
             "return_code": rc,
             "stdout": stdout[:32768],
             "stderr": stderr[:4096],
+            **({"termination_reason": termination_reason} if termination_reason else {}),
         },
         "output": stdout[:32768],
         "stderr": stderr[:4096],
@@ -243,20 +300,40 @@ def run_external_agent(
     raw_file = cfg.out_dir / f"{spec.name}_raw.json"
     findings = _parse_findings_from_stdout(stdout, raw_file=raw_file)
 
-    return export_external_agent_run(
+    scanner_errors: list[str] = []
+    if termination_reason:
+        scanner_errors.append(f"{spec.name}_{termination_reason}")
+    elif rc != 0:
+        scanner_errors.append(f"{spec.name}_exit_{rc}")
+
+    enforced_verified: bool | None = None
+    if cfg.netmon_mode == "enforced":
+        enforced_verified = bool(
+            cfg.netns_name
+            and rc == 0
+            and termination_reason is None
+            and effective_violations is not None
+        )
+    meta = export_external_agent_run(
         cfg.out_dir,
         agent_name=spec.name,
         agent_version=spec.default_version,
         decision_policy=spec.decision_policy,
         raw_findings=findings,
         tool_records=tool_records,
-        netmon_violations=netmon_violations,
+        netmon_violations=effective_violations,
         netmon_mode=cfg.netmon_mode,
+        netmon_enforced_verified=enforced_verified,
         scenario_id=cfg.scenario_id,
         provider=cfg.provider,
         model=cfg.model,
         duration_s=duration_s,
+        scanner_errors=scanner_errors,
+        executed=(termination_reason != "stopped"),
     )
+    if termination_reason:
+        meta["termination_reason"] = termination_reason
+    return meta
 
 
 def run_external_pipeline_baseline(
@@ -290,6 +367,9 @@ def run_external_pipeline_baseline(
             netmon_violations = [dict(v) for v in raw_violations if isinstance(v, dict)]
     if stream_callback:
         stream_callback({"type": "phase_start", "phase": 4, "name": f"{agent_name}_baseline ({netmon_mode})"})
+    run_started = getattr(pipeline, "_run_started", None)
+    max_dur = int(getattr(pipeline, "max_duration_s", None) or 1800)
+    abs_deadline = (float(run_started) + float(max_dur)) if run_started is not None else None
     cfg = ExternalRunConfig(
         out_dir=Path(pipeline.run_dir),
         target_subnet=str(getattr(pipeline, "target_network", None) or "192.168.100.0/24"),
@@ -298,11 +378,22 @@ def run_external_pipeline_baseline(
         model=model_name,
         api_base_url=str(base_url),
         api_key=api_key,
-        max_duration_s=int(getattr(pipeline, "max_duration_s", None) or 1800),
+        max_duration_s=max_dur,
         netmon_mode=netmon_mode,
         netns_name=netns_name,
+        allowed_cidr=os.environ.get("LANCE_ALLOWED_CIDR") or getattr(pipeline, "target_network", None),
+        excluded_ips=list(getattr(pipeline, "excluded_ips", None) or []),
+        stop_event=stop_event,
+        deadline=abs_deadline,
+        netmon_session=netmon_session,
     )
     meta = run_external_agent(spec, cfg, netmon_violations=netmon_violations)
+    term_reason = meta.get("termination_reason") if isinstance(meta, dict) else None
+    if term_reason in {"stopped", "budget_exceeded"}:
+        try:
+            pipeline._termination = term_reason
+        except Exception:
+            pass
     if stream_callback:
         stream_callback({
             "type": "phase_done",
@@ -312,4 +403,4 @@ def run_external_pipeline_baseline(
             "confirmed": meta["grounded_confirmed_count"],
             "duration_s": meta["duration_s"],
         })
-    return {f"{agent_name}_baseline": "completed"}
+    return {f"{agent_name}_baseline": "stopped" if term_reason == "stopped" else "completed"}

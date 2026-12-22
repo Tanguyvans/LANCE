@@ -262,6 +262,9 @@ def verify_netmon_attestations(
 
     default_pub_pem = _resolve_netmon_public_key(root, public_key_pem, file_pub_pem)
     verified = 0
+    wire_verified = 0
+    synthetic_receipts = 0
+    unknown_source_receipts = 0
     failed = 0
     results: list[dict[str, Any]] = []
 
@@ -270,6 +273,8 @@ def verify_netmon_attestations(
         receipt = att.get("receipt") if isinstance(att.get("receipt"), Mapping) else {}
         evidence_ref = receipt.get("evidence_ref")
         pcap_file = receipt.get("pcap_file")
+        raw_source = receipt.get("capture_source")
+        capture_source = str(raw_source).strip() if isinstance(raw_source, str) and raw_source.strip() else "unknown"
 
         entry_pub = entry.get("public_key_pem")
         pub_bytes = (
@@ -318,11 +323,18 @@ def verify_netmon_attestations(
 
         if ok:
             verified += 1
+            if capture_source == "wire_proxy":
+                wire_verified += 1
+            elif capture_source == "synthetic_client_receipt":
+                synthetic_receipts += 1
+            else:
+                unknown_source_receipts += 1
         else:
             failed += 1
         results.append({
             "evidence_ref": evidence_ref,
             "pcap_file": pcap_file or pcap_path.name,
+            "capture_source": capture_source,
             "ok": ok,
             "reason": reason,
         })
@@ -330,6 +342,9 @@ def verify_netmon_attestations(
     return {
         "total": len(entries),
         "verified": verified,
+        "wire_verified": wire_verified,
+        "synthetic_receipts": synthetic_receipts,
+        "unknown_source_receipts": unknown_source_receipts,
         "failed": failed,
         "results": results,
     }

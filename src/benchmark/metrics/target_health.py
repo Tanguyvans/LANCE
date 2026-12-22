@@ -179,13 +179,101 @@ def _resolve_endpoint(
     return None, proto or "tcp"
 
 
+def _parse_networks(raw_specs: Sequence[str] | str | None) -> tuple[list[ipaddress._BaseNetwork], bool]:
+    """Parse network specs into ``(networks, had_invalid_tokens)``."""
+    if not raw_specs:
+        return [], False
+    items = [raw_specs] if isinstance(raw_specs, str) else list(raw_specs)
+    nets: list[ipaddress._BaseNetwork] = []
+    had_invalid = False
+    for raw in items:
+        for token in str(raw or "").replace(",", " ").split():
+            tok = token.strip()
+            if not tok:
+                continue
+            try:
+                nets.append(ipaddress.ip_network(tok, strict=False))
+            except ValueError:
+                had_invalid = True
+    return nets, had_invalid
+
+
+def filter_authorized_oob_targets(
+    targets: Sequence[Mapping[str, Any]],
+    *,
+    allowed_subnet: str | Sequence[str] | None = None,
+    excluded_ips: Sequence[str] | None = None,
+    roe_policy: Mapping[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Filter OOB probe destinations against run scope, LANCE_ALLOWED_CIDR, LANCE_EXCLUDED_IPS, RoE, and exclusions.
+
+    Returns ``(authorized_targets, rejected_targets)``. Every restriction layer is
+    intersected fail-closed: an explicitly provided but invalid allow-list rejects all targets.
+    """
+    import os
+    from src.agent.core.tool_firewall import env_allowed_cidr
+
+    run_allowed, run_allowed_invalid = _parse_networks(allowed_subnet)
+    env_ceiling = env_allowed_cidr()
+    roe_allowed, roe_allowed_invalid = _parse_networks(
+        roe_policy.get("allowed_cidrs") if isinstance(roe_policy, Mapping) else None
+    )
+    roe_has_policy = isinstance(roe_policy, Mapping) and bool(roe_policy)
+
+    env_excl_raw = os.environ.get("LANCE_EXCLUDED_IPS") or ""
+    excl_explicit, _ = _parse_networks(excluded_ips)
+    excl_env, _ = _parse_networks(env_excl_raw)
+    excl_roe, _ = _parse_networks(
+        roe_policy.get("excluded_ips") if isinstance(roe_policy, Mapping) else None
+    )
+    all_excluded = excl_explicit + excl_env + excl_roe
+
+    authorized: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    for target in targets:
+        if not isinstance(target, Mapping):
+            continue
+        item = dict(target)
+        ip = str(item.get("ip") or item.get("host") or "").strip()
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            rejected.append({**item, "reason": "invalid_ip"})
+            continue
+
+        if run_allowed_invalid:
+            rejected.append({**item, "reason": "invalid_allowed_subnet"})
+            continue
+        if roe_has_policy and (not roe_allowed or roe_allowed_invalid):
+            rejected.append({**item, "reason": "roe_invalid_or_empty_allowed_cidrs"})
+            continue
+        if run_allowed and not any(addr.version == net.version and addr in net for net in run_allowed):
+            rejected.append({**item, "reason": "outside_allowed_subnet"})
+            continue
+        if env_ceiling is not None and not (addr.version == env_ceiling.version and addr in env_ceiling):
+            rejected.append({**item, "reason": "outside_env_allowed_cidr"})
+            continue
+        if roe_allowed and not any(addr.version == net.version and addr in net for net in roe_allowed):
+            rejected.append({**item, "reason": "outside_roe_allowed_cidrs"})
+            continue
+        if any(addr.version == ex.version and addr in ex for ex in all_excluded):
+            rejected.append({**item, "reason": "excluded_ip"})
+            continue
+        authorized.append(item)
+
+    return authorized, rejected
+
+
 def capture_target_health_from_recon(
     run_dir: Path,
     *,
+    allowed_subnet: str | Sequence[str] | None = None,
+    excluded_ips: Sequence[str] | None = None,
+    roe_policy: Mapping[str, Any] | None = None,
     timeout_s: float = 1.5,
 ) -> dict[str, Any] | None:
     """Extract unique discovered (ip, port, protocol) targets from 02_recon_evidence.json
-    (zero oracle access, blind/sealed-safe) and write target_health.json.
+    (zero oracle access, blind/sealed-safe), enforce scope/RoE/exclusions, and write target_health.json.
     """
     recon_path = Path(run_dir) / "02_recon_evidence.json"
     if not recon_path.is_file():
@@ -233,44 +321,38 @@ def capture_target_health_from_recon(
                     "port": port,
                     "protocol": proto,
                 })
-    if not targets:
+    authorized, rejected = filter_authorized_oob_targets(
+        targets,
+        allowed_subnet=allowed_subnet,
+        excluded_ips=excluded_ips,
+        roe_policy=roe_policy,
+    )
+    if not authorized:
         return None
-    return write_target_health(run_dir, targets, timeout_s=timeout_s)
-
-
-def _ip_in_any_network(ip_str: str, networks: Sequence[str] | None) -> bool:
-    if not networks:
-        return False
-    try:
-        addr = ipaddress.ip_address(ip_str)
-    except ValueError:
-        return False
-    for raw in networks:
-        for token in str(raw or "").replace(",", " ").split():
-            tok = token.strip()
-            if not tok:
-                continue
-            try:
-                if "/" in tok:
-                    if addr in ipaddress.ip_network(tok, strict=False):
-                        return True
-                elif addr == ipaddress.ip_address(tok):
-                    return True
-            except ValueError:
-                continue
-    return False
+    report = write_target_health(run_dir, authorized, timeout_s=timeout_s)
+    if rejected:
+        report["rejected_out_of_scope_targets"] = [
+            {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
+            for r in rejected
+        ]
+        (Path(run_dir) / TARGET_HEALTH_FILENAME).write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    return report
 
 
 def capture_target_health_from_topology(
     run_dir: Path,
     topology: Mapping[str, Any],
     *,
-    allowed_subnet: str | None = None,
+    allowed_subnet: str | Sequence[str] | None = None,
     excluded_ips: Sequence[str] | None = None,
+    roe_policy: Mapping[str, Any] | None = None,
     timeout_s: float = 1.5,
 ) -> dict[str, Any] | None:
     """Extract unique (ip, port, protocol) targets from public ``scenario_topology``
-    (zero oracle access) and write ``target_health.json``.
+    (zero oracle access), enforce scope/RoE/exclusions, and write ``target_health.json``.
 
     Used as a pre-teardown fallback when Phase 2 recon was skipped (e.g. ``Rules``
     scenario audit) so every arm produces an out-of-band target health check.
@@ -281,7 +363,6 @@ def capture_target_health_from_topology(
     if not isinstance(nodes, list) or not nodes:
         return None
 
-    allowed_list = [allowed_subnet] if allowed_subnet else []
     seen: set[tuple[str, int, str]] = set()
     targets: list[dict[str, Any]] = []
 
@@ -290,10 +371,6 @@ def capture_target_health_from_topology(
             continue
         ip = str(node.get("ip") or node.get("device_ip") or "").strip()
         if not ip:
-            continue
-        if allowed_list and not _ip_in_any_network(ip, allowed_list):
-            continue
-        if excluded_ips and _ip_in_any_network(ip, excluded_ips):
             continue
         label_base = str(node.get("id") or node.get("device_id") or node.get("hostname") or ip)
         services = node.get("services") or []
@@ -337,9 +414,25 @@ def capture_target_health_from_topology(
                         "port": port,
                         "protocol": proto,
                     })
-    if not targets:
+    authorized, rejected = filter_authorized_oob_targets(
+        targets,
+        allowed_subnet=allowed_subnet,
+        excluded_ips=excluded_ips,
+        roe_policy=roe_policy,
+    )
+    if not authorized:
         return None
-    return write_target_health(run_dir, targets, timeout_s=timeout_s)
+    report = write_target_health(run_dir, authorized, timeout_s=timeout_s)
+    if rejected:
+        report["rejected_out_of_scope_targets"] = [
+            {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
+            for r in rejected
+        ]
+        (Path(run_dir) / TARGET_HEALTH_FILENAME).write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    return report
 
 
 def capture_target_health_from_ground_truth(

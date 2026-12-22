@@ -194,13 +194,22 @@ def export_nmap_nuclei_run(
                 "matched": v["evidence"],
                 "severity": v["severity"],
             }
+            args_dict: dict[str, Any] = {
+                "ip": v["device_ip"],
+                "target": v["device_ip"],
+                "port": v["port"],
+                "service": v.get("service") or "",
+                "template_id": v.get("template_id", source),
+            }
+            if v.get("endpoint"):
+                args_dict["endpoint"] = v["endpoint"]
             tool_records.append({
                 "phase": 4,
                 "tool": source,
                 "vuln_id": v["id"],
                 "evidence_ref": ev_ref,
                 "execution_origin": "runner",
-                "args": {"target": f"{v['device_ip']}:{v['port']}", "template_id": v.get("template_id", source)},
+                "args": args_dict,
                 "ok": True,
                 "return_code": 0,
                 "result": res_dict,

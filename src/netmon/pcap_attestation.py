@@ -68,11 +68,20 @@ def _build_synthetic_ipv4_frame(
 class PcapAttestationWriter:
     """Writes a valid PCAPNG transcript per tool call and signs its SHA-256 receipt."""
 
-    def __init__(self, pcap_path: Path, *, evidence_ref: str, run_id: str, priv_pem: bytes):
+    def __init__(
+        self,
+        pcap_path: Path,
+        *,
+        evidence_ref: str,
+        run_id: str,
+        priv_pem: bytes,
+        capture_source: str = "wire_proxy",
+    ):
         self.pcap_path = Path(pcap_path)
         self.pcap_path.parent.mkdir(parents=True, exist_ok=True)
         self.evidence_ref = evidence_ref
         self.run_id = run_id
+        self.capture_source = str(capture_source).strip() if isinstance(capture_source, str) and capture_source.strip() else "unknown"
         self._priv = serialization.load_pem_private_key(priv_pem, password=None)
         self._packet_count = 0
         self._denied_frames: list[dict[str, Any]] = []
@@ -119,6 +128,7 @@ class PcapAttestationWriter:
             "evidence_ref": self.evidence_ref,
             "pcap_file": self.pcap_path.name,
             "pcap_sha256": pcap_sha256,
+            "capture_source": self.capture_source,
             "packet_count": self._packet_count,
             "denied_count": len(self._denied_frames),
             "denied_frames": self._denied_frames,
