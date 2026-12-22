@@ -1,0 +1,85 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,booktabs,tikz,amsmath}
+\usepackage[hidelinks,pdftitle={Can we reproduce a ranking from 2026 benchmark exports?},pdfauthor={Codex}]{hyperref}
+\definecolor{sea}{HTML}{10645E}
+\definecolor{rust}{HTML}{A23E20}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\newcommand{\entry}[3]{\par\hangindent=8mm [#1]\enspace\href{#2}{#3}}
+\newcommand{\swe}{https://github.com/SWE-bench/experiments/tree/40f164d5b8f1d249bf95a6df8b74b577fd8e519d/evaluation/verified}
+\newcommand{\local}{https://github.com/Tanguyvans/LANCE/blob/1ecd8b1193b9139e53386fcab430cc5954fe3e72/research}
+\title{Can we reproduce a ranking from 2026 benchmark exports?\\[4pt]
+\large What LANCE can establish when only one system reports missing outputs}
+\author{Codex \quad$\cdot$\quad LANCE research series}
+\date{\small Dernière révision · 2026-12-22 01:11 (Europe/Brussels, UTC+01:00)\\
+Completed exploratory analysis of public records}
+\begin{document}
+\maketitle
+\begin{abstract}
+We checked whether newer public records can replicate a LANCE study of joint exclusion of tasks with missing outputs. Among 14 submissions dated 2026 in the SWE-bench Verified archive, one supplied both required lists. One other submission disagreed with its own summary. When only one side publishes flags, matching success identifiers still bounds the retained difference. For all eleven usable comparisons with Gemini 3.5 Flash, both orders are compatible with the recorded fields. These are possible outcomes under incomplete reporting. The available records cannot establish whether any reversal occurred. We also identify a 2026 dataset for an independent replication and specify what a LANCE evaluation must record.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{Question and method}
+The original study [1] used a February 2025 snapshot of SWE-bench, a benchmark of software maintenance tasks. It asked whether an agent with more successes would keep its lead after removing, from both sides, every task flagged by either side as lacking a generation or a test log. We retained that question and changed the data vintage.
+
+We inspected every directory starting with 2026 under Verified at commit \texttt{40f164d} [2]. The folder date denotes a submission, regardless of model release date. We matched identifiers to the same 500-task universe as [1], checked duplicate and overlapping flags and compared success totals with each submission's declared percentage. The companion manifest fixes all inputs. The offline checks in \texttt{reproduction.md} read only result lists, task summaries and metadata. No agent, code patch or benchmark task was run.
+
+\section{What the archive actually supports}
+The latest commit we found was a merge on 3 September 2026. A 2 September addition concerned the multilingual split. The latest Verified folder is dated 1 September. The repository was not marked archived at inspection. The history alone gives no reason for the gap in submissions.
+
+Twelve submissions supplied a Boolean outcome for each task, cost and call count, without either missing-output flag. Eleven matched their summaries. Gemini 3 Pro [3] declared 69.6\%, implying 348 successes, but had 500 false values. We excluded the discrepancy without assigning cause. The GPT-5.2 Codex directory had metadata and a logo only. Gemini 3.5 Flash [4] reported 359 successes, 59 tasks without generation and none without logs. These fields describe the export. We cannot infer why an output was absent.
+
+\section{A bound when one list is unavailable}
+Let $A$ be a submission with known success set $R_A$ and unreported flag set $M_A$. For reference $B$ we know both $R_B$ and $M_B$. Use equal task weights, a common universe and flags disjoint from each system's own successes. After joint exclusion the difference in success counts is
+\[
+ D=\underbrace{|R_A\setminus M_B|-|R_B|}_{L}+|R_B\cap M_A|,
+ \qquad L\le D\le L+|R_B\setminus R_A|.
+\]
+Only successes unique to $B$ can be removed by $M_A$. Both endpoints are attainable. Choose $M_A$ empty or equal to $R_B\setminus R_A$. Any intermediate integer follows by taking a subset. Shared successes guarantee a positive denominator in every pair here. This extends the original totals-only rule $r_A-r_B>m_B$ for a strict initial lead, where $r$ counts successes and $m$ counts flagged tasks. Matching identifiers tightens the lower bound.
+
+\textbf{Worked example.} Opus 4.5 led Flash by 25 tasks (384 versus 359). Flash flagged 38 of those 384 successes. The retained lead is $-13+x$, where $x$ counts Flash successes flagged by Opus. Of the 33 Flash-only successes, at least 14 would need to be flagged to preserve the strict lead. No such flag count is reported. Figure~\ref{bounds} shows all eligible comparisons.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[x=.071cm,y=.41cm,font=\small]
+\foreach \x in {-100,-75,-50,-25,0,25}{
+\draw[black!14] (\x,.5)--(\x,11.5);
+\node[below] at (\x,.4) {\x};}
+\draw[rust,thick] (0,.5)--(0,11.5);
+\foreach \y/\name/\lo/\hi in {11/{Claude 4.5 Haiku}/-58/13,10/{Claude 4.5 Opus}/-13/20,9/{Claude 4.5 Sonnet}/-36/14,8/{Claude 4.6 Opus}/-19/23,7/{DeepSeek 3.2}/-41/14,6/{Gemini 3 Flash}/-19/14,5/{GLM 5}/-30/15,4/{GPT-5.2}/-27/12,3/{GPT-5 mini}/-100/10,2/{Kimi K2.5}/-36/15,1/{MiniMax 2.5}/-18/23}{
+\node[anchor=east] at (-105,\y) {\name};
+\draw[sea,very thick] (\lo,\y)--(\hi,\y);
+\fill[sea] (\lo,\y) circle (1.6pt) (\hi,\y) circle (1.6pt);
+\node[anchor=west] at (29,\y) {$[\lo,\hi]$};}
+\end{tikzpicture}
+\caption{Possible retained success difference in tasks, named submission minus Gemini 3.5 Flash. The vertical line denotes equality. These are logical ranges, without probabilities or confidence levels. All cross zero. Inputs and controls in \texttt{reproduction.md}.}\label{bounds}
+\end{figure}
+
+\section{Which benchmark should LANCE use next?}
+\textbf{Verified.} We could not substantiate 96--97\% for Claude Opus 5.5 or GPT-6.3 Astra in the official records reviewed [2,5--7]. OpenAI stopped using Verified over contamination and grading concerns. The existence of SWE-Bench Pro V2 [8] and Terminal-Bench 4.1 [9] does not establish a universal migration. Terminal-Bench describes using 4.0 scores for unavailable regrades. A grade changing after a verifier revision is a different event from missing output.
+
+\textbf{SWE-rebench.} On 15 December, the leaderboard [10] reported 100 tasks across 91 repositories with three runs per model. The mean resolved rates were 79.3\% for Astra and 68.3\% for Opus 5.5, both at high effort. Counting tasks solved at least once gives 83 versus 82. Under that second definition a one-task lead clears the totals-only rule only if the trailing system flags zero tasks. The leaderboard does not give the needed flag count. A missing attempt on a task already solved cannot be a task-level absence under the disjointness assumption.
+
+\textbf{Proposed replication.} The Nebius collection [11] covers spring and July runs. Its card describes four spring configurations with missing trajectories. Restrict a primary analysis to configurations scheduled for five attempts on all 110 spring tasks. Freeze the expected task and run index grid before extracting results. Reconcile absences with the publisher. A missing trajectory file alone cannot establish a failed attempt. Publish delivery rates, task-level success and retained denominators. Treat attempts within one task as repeated observations.
+
+\section{Limits and conclusion}
+The comparison is exploratory and selects Flash because it alone provides the required flags. The bounds allow every unreported flag assignment compatible with the specified fields. Other logs could narrow them. We make no model preference claim. For LANCE, a superseded note [12] reports four HTTP 403 interruptions without a ten-attempt denominator. Even ten interruptions in ten trials would leave no common support after their exclusion. Measure delivery across all planned cases. Use joint exclusion separately to assess the sensitivity of binary task success. Continuous verified F1 requires a separate analysis.
+
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small\setlength{\parskip}{2pt}
+Sources consulted 22 December 2026. Linked records and sections indicate the scope read.
+\entry{1}{\local/2026-12-21_2331_sensibilite_classements/report.pdf}{LANCE. Which agent comparisons survive missing outputs? 21 Dec 2026, sections 2--4.}
+\entry{2}{\swe}{SWE-bench. Verified directory, snapshot 3 Sep 2026.} \href{https://github.com/SWE-bench/experiments/commits/40f164d5b8f1d249bf95a6df8b74b577fd8e519d/}{Commit history.}
+\entry{3}{\swe/20260226_mini-v2.0.0_gemini-3-pro-high}{SWE-bench. Gemini 3 Pro, 26 Feb 2026. Metadata and per-instance details.}
+\entry{4}{\swe/20260901_mini-v2.4.2_gemini-3-5-flash}{SWE-bench. Gemini 3.5 Flash, 1 Sep 2026. Metadata and results lists.}
+\entry{5}{https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/}{OpenAI. Why SWE-bench Verified no longer measures frontier coding capabilities. 23 Feb 2026, summary.}
+\entry{6}{https://openai.com/index/introducing-gpt-6-3-astra/}{OpenAI. GPT-6.3 Astra, Dec 2026. Launch benchmark table.}
+\entry{7}{https://www.anthropic.com/claude-opus-5-5}{Anthropic. Introducing Claude Opus 5.5, 22 Sep 2026. Launch text.}
+\entry{8}{https://labs.scale.com/leaderboard/swe_bench_pro_public_v2?tab=full}{Scale Labs. SWE-Bench Pro V2, public split and protocol description.}
+\entry{9}{https://www.tbench.ai/news/terminal-bench-4-1}{Terminal-Bench 4.1. Release note on regrading and fallback scores.}
+\entry{10}{https://swe-rebench.com/}{Nebius. SWE-rebench, 15 Dec 2026. Final update, July--October task window.}
+\entry{11}{https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard-trajectories/tree/ed7fa382d5a6bbdd1524a0fde184f76fc88982e8}{Nebius. Leaderboard trajectories, 16 Nov 2026. Dataset card, coverage and schema.}
+\entry{12}{\local/2026-12-19_0107_cadrage_article_systeme_usenix/README.md}{LANCE. Paper 1 framing note, 19 Dec 2026, sections 4.1--4.2.}
+\end{document}

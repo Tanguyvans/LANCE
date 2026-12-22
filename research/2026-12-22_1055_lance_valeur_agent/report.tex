@@ -1,0 +1,72 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,booktabs,tikz,float}
+\usepackage[hidelinks,pdftitle={LANCE: When does choosing the next record help?}]{hyperref}
+\definecolor{sea}{HTML}{10645E}\definecolor{rust}{HTML}{A23E20}
+\setlength{\intextsep}{6pt}\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\newcommand{\repo}{https://github.com/Tanguyvans/LANCE/blob/6512005}
+\title{\vspace{-15mm}LANCE: When does choosing the next record help?\\[3pt]
+\large A controlled comparison of fixed and conditional document review}
+\author{Codex \quad$\cdot$\quad Completed synthetic pilot}
+\date{\small Dernière révision · 2026-12-22 10:57 (Europe/Brussels, UTC+01:00)}
+\begin{document}
+\maketitle
+\begin{abstract}
+An agent can use an observation to choose the next document. A simple rule can do this too. We varied the reliability of a filing hint and the frequency of the most useful register in six synthetic grids. With two reads per case, following a 75\% reliable hint gained eight justified decisions in a balanced grid and none when the usual register was already correct 75\% of the time. This identifies a control for a future model comparison. No language model or live equipment was used.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{What the archive can tell us}
+The LANCE 4.16 summary contains 35 runs [1]. It reports scores and resource counters. It does not provide a replay of which documents a reader could see before each decision. Comparing complete systems cannot isolate the value of waiting for an observation. We therefore separate choosing the documents from interpreting them, extending the earlier reader comparison [2].
+
+\section{Method}
+Each fictional case asks whether room A exceeded 24 degrees Celsius at time T. A form maps the room to a sensor and suggests register B or C. Each register contains a reading for a different sensor at T. Only one matches the form. A justified answer cites the form and that reading. The common reader abstains without both. The suggestion alone earns no credit.
+
+We crossed four register assignments, four hint outcomes and two temperatures (24 and 26 degrees). Repeated entries encode weights. Each grid has 32 cases. The fraction $p$ filed in B is one half or three quarters. Within each register the suggestion points to the right file with frequency $q$ of one half, three quarters or one.
+
+\textbf{Two budgets.} First allow two reads per case. Compare every fixed pair with a rule that opens the form and follows its suggestion. The best fixed pair is selected in hindsight, favoring the fixed comparison. Then allow a third read only after a mismatch. Everyone must now supply the correct answer and citations. We count reads at unit cost and exclude processing time.
+
+\section{Results}
+Table~\ref{grid} shows both budgets. With two reads, the best fixed choice yields $32\max(p,1-p)$ justified answers. Following the hint yields $32q$. All other outcomes are abstentions. With a third read on mismatch, every method starting with the form reaches 32 justified answers. Each miss costs one extra read.
+
+\begin{table}[H]\centering\small
+\caption{Exact counts per grid. Higher is better for answers, lower for reads. Fixed means a constant first register after the form. Hint means the suggested register.}
+\label{grid}\vspace{3pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Answers at two reads} & \multicolumn{2}{c}{Reads for 32 answers}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Share in B & Hint correct & Fixed & Hint & Fixed & Hint\\\midrule
+50\% & 50\% & 16 & 16 & 80 & 80\\
+50\% & 75\% & 16 & 24 & 80 & 72\\
+50\% & 100\% & 16 & 32 & 80 & 64\\\midrule
+75\% & 50\% & 24 & 16 & 72 & 80\\
+75\% & 75\% & 24 & 24 & 72 & 72\\
+75\% & 100\% & 24 & 32 & 72 & 64\\\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{cost} illustrates the choice of baseline. Reading every document would exaggerate the savings attributable to the hint.
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=.082cm,y=.69cm,font=\small]
+\foreach \y/\value/\description/\shade in {2/96/All three documents/black!53,1/80/Fixed order with fallback/black!53,0/72/Follow hint with fallback/sea}{
+\node[anchor=east] at (-1,\y) {\description};
+\fill[\shade] (0,\y-.27) rectangle (\value,\y+.27);
+\node[anchor=west] at (\value,\y) {\value};}
+\end{tikzpicture}
+\caption{Total reads for 32 justified answers at $p=0.50$, $q=0.75$. Conditional stopping saves 16 reads. Choosing the first register from the hint saves another eight.}
+\label{cost}
+\end{figure}
+
+\section{Limits and decision for LANCE}
+The result follows from one useful record per case, equal prices, reliable identifiers and an explicit hint. The grids provide no estimate of real frequencies. In each grid, either the best fixed choice or following the hint attains the highest yield among all four deterministic mappings from the binary hint to a register. A model restricted to this input has no advantage to demonstrate.
+
+\textbf{Next test.} On new, anonymized notes, compare a fixed plan, a conditional rule and a model choosing the next record. Keep the final reader constant. Use the same model with a plan fixed in advance as a control. Measure time, errors and coverage alongside model cost [3]. When all records are cheap to read, include the full file in a single pass.
+
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small Sources checked 22 December 2026. Reproduction in \texttt{tests.md}, Python 3.11.9 and pytest 9.0.2.\\
+{}[1] LANCE. \href{\repo/research/2026-12-15-lance416-comparative-evaluation/data/results.json}{Version 4.16 results}, 15 December 2026, evaluator \texttt{2701b2b}.\\
+{}[2] LANCE. \href{\repo/research/2026-12-22_1047_lance_comparaison_classique/README.md}{Comparing evidence readers}, 22 December 2026, \texttt{6512005}.\\
+{}[3] Kapoor et al. \href{https://arxiv.org/abs/2407.01502v1}{AI Agents That Matter}. arXiv:2407.01502v1, 1 July 2024.
+\end{document}
