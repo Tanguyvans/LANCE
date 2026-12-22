@@ -3152,17 +3152,31 @@ async function openCompare() {
   const diffSummary = driftDiff?.summary;
   const diffSection = diffSummary ? (() => {
     const deltaColor = diffSummary.risk_delta === 'increased' ? '#e74c3c'
-      : diffSummary.risk_delta === 'decreased' ? '#2ecc71' : 'var(--muted)';
+      : diffSummary.risk_delta === 'decreased' ? '#2ecc71'
+      : diffSummary.risk_delta === 'inconclusive' ? '#f39c12' : 'var(--muted)';
     const deltaLabel = diffSummary.risk_delta === 'increased' ? 'Risque en hausse'
-      : diffSummary.risk_delta === 'decreased' ? 'Risque en baisse' : 'Stable';
+      : diffSummary.risk_delta === 'decreased' ? 'Risque en baisse (vérifiée)'
+      : diffSummary.risk_delta === 'inconclusive' ? 'Indéterminé (comparaison incomplète ou non reconfirmée)' : 'Stable';
     const newFindings = Array.isArray(driftDiff.new_confirmed_findings) ? driftDiff.new_confirmed_findings : [];
     const resolvedFindings = Array.isArray(driftDiff.resolved_findings) ? driftDiff.resolved_findings : [];
+    const notReconfirmedCount = diffSummary.findings_not_reconfirmed ?? (Array.isArray(driftDiff.not_reconfirmed_findings) ? driftDiff.not_reconfirmed_findings.length : 0);
+    const inconclusiveCount = diffSummary.findings_inconclusive ?? (Array.isArray(driftDiff.inconclusive_findings) ? driftDiff.inconclusive_findings.length : 0);
+    const identityUncertainCount = diffSummary.findings_identity_uncertain ?? (Array.isArray(driftDiff.identity_uncertain_findings) ? driftDiff.identity_uncertain_findings.length : 0);
+    const unverifiedTotal = notReconfirmedCount + inconclusiveCount + identityUncertainCount;
     const escTargets = Array.isArray(driftDiff.escalation_targets) ? driftDiff.escalation_targets : [];
+    const comparableNote = driftDiff.comparable === false
+      ? `<div class="detail-row"><span class="detail-key">Comparabilité</span><span class="detail-val" style="color:#f39c12">Incomplète (${escapeHtml(driftDiff.baseline_health?.status || '?')} → ${escapeHtml(driftDiff.current_health?.status || '?')})</span></div>`
+      : '';
+    const unverifiedRow = unverifiedTotal > 0
+      ? `<div class="detail-row"><span class="detail-key">Disparitions non prouvées</span><span class="detail-val" style="color:#f39c12">${notReconfirmedCount} non reconfirmées · ${inconclusiveCount} indéterminées · ${identityUncertainCount} identité incertaine</span></div>`
+      : '';
     return `
       <div class="detail-section" style="margin-bottom:14px;padding:10px 12px;border:1px solid var(--border);border-radius:6px">
         <h3 style="margin-top:0">Audit-the-Diff (${escapeHtml(idA)} → ${escapeHtml(idB)})</h3>
         <div class="detail-row"><span class="detail-key">Évolution globale</span><span class="detail-val" style="color:${deltaColor};font-weight:600">${deltaLabel}</span></div>
-        <div class="detail-row"><span class="detail-key">Failles confirmées</span><span class="detail-val">+${diffSummary.findings_added ?? newFindings.length} nouvelles · −${diffSummary.findings_resolved ?? resolvedFindings.length} corrigées</span></div>
+        ${comparableNote}
+        <div class="detail-row"><span class="detail-key">Failles confirmées</span><span class="detail-val">+${diffSummary.findings_added ?? newFindings.length} nouvelles · −${diffSummary.findings_resolved ?? resolvedFindings.length} corrigées (vérifiées)</span></div>
+        ${unverifiedRow}
         <div class="detail-row"><span class="detail-key">Surface réseau</span><span class="detail-val">+${diffSummary.hosts_added ?? 0}/−${diffSummary.hosts_removed ?? 0} hôtes · +${diffSummary.ports_added ?? 0}/−${diffSummary.ports_removed ?? 0} ports</span></div>
         <div class="detail-row"><span class="detail-key">Chemins d'attaque</span><span class="detail-val">+${diffSummary.attack_paths_added ?? 0} nouveaux · −${diffSummary.attack_paths_removed ?? 0} éliminés</span></div>
         ${escTargets.length ? `<div class="detail-row"><span class="detail-key">Cibles à ré-auditer</span><span class="detail-val">${escapeHtml(escTargets.slice(0, 5).map(t => typeof t === 'string' ? t : (t.ip || t.host || '')).filter(Boolean).join(', '))}</span></div>` : ''}
