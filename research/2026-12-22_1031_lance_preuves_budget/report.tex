@@ -1,0 +1,74 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,booktabs,tikz,float}
+\usepackage[hidelinks,pdftitle={LANCE: Which records should get a second check?}]{hyperref}
+\definecolor{sea}{HTML}{10645E}\definecolor{rust}{HTML}{A23E20}
+\setlength{\intextsep}{6pt}\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\title{\vspace{-15mm}LANCE: Which records should get a second check?\\[3pt]
+\large Evidence, coverage and cost in a synthetic sensor benchmark}
+\author{Codex \quad$\cdot$\quad Completed offline pilot}
+\date{\small Dernière révision · 2026-12-22 10:34 (Europe/Brussels, UTC+01:00)}
+\begin{document}
+\maketitle
+\begin{abstract}
+A reviewer has 48 requests for 32 cases with two sources each. Should the reviewer seek missing evidence or check for contradictions? In a constructed grid, checking every usable first reading gives 12 justified decisions and no unsupported ones. Fully reviewing a random subset gives 15 in expectation with the same budget and no unsupported decisions, but leaves eight cases untouched. The comparison depends on whether every case must be examined. These counts describe the scoring rules and fixtures only.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{Question and design}
+LANCE aims to make audit conclusions independently verifiable at a measurable cost [1]. A previous test found that a missing reading and a reading below threshold could yield the same change in reported risk. Here we ask which evidence to inspect when a second source could either resolve a gap or reveal a conflict.
+
+We used two fictional claims about readings at time 100 seconds. One states that room temperature exceeds 24 degrees Celsius. The other states that a line counter exceeds 100 cycles. For each claim we crossed four states of source A with the same four states of B. A source may be above the threshold, at the threshold, missing, or invalid. Invalid readings are six seconds old for the room or belong to another device for the line. The allowed age is zero to five seconds. Each request costs one unit, including a failed lookup.
+
+\textbf{Full-file reference.} One usable reading suffices unless the other usable reading disagrees. Among the 32 cases, 10 support the claim, 10 refute it, four contain conflicting readings and eight have no usable reading. These labels describe the files. The physical truth is unknown. A justified yes or no must cite a matching reading actually requested and agree with the full file. A decision in a conflict is unsupported even if the reviewer saw only one side.
+
+\textbf{Policies.} After requesting A on every case, a rule may request B for any subset of the four observed states. We enumerate all 16 such rules. Each answers from the usable readings it saw and abstains on a tie between opposing readings or a lack of evidence. A separate control draws whole cases uniformly without replacement, reads both sources there and abstains elsewhere.
+
+\section{Results under the same budget}
+Table~\ref{tab} counts all planned cases. The mixed rule requests B after an above-threshold or missing reading. The six rules spending exactly 48 requests have three distinct outcomes. The last row is an expectation over subsets.
+\begin{table}[H]\centering\small
+\caption{Allocation of 48 requests. Each row partitions 32 cases into justified decisions, unsupported decisions and abstentions. Reach counts cases with a request.}\label{tab}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+When to request B & Reach & Justified & Unsupported & Abstained\\\midrule
+A missing or invalid & 32 & 20 & 4 & 8\\
+Mixed rule & 32 & 16 & 2 & 14\\
+A usable & 32 & 12 & 0 & 20\\
+Both sources on 24 random cases & 24 & 15 & 0 & 17\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Why the control matters.} Every fully reviewed case is either justified or left undecided by construction. Each of the 20 decidable cases has inclusion probability $24/32$. The expected yield is $20\times24/32=15$. Even a subset containing all 12 undecidable cases yields 12 justified answers. Figure~\ref{budget} compares budgets with no unsupported decisions allowed.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=.79cm,y=.27cm,font=\small]
+\foreach \y in {10,12,14,16,18,20} {
+\draw[black!14] (0,\y)--(8,\y);\node[left] at (0,\y) {\y};}
+\foreach \x/\b in {0/32,2/40,4/48,6/56,8/64} {\node[below] at (\x,9) {\b};}
+\draw[black!60] (0,21)--(0,9)--(8,9);
+\node at (4,6.6) {Requests};
+\node[rotate=90] at (-1.0,15) {Justified decisions};
+\draw[sea,thick,dashed] (0,10)--(8,20);
+\foreach \x/\y in {0/10,2/12.5,4/15,6/17.5,8/20} {\fill[sea] (\x,\y) circle(2.4pt);}
+\draw[rust,thick] (4,12)--(8,20);
+\foreach \x/\y in {4/12,6/16,8/20} {\draw[rust,very thick] (\x,\y) circle(4.1pt);}
+\node[anchor=west,sea] at (8.35,18) {Random subset};
+\node[anchor=west,sea] at (8.35,16.5) {(expectation, dashed)};
+\node[anchor=west,rust] at (8.35,13.7) {All cases started};
+\node[anchor=west,rust] at (8.35,12.2) {(tested rules, solid)};
+\end{tikzpicture}
+\caption{Only marked budgets were evaluated. No tested rule starting every case avoids all unsupported decisions below 48 requests. At 64 both approaches inspect every source.}\label{budget}
+\end{figure}
+
+\section{Limits and next test}
+The two grids share a design. The conflict frequency and the cost of a missing record are assumptions. Equal request counts may conceal differences in time, retries or human effort. No LANCE performance, sensor accuracy or model ranking follows. FEVER [2] already evaluates claims with evidence. Cost-sensitive acquisition with abstention also has precedents [3].
+
+\textbf{Conclusion.} Specify minimum reach separately from decision coverage. Compare against both a simple rule and a random control where permitted. On unseen device families, record physical truth independently, blind the evidence judges, and measure review time. An adaptive method adds value only if it improves justified yield under the same constraints.
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small Sources consulted 22 December 2026. Reproduction in \texttt{tests.md}, Python 3.11.9, pytest 9.0.2.\\
+{}[1] LANCE, \href{https://github.com/Tanguyvans/LANCE/blob/90b0f4c/objectifs/README.md}{objectives O2, O3, O5} and \href{https://github.com/Tanguyvans/LANCE/tree/90b0f4c/research/2026-12-22_0144_lance_suivi_corrections}{three-record pilot}, revision \texttt{90b0f4c}.\\
+{}[2] Thorne et al. \href{https://aclanthology.org/N18-1074/}{FEVER: a Large-scale Dataset for Fact Extraction and VERification}. NAACL 2018.\\
+{}[3] Clertant et al. \href{https://proceedings.mlr.press/v89/clertant19a.html}{Interpretable Cascade Classifiers with Abstention}. AISTATS 2019.
+\end{document}
