@@ -100,6 +100,16 @@ def test_research_metrics_computes_o1_to_o5_from_run_artifacts(tmp_path: Path):
         }),
         encoding="utf-8",
     )
+    (tmp_path / "target_health.json").write_text(
+        json.dumps({
+            "targets_total": 1,
+            "verified_checks": 1,
+            "passed": True,
+            "unreachable_targets": [],
+            "restarted_targets": [],
+        }),
+        encoding="utf-8",
+    )
 
     metrics = compute_research_metrics(tmp_path, evaluation={"true_positives": 2, "false_positives": 0})
     assert metrics["sovereignty"]["local_only"] is True

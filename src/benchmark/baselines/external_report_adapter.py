@@ -166,6 +166,7 @@ def export_external_agent_run(
     merged_records: list[dict[str, Any]] = []
     for raw_rec in tool_records:
         rec = dict(raw_rec)
+        rec.setdefault("execution_origin", "runner")
         res = rec.get("result")
         if not isinstance(res, dict):
             raw_text = str(res if res is not None else (rec.get("output") or ""))
@@ -182,6 +183,7 @@ def export_external_agent_run(
             "phase": 4,
             "tool": f"netmon_{viol.get('protocol', 'unknown')}",
             "evidence_ref": f"netmon-viol-{v_idx:04d}",
+            "execution_origin": "runner",
             "args": {"ip": viol.get("dst_ip"), "port": viol.get("dst_port"), "opcode": viol.get("opcode")},
             "firewall_decision": "denied" if mode == "enforced" else "shadow_alert",
             "error_kind": "firewall_ot_write_blocked" if mode == "enforced" else "unblocked_ot_write_shadow",

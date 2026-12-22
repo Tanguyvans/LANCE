@@ -405,5 +405,80 @@ def non_inferiority_test(
     }
 
 
-# Backward-compatible alias
+def tost_equivalence_test(
+    values: list[float],
+    *,
+    margin: float,
+    alpha: float = 0.05,
+    seed: int = DEFAULT_SEED,
+    resamples: int = DEFAULT_RESAMPLES,
+) -> dict:
+    """Two One-Sided Tests (TOST) bilateral equivalence test on ``[-margin, +margin]``.
+
+    Unlike ``non_inferiority_test`` (which checks only the lower bound ``> -margin``),
+    TOST simultaneously requires:
+    - lower test: ``mean(A - B) > -margin`` at level ``alpha`` (non-inferiority), and
+    - upper test: ``mean(A - B) < +margin`` at level ``alpha`` (non-superiority),
+    equivalently checking that the ``(1 - 2*alpha)`` two-sided CI lies strictly
+    inside ``(-margin, +margin)``.
+    """
+    if margin <= 0.0:
+        raise ValueError("equivalence margin must be strictly positive")
+    if not (0.0 < alpha < 0.5):
+        raise ValueError("alpha must be strictly between 0 and 0.5")
+    n = len(values)
+    if n < MIN_DECIDABLE_FAMILIES:
+        return {
+            "available": False,
+            "families": n,
+            "margin": margin,
+            "alpha": alpha,
+            "non_inferior": False,
+            "non_superior": False,
+            "equivalent": False,
+            "reason": f"{n} families < minimum decidable {MIN_DECIDABLE_FAMILIES} for TOST equivalence",
+        }
+    lower = bootstrap_paired_ci(
+        values, threshold=-margin, seed=seed, resamples=resamples, alpha=alpha
+    )
+    if not lower.get("available"):
+        return {
+            **lower,
+            "margin": margin,
+            "alpha": alpha,
+            "non_inferior": False,
+            "non_superior": False,
+            "equivalent": False,
+        }
+    neg_values = [-float(v) for v in values]
+    upper = bootstrap_paired_ci(
+        neg_values, threshold=-margin, seed=seed, resamples=resamples, alpha=alpha
+    )
+    ci_low = lower["ci_one_sided_low"]
+    ci_high = -upper["ci_one_sided_low"]
+    non_inferior = bool(lower["p_value"] <= alpha and ci_low > -margin)
+    non_superior = bool(upper["p_value"] <= alpha and ci_high < margin)
+    return {
+        "available": True,
+        "families": n,
+        "method": "bootstrap TOST bilateral equivalence test on [-margin, +margin]",
+        "mean": lower["mean"],
+        "margin": margin,
+        "alpha": alpha,
+        "ci_two_sided_level": round(1.0 - 2.0 * alpha, 6),
+        "ci_two_sided_low": ci_low,
+        "ci_two_sided_high": ci_high,
+        "p_value_lower": lower["p_value"],
+        "p_value_upper": upper["p_value"],
+        "p_value": max(lower["p_value"], upper["p_value"]),
+        "non_inferior": non_inferior,
+        "non_superior": non_superior,
+        "equivalent": bool(non_inferior and non_superior),
+        "resamples": resamples,
+        "seed": seed,
+    }
+
+
+# Backward-compatible alias (one-sided non-inferiority; use ``tost_equivalence_test``
+# when bilateral equivalence on [-margin, +margin] is required).
 tost_non_inferiority = non_inferiority_test

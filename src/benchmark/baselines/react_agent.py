@@ -13,9 +13,11 @@ import logging
 import re
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from src.agent.core import runtime
+from src.agent.core.tool_firewall import evaluate_tool_firewall
 from src.agent.tools.runtime import tool_stop_context
 from src.benchmark.metric_contract import (
     EVIDENCE_CONTRACT_VERSION,
@@ -241,10 +243,12 @@ def _build_react_tools(
     max_total_tokens: int | None = None,
     stop_event: Any = None,
     tracker: Any = None,
+    pipeline: Any = None,
 ) -> list[dict[str, Any]]:
-    """Wrap standard LANCE recon tools with JSONL provenance logging + terminal submit tool."""
+    """Wrap standard LANCE recon tools with firewall enforcement, JSONL provenance + terminal submit tool."""
     call_counter = {"n": 0}
     excluded = list(excluded_ips or [])
+    fw_run = pipeline if pipeline is not None else SimpleNamespace(excluded_ips=excluded, context={})
     wrapped: list[dict[str, Any]] = []
 
     by_name = {t["name"]: t for t in runtime.TOOL_GROUPS.get("recon", [])}
@@ -266,6 +270,34 @@ def _build_react_tools(
                 for ip_hit in _extract_target_ips(kwargs):
                     if _is_excluded(ip_hit, excluded):
                         return f"Error: target {ip_hit} is excluded from authorized scope"
+                if tool_name == "python_exec":
+                    refusal = {
+                        "ok": False,
+                        "firewall_decision": "denied",
+                        "error_kind": "unverifiable_execution_scope",
+                        "error": (
+                            "Free Python has no verifiable network/filesystem scope. "
+                            "Use structured tools; isolated execution is required for arbitrary scripts."
+                        ),
+                    }
+                else:
+                    refusal = evaluate_tool_firewall(fw_run, tool_name, kwargs, phase="4")
+                if refusal is not None:
+                    call_counter["n"] += 1
+                    ev_ref = f"react-call-{call_counter['n']:04d}"
+                    refusal_str = json.dumps(refusal, ensure_ascii=False)
+                    tool_records.append({
+                        "phase": 4,
+                        "tool": tool_name,
+                        "evidence_ref": ev_ref,
+                        "execution_origin": "runner",
+                        "args": kwargs,
+                        "ok": False,
+                        "return_code": 1,
+                        "result": refusal,
+                        "output": refusal_str,
+                    })
+                    return f"[evidence_ref={ev_ref}]\n{refusal_str}"
                 call_counter["n"] += 1
                 ev_ref = f"react-call-{call_counter['n']:04d}"
                 t_start = time.monotonic()
@@ -279,7 +311,7 @@ def _build_react_tools(
                 out_str = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)
                 if tracker is not None and hasattr(tracker, "record_execution"):
                     try:
-                        tracker.record_execution(tool_name, duration_s=elapsed, success=ok)
+                        tracker.record_execution(t_start, elapsed, error=not ok)
                     except Exception:
                         pass
                 safe_out = _safe_record_payload(out_str)
@@ -287,6 +319,7 @@ def _build_react_tools(
                     "phase": 4,
                     "tool": tool_name,
                     "evidence_ref": ev_ref,
+                    "execution_origin": "runner",
                     "args": kwargs,
                     "ok": bool(ok),
                     "return_code": 0 if ok else 1,
@@ -447,6 +480,7 @@ def run_react_baseline(
         max_total_tokens=effective_token_cap,
         stop_event=stop_event,
         tracker=tracker,
+        pipeline=pipeline,
     )
     user_prompt = _build_user_prompt(pipeline)
     deadline = time.monotonic() + float(getattr(pipeline, "max_duration_s", None) or max_duration_s)

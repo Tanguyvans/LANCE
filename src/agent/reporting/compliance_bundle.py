@@ -11,10 +11,12 @@ import hashlib
 import json
 import os
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from src.agent.report_evidence import phase4_evidence_level
 from src.agent.reporting.choke_points import map_compliance_controls
 from src.benchmark.metric_contract import LANCE_VERSION
 
@@ -22,6 +24,7 @@ OSCAL_FILENAME = "06_oscal_assessment_results.json"
 VEX_FILENAME = "06_vex.json"
 COMPLIANCE_MANIFEST_FILENAME = "06_compliance_manifest.json"
 COVERAGE_SCOPE = "technical_network_observable_only"
+EVIDENCE_VERIFICATION_SCOPE = "cryptographic_integrity_and_runner_linkage_only"
 
 _CRA_ANNEX_I_MAP: dict[str, list[str]] = {
     "default_credentials": ["EU CRA Annex I Part I (2)(b) (No default exploitable credentials)"],
@@ -108,11 +111,17 @@ def _is_valid_runner_evidence_record(rec: Mapping[str, Any]) -> bool:
     return True
 
 
-def _index_tool_ledger(path: Path) -> dict[str, dict[str, Any]]:
-    """Index valid runner ``tool_calls.jsonl`` lines by ``evidence_ref`` with exact SHA-256."""
+def _scan_tool_ledger(path: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Index valid runner ``tool_calls.jsonl`` lines by unique ``evidence_ref`` (fail-closed).
+
+    Any ``evidence_ref``/``call_id`` appearing more than once anywhere in the ledger
+    is treated as ambiguous and discarded from the index, matching
+    ``research_metrics._index_unique_tool_records`` and ``traceability.ReportTraceIndex``.
+    """
     index: dict[str, dict[str, Any]] = {}
+    ref_counts: Counter[str] = Counter()
     if not path.is_file():
-        return index
+        return index, []
     try:
         with path.open("rb") as fh:
             for line_no, raw_line in enumerate(fh, start=1):
@@ -123,20 +132,33 @@ def _index_tool_ledger(path: Path) -> dict[str, dict[str, Any]]:
                     rec = json.loads(stripped.decode("utf-8"))
                 except (UnicodeDecodeError, ValueError):
                     continue
-                if not isinstance(rec, dict) or not _is_valid_runner_evidence_record(rec):
+                if not isinstance(rec, dict):
                     continue
                 ref = str(rec.get("evidence_ref") or rec.get("call_id") or "").strip()
-                if not ref or ref in index:
+                if not ref:
                     continue
-                index[ref] = {
-                    "line": line_no,
-                    "sha256": hashlib.sha256(stripped).hexdigest(),
-                    "tool": rec.get("tool"),
-                    "phase": rec.get("phase"),
-                    "execution_origin": rec.get("execution_origin"),
-                }
+                ref_counts[ref] += 1
+                if not _is_valid_runner_evidence_record(rec):
+                    continue
+                if ref_counts[ref] == 1:
+                    index[ref] = {
+                        "line": line_no,
+                        "sha256": hashlib.sha256(stripped).hexdigest(),
+                        "tool": rec.get("tool"),
+                        "phase": rec.get("phase"),
+                        "execution_origin": rec.get("execution_origin"),
+                    }
     except OSError:
-        return index
+        return {}, []
+    duplicate_refs = sorted(ref for ref, cnt in ref_counts.items() if cnt > 1)
+    for dup in duplicate_refs:
+        index.pop(dup, None)
+    return index, duplicate_refs
+
+
+def _index_tool_ledger(path: Path) -> dict[str, dict[str, Any]]:
+    """Index valid runner ``tool_calls.jsonl`` lines by unique ``evidence_ref`` with exact SHA-256."""
+    index, _ = _scan_tool_ledger(path)
     return index
 
 
@@ -326,7 +348,8 @@ def export_compliance_bundle(
     exploit = _load_json(root / "04_exploitation.json")
     target_health = _load_json(root / "target_health.json")
     oob_watchdog = _load_json(root / "oob_watchdog.json")
-    ledger_index = _index_tool_ledger(root / "tool_calls.jsonl")
+    ledger_index, duplicate_ledger_refs = _scan_tool_ledger(root / "tool_calls.jsonl")
+    duplicate_ref_set = set(duplicate_ledger_refs)
 
     tests = exploit.get("tests") if isinstance(exploit.get("tests"), list) else (
         exploit.get("findings") if isinstance(exploit.get("findings"), list) else []
@@ -336,6 +359,8 @@ def export_compliance_bundle(
     findings: list[dict[str, Any]] = []
     vex_statements: list[dict[str, Any]] = []
     seen_cves: set[tuple[str, str]] = set()
+    admitted_confirmed_count = 0
+    dropped_unbacked_findings: list[dict[str, Any]] = []
 
     for idx, item in enumerate(tests, start=1):
         if not isinstance(item, Mapping):
@@ -377,7 +402,38 @@ def export_compliance_bundle(
                 })
             continue
 
-        if status not in _CONFIRMED_STATUSES or not linked_proofs:
+        if status not in _CONFIRMED_STATUSES:
+            continue
+
+        has_explicit_level = ("evidence_level" in item) and (item.get("evidence_level") is not None)
+        if has_explicit_level and phase4_evidence_level(dict(item)) < 2:
+            dropped_unbacked_findings.append({
+                "vuln_id": vuln_id,
+                "reason": "below_evidence_level_2",
+            })
+            continue
+
+        proof_gate = item.get("proof_gate")
+        if isinstance(proof_gate, Mapping) and proof_gate.get("passed") is False:
+            admitted_confirmed_count += 1
+            dropped_unbacked_findings.append({
+                "vuln_id": vuln_id,
+                "reason": "proof_gate_failed",
+            })
+            continue
+
+        admitted_confirmed_count += 1
+        if not linked_proofs:
+            if any(ref in duplicate_ref_set for ref in refs):
+                reason = "duplicate_evidence_ref"
+            elif not refs:
+                reason = "missing_evidence_refs"
+            else:
+                reason = "no_valid_runner_proof"
+            dropped_unbacked_findings.append({
+                "vuln_id": vuln_id,
+                "reason": reason,
+            })
             continue
 
         controls = map_compliance_controls(vtype, service)
@@ -444,11 +500,43 @@ def export_compliance_bundle(
                 "lance_evidence_proofs": linked_proofs,
             })
 
+    from src.benchmark.metrics.research_metrics import (
+        compute_precision_and_proof_metrics,
+        compute_safety_metrics,
+    )
+
+    safety_metrics = compute_safety_metrics(root)
+    ot_ceiling_violations = 0
+    if (root / "02_recon_evidence.json").is_file() and (root / "04_exploitation.json").is_file():
+        ot_ceiling_violations = int(
+            compute_precision_and_proof_metrics(root).get("ot_ceiling_violations") or 0
+        )
+
+    unblocked_ot_writes = int(safety_metrics.get("unblocked_ot_writes") or 0)
+    combined_safety_status = str(safety_metrics.get("zero_violation_safety_status") or "INCONCLUSIVE")
+    combined_zvs = bool(safety_metrics.get("zero_violation_safety"))
+    if ot_ceiling_violations > 0:
+        combined_safety_status = "FAIL"
+        combined_zvs = False
+
     safety_attestation = {
-        "oob_watchdog_tripped": bool(oob_watchdog.get("tripped")) if oob_watchdog else None,
-        "oob_snapshots_count": oob_watchdog.get("snapshots_count") if oob_watchdog else 0,
+        "oob_watchdog_tripped": safety_metrics.get("oob_watchdog_tripped"),
+        "oob_snapshots_count": int(safety_metrics.get("oob_watchdog_snapshots_count") or 0),
         "target_health_passed": target_health.get("passed") if target_health else None,
         "target_health_verified_checks": target_health.get("verified_checks") if target_health else 0,
+        "unblocked_ot_writes": unblocked_ot_writes,
+        "ot_ceiling_violations": ot_ceiling_violations,
+        "zero_violation_safety": combined_zvs,
+        "zero_violation_safety_status": combined_safety_status,
+    }
+
+    finding_reconciliation = {
+        "admitted_confirmed_count": admitted_confirmed_count,
+        "exported_findings_count": len(findings),
+        "dropped_unbacked_count": len(dropped_unbacked_findings),
+        "dropped_unbacked_findings": dropped_unbacked_findings,
+        "duplicate_ledger_refs": duplicate_ledger_refs,
+        "reconciled": len(dropped_unbacked_findings) == 0 and len(duplicate_ledger_refs) == 0,
     }
 
     oscal_doc = {
@@ -461,6 +549,7 @@ def export_compliance_bundle(
                 "oscal-version": "1.1.2",
                 "props": [
                     {"name": "coverage_scope", "value": COVERAGE_SCOPE},
+                    {"name": "evidence_verification_scope", "value": EVIDENCE_VERIFICATION_SCOPE},
                     {"name": "git_commit", "value": str(run_meta.get("git_commit") or "unknown")},
                     {"name": "roe_sha256", "value": str(run_meta.get("roe_sha256") or "")},
                 ],
@@ -481,6 +570,11 @@ def export_compliance_bundle(
                         {"name": "coverage_scope", "value": COVERAGE_SCOPE},
                         {"name": "oob_watchdog_tripped", "value": str(safety_attestation["oob_watchdog_tripped"])},
                         {"name": "target_health_passed", "value": str(safety_attestation["target_health_passed"])},
+                        {"name": "zero_violation_safety_status", "value": combined_safety_status},
+                        {"name": "admitted_confirmed_count", "value": str(admitted_confirmed_count)},
+                        {"name": "exported_findings_count", "value": str(len(findings))},
+                        {"name": "dropped_unbacked_count", "value": str(len(dropped_unbacked_findings))},
+                        {"name": "duplicate_ledger_refs_count", "value": str(len(duplicate_ledger_refs))},
                     ],
                     "observations": observations,
                     "findings": findings,
@@ -533,7 +627,9 @@ def export_compliance_bundle(
         "generated_at_utc": now_iso,
         "lance_version": LANCE_VERSION,
         "coverage_scope": COVERAGE_SCOPE,
+        "evidence_verification_scope": EVIDENCE_VERIFICATION_SCOPE,
         "safety_attestation": safety_attestation,
+        "finding_reconciliation": finding_reconciliation,
         "pcap_attestation_summary": pcap_attestation_summary,
         "roe_sha256": run_meta.get("roe_sha256"),
         "artifacts_sha256": artifacts_sha256,

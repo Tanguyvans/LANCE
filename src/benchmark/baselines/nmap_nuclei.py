@@ -154,7 +154,10 @@ def export_nmap_nuclei_run(
         vulns.extend(extra_vulns)
 
     tests: list[dict[str, Any]] = []
-    tool_records: list[dict[str, Any]] = list(extra_tool_records or [])
+    tool_records: list[dict[str, Any]] = [
+        {"execution_origin": "runner", **dict(r)}
+        for r in (extra_tool_records or [])
+    ]
     for idx, v in enumerate(vulns, start=1):
         source = str(v.get("source_tool") or "nuclei")
         ev_ref = str(v.get("evidence_ref") or f"{source}-{idx:04d}")
@@ -196,6 +199,7 @@ def export_nmap_nuclei_run(
                 "tool": source,
                 "vuln_id": v["id"],
                 "evidence_ref": ev_ref,
+                "execution_origin": "runner",
                 "args": {"target": f"{v['device_ip']}:{v['port']}", "template_id": v.get("template_id", source)},
                 "ok": True,
                 "return_code": 0,

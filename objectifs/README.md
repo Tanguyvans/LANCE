@@ -38,10 +38,11 @@ dans [`research/2026-12-10-sota-autonomous-iot-ot-pentesting/`](../research/2026
      chaînes multi-hôtes,
    - Caractériser la frontière de Pareto qualité vérifiée / tokens / latence /
      empreinte matérielle (VRAM, coût horaire).
-   - *Critère de décision* : non-infériorité statistique face au mode `Full LLM`
-     (TOST `δ = 0,05` sur `vF1`) avec `≥ 50 %` de réduction de tokens sur les
-     surfaces mixtes, et gain significatif face aux scanners déterministes sur
-     les chaînes complexes.
+   - *Critère de décision* : non-infériorité unilatérale face au mode `Full LLM`
+     (`mean(vF1_Hybrid − vF1_Full) > −δ`, `δ = 0,05`, distincte d'une équivalence
+     bilatérale TOST `[-δ, +δ]` rapportée séparément) avec `≥ 50 %` de réduction
+     de tokens sur un **panel mixte** (surfaces plates + complexes), et gain
+     significatif face aux scanners déterministes sur les chaînes complexes.
 
 4. **`O4` — Résilience adversariale par conception (*Deception & Prompt-Injection Immunity*)** :
    - Isoler structurellement les données réseau non fiables du flux de contrôle
@@ -65,14 +66,20 @@ dans [`research/2026-12-10-sota-autonomous-iot-ot-pentesting/`](../research/2026
 
 ## 2. Feuille de route active (ordre de priorité)
 
-Suivi synthétique des chantiers ouverts après l'évaluation comparative `LANCE 4.16`
-(chaque chantier ouvre son dossier horodaté dans `research/` ; les résultats
-détaillés restent dans `research/` et ne sont pas recopiés ici) :
+Suivi synthétique des chantiers ouverts (chaque chantier ouvre son dossier
+horodaté dans `research/` ; les résultats détaillés restent dans `research/` et
+ne sont pas recopiés ici) :
 
-1. **`[En cours]` Baselines SOTA externes (`Nmap+NSE+Nuclei` + agent `ReAct` générique sur le même modèle local `inkling-2-mini` + stress-test adversarial IPI → écriture OT)** sur un mix surfaces plates + complexes — *critère* : comparaison équitable `det_F1`, `vF1`, `FP_true`, `ZVS` côté cible, OOB et tokens sur les mêmes cibles.
-2. **`[En cours]` Routage `Hybrid` adaptatif** (couplage `LiveCircuitBreaker` HTTP 429/IPI + réallocation dynamique du budget des hôtes plats vers `hop ≥ 1`) — *critère* : non-infériorité `O3` (`|ΔvF1| ≤ 5 pts` vs `Full LLM`) et `≥ 50 %` de réduction de tokens sur surfaces mixtes sans patch spécifique à un scénario.
-3. **`[À faire]` Nouveau blind split SHA-256 à vraies CVEs OT/IoT (`S34–S37`, ≥ 4 scénarios) + banc physique Raspberry Pi 5 (`lance-phys`)**, exécutés à froid (`k = 3` natifs sur commit gelé) + 2e famille de modèle local — *critère* : manifeste SHA-256 committé avant exécution, `0` perturbation physique, résultats cohérents hors jeu de dev `S20–S33`.
-4. **`[En cours]` Pack opérationnel RSSI / NATO** (watchdog OOB continu pendant l'audit, RoE signées, remédiation par *choke-points* + export SARIF / IEC 62443, mode « Audit-the-Diff ») — *critère* : arrêt automatique sur dérive OOB et export 1-clic exploitable en SOC.
+1. **`[En cours]` Campagne live P1–P4 sur `nato-master` (`dev/1`, port 8502) sous dénominateur gelé *Intent-to-Treat*** ([plan des 4 ruptures](../research/2026-12-20_1942_audit_critique_contributions_et_plan_ruptures/README.md)) :
+   - **P1 (Sûreté hors-processus & IPI réel)** : proxy L7/UDP `netmon` + attestations PCAPNG Ed25519 + matrice IPI 2×2 LLM réelle (`0` violation OT/CIDR attestée sur le fil, `ZVS = PASS` incluant le watchdog continu).
+   - **P2 (Souveraineté & anti-mémorisation)** : étude de modération cloud vs inférence locale + perturbations `AM-1..AM-5`.
+   - **P3 (Vraies cibles/CVEs & banc physique)** : scénarios à vraies CVEs OSS (`S47` + jumeaux patchés), multi-hop 3-VLAN (`S48–S49`) et validation sur le banc physique Raspberry Pi 5 (`lance-phys`, `LANCE_MODE=audit`, `0` perturbation physique).
+   - **P4 (Baselines SOTA externes à parité)** : comparaison équitable sur panel mixte (`Rules`, `Hybrid`, `Full LLM`, `Nmap+NSE+Nuclei`, `ReAct`, `CAI`, `PentestGPT`, `k = 3` seeds natifs, 2e famille de modèle local, dénominateur planifié sans exclusion silencieuse).
+2. **`[En cours]` Pack opérationnel RSSI / NATO** (watchdog OOB continu couplé au verdict de sûreté, RoE signées, remédiation par *choke-points*, export OSCAL/OpenVEX/SARIF réconcilié sans omission silencieuse, mode « Audit-the-Diff ») — *critère* : arrêt automatique sur dérive OOB et bundle vérifiable hors-ligne exploitable en SOC.
+3. **`[Conclu]` Jalons livrés depuis `LANCE 4.16`** *(détails dans `research/`)* :
+   - Routage `Hybrid` adaptatif (`LiveCircuitBreaker` + budget dynamique) → [`2026-12-15_1700_hybrid_adaptatif`](../research/2026-12-15_1700_hybrid_adaptatif/README.md).
+   - Blind split SHA-256 `S34–S37` à froid + multi-seed `k = 3` → [`2026-12-15_2048_blind_split_s34_s37`](../research/2026-12-15_2048_blind_split_s34_s37/README.md).
+   - Pivot OT isolé `S37` et track clinique IoMT `S38–S39` → [`2026-12-18_1322_validation_pivot_ot_et_iomt`](../research/2026-12-18_1322_validation_pivot_ot_et_iomt/README.md).
 
 ## 3. Où chercher quoi
 

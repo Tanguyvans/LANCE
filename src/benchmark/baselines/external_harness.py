@@ -227,6 +227,7 @@ def run_external_agent(
         "phase": 4,
         "tool": spec.name,
         "evidence_ref": "ext-call-0001",
+        "execution_origin": "runner",
         "args": {"cmd": cmd, "target_subnet": cfg.target_subnet},
         "ok": rc == 0,
         "return_code": rc,

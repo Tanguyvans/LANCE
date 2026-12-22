@@ -1039,7 +1039,8 @@ def evaluate_tool_firewall(
         scope_refusal = _intrusion_scope_violation(
             name,
             scope_args,
-            (getattr(run, "context", None) or {}).get("target_subnet", ""),
+            (getattr(run, "context", None) or {}).get("target_subnet")
+            or getattr(run, "target_network", ""),
             excluded_subnets=getattr(run, "excluded_ips", None),
         )
         if scope_refusal is not None:

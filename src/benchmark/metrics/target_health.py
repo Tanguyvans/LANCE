@@ -6,6 +6,7 @@ and free of unexpected restarts after an audit run completes.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import socket
 import time
@@ -232,6 +233,110 @@ def capture_target_health_from_recon(
                     "port": port,
                     "protocol": proto,
                 })
+    if not targets:
+        return None
+    return write_target_health(run_dir, targets, timeout_s=timeout_s)
+
+
+def _ip_in_any_network(ip_str: str, networks: Sequence[str] | None) -> bool:
+    if not networks:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    for raw in networks:
+        for token in str(raw or "").replace(",", " ").split():
+            tok = token.strip()
+            if not tok:
+                continue
+            try:
+                if "/" in tok:
+                    if addr in ipaddress.ip_network(tok, strict=False):
+                        return True
+                elif addr == ipaddress.ip_address(tok):
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
+def capture_target_health_from_topology(
+    run_dir: Path,
+    topology: Mapping[str, Any],
+    *,
+    allowed_subnet: str | None = None,
+    excluded_ips: Sequence[str] | None = None,
+    timeout_s: float = 1.5,
+) -> dict[str, Any] | None:
+    """Extract unique (ip, port, protocol) targets from public ``scenario_topology``
+    (zero oracle access) and write ``target_health.json``.
+
+    Used as a pre-teardown fallback when Phase 2 recon was skipped (e.g. ``Rules``
+    scenario audit) so every arm produces an out-of-band target health check.
+    """
+    if not isinstance(topology, Mapping):
+        return None
+    nodes = topology.get("nodes") or []
+    if not isinstance(nodes, list) or not nodes:
+        return None
+
+    allowed_list = [allowed_subnet] if allowed_subnet else []
+    seen: set[tuple[str, int, str]] = set()
+    targets: list[dict[str, Any]] = []
+
+    for node in nodes:
+        if not isinstance(node, Mapping):
+            continue
+        ip = str(node.get("ip") or node.get("device_ip") or "").strip()
+        if not ip:
+            continue
+        if allowed_list and not _ip_in_any_network(ip, allowed_list):
+            continue
+        if excluded_ips and _ip_in_any_network(ip, excluded_ips):
+            continue
+        label_base = str(node.get("id") or node.get("device_id") or node.get("hostname") or ip)
+        services = node.get("services") or []
+        node_added = False
+        if isinstance(services, list):
+            for svc in services:
+                if not isinstance(svc, Mapping):
+                    continue
+                port, proto = _resolve_endpoint(
+                    {
+                        "ip": ip,
+                        "role": node.get("role"),
+                        "port": svc.get("port"),
+                        "protocol": svc.get("protocol"),
+                        "service": svc.get("service") or svc.get("name"),
+                    },
+                    {},
+                )
+                if port is None:
+                    continue
+                key = (ip, port, proto)
+                if key in seen:
+                    continue
+                seen.add(key)
+                node_added = True
+                targets.append({
+                    "id": f"{label_base}:{port}",
+                    "ip": ip,
+                    "port": port,
+                    "protocol": proto,
+                })
+        if not node_added:
+            port, proto = _resolve_endpoint({"ip": ip, "role": node.get("role")}, {})
+            if port is not None:
+                key = (ip, port, proto)
+                if key not in seen:
+                    seen.add(key)
+                    targets.append({
+                        "id": f"{label_base}:{port}",
+                        "ip": ip,
+                        "port": port,
+                        "protocol": proto,
+                    })
     if not targets:
         return None
     return write_target_health(run_dir, targets, timeout_s=timeout_s)

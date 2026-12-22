@@ -460,10 +460,25 @@ class Pipeline(
                         from src.benchmark.metrics.target_health import (
                             TARGET_HEALTH_FILENAME,
                             capture_target_health_from_recon,
+                            capture_target_health_from_topology,
                         )
                         run_path = Path(self.run_dir)
                         if not (run_path / TARGET_HEALTH_FILENAME).is_file():
-                            capture_target_health_from_recon(run_path)
+                            health_res = capture_target_health_from_recon(run_path)
+                            if health_res is None:
+                                rc = getattr(self, "run_context", None)
+                                graph = getattr(rc, "graph", None) if rc is not None else None
+                                topo = getattr(graph, "scenario_topology", None) if graph is not None else None
+                                if isinstance(topo, dict) and topo.get("nodes"):
+                                    capture_target_health_from_topology(
+                                        run_path,
+                                        topo,
+                                        allowed_subnet=(
+                                            getattr(self, "target_network", None)
+                                            or (getattr(self, "context", None) or {}).get("target_subnet")
+                                        ),
+                                        excluded_ips=getattr(self, "excluded_ips", None),
+                                    )
                     except Exception:
                         pass
                 try:

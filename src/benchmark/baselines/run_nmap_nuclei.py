@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Callable
 
+from src.agent.core.tool_firewall import evaluate_tool_firewall
 from src.benchmark.baselines.nmap_nuclei import export_nmap_nuclei_run
 
 log = logging.getLogger(__name__)
@@ -219,10 +220,30 @@ def run_nmap_nuclei_baseline(
         })
 
     tool_records: list[dict[str, Any]] = []
+    allowed_nmap_targets: list[str] = []
+    for idx_t, tgt in enumerate(targets, start=1):
+        refusal = evaluate_tool_firewall(pipeline, "nmap_scan", {"target": tgt}, phase="2")
+        if refusal is not None:
+            refusal_str = json.dumps(refusal, ensure_ascii=False)
+            tool_records.append({
+                "phase": 2,
+                "tool": "nmap",
+                "evidence_ref": f"nmap-denied-{idx_t:04d}",
+                "execution_origin": "runner",
+                "args": {"target": tgt},
+                "ok": False,
+                "return_code": 1,
+                "result": refusal,
+                "output": refusal_str,
+            })
+            continue
+        allowed_nmap_targets.append(tgt)
+    targets = allowed_nmap_targets
+
     nmap_xml_path = run_dir / "nmap_baseline.xml"
     nmap_xml_text = ""
     nmap_bin = shutil.which("nmap")
-    if nmap_bin and not (stop_event and stop_event.is_set()):
+    if nmap_bin and targets and not (stop_event and stop_event.is_set()):
         cmd = [
             nmap_bin, "-sV", "-Pn", "--open",
             "--script", "default,vuln,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe",
@@ -240,6 +261,7 @@ def run_nmap_nuclei_baseline(
                 "phase": 2,
                 "tool": "nmap",
                 "evidence_ref": "nmap-discovery-0001",
+                "execution_origin": "runner",
                 "args": {"targets": targets, "cmd": " ".join(cmd)},
                 "result": out_txt,
                 "output": out_txt,
@@ -252,12 +274,13 @@ def run_nmap_nuclei_baseline(
                 "phase": 2,
                 "tool": "nmap",
                 "evidence_ref": "nmap-discovery-0001",
+                "execution_origin": "runner",
                 "args": {"targets": targets},
                 "result": f"nmap timed out after {nmap_timeout_s}s (partial XML parsed)",
                 "output": f"nmap timed out after {nmap_timeout_s}s (partial XML parsed)",
                 "timed_out": True,
             })
-    else:
+    elif not nmap_bin:
         log.warning("nmap binary unavailable for external baseline")
 
     nuclei_targets, nse_vulns, hosts_summary = parse_nmap_xml(nmap_xml_text, excluded_ips=excluded)
@@ -266,6 +289,27 @@ def run_nmap_nuclei_baseline(
         json.dumps({"targets": targets, "hosts": hosts_summary, "nuclei_targets": nuclei_targets}, indent=2),
         encoding="utf-8",
     )
+
+    allowed_nuclei_targets: list[str] = []
+    for idx_n, ntgt in enumerate(nuclei_targets, start=1):
+        fw_kwargs = {"url": ntgt} if "://" in ntgt else {"target": ntgt.split(":", 1)[0]}
+        refusal = evaluate_tool_firewall(pipeline, "nuclei_scan", fw_kwargs, phase="3")
+        if refusal is not None:
+            refusal_str = json.dumps(refusal, ensure_ascii=False)
+            tool_records.append({
+                "phase": 3,
+                "tool": "nuclei",
+                "evidence_ref": f"nuclei-denied-{idx_n:04d}",
+                "execution_origin": "runner",
+                "args": {"target": ntgt},
+                "ok": False,
+                "return_code": 1,
+                "result": refusal,
+                "output": refusal_str,
+            })
+            continue
+        allowed_nuclei_targets.append(ntgt)
+    nuclei_targets = allowed_nuclei_targets
 
     nuclei_jsonl = ""
     nuclei_bin = shutil.which("nuclei")
@@ -295,6 +339,7 @@ def run_nmap_nuclei_baseline(
                 "phase": 3,
                 "tool": "nuclei",
                 "evidence_ref": "nuclei-scan-0001",
+                "execution_origin": "runner",
                 "args": {"target_count": len(nuclei_targets)},
                 "result": msg,
                 "output": msg,
@@ -308,6 +353,7 @@ def run_nmap_nuclei_baseline(
                 "phase": 3,
                 "tool": "nuclei",
                 "evidence_ref": "nuclei-scan-0001",
+                "execution_origin": "runner",
                 "args": {"target_count": len(nuclei_targets)},
                 "result": msg,
                 "output": msg,

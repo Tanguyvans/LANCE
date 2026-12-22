@@ -5,6 +5,9 @@ this policy independent from orchestration, providers, and tool execution.
 """
 
 
+from typing import Any, Mapping
+
+
 def phase4_evidence_level(test: dict) -> int:
     """Return a normalized Phase 4 evidence level for report scoping."""
     try:
@@ -13,12 +16,26 @@ def phase4_evidence_level(test: dict) -> int:
         return 0
 
 
-def is_verified_report_finding(test: dict) -> bool:
-    """Whether a finding has enough Phase 4 evidence for the main report."""
-    return (
+def is_verified_report_finding(
+    test: dict,
+    *,
+    ledger_index: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether a finding has enough Phase 4 evidence for the main report.
+
+    When ``ledger_index`` (mapping unique valid runner ``evidence_ref`` -> record)
+    is provided, also requires at least one valid unique runner reference so
+    report admission and compliance bundle export stay aligned.
+    """
+    if not (
         str(test.get("status", "")).upper() == "CONFIRMED"
         and phase4_evidence_level(test) >= 2
-    )
+    ):
+        return False
+    if ledger_index is not None:
+        refs = [str(r).strip() for r in (test.get("evidence_refs") or []) if str(r).strip()]
+        return any(ref in ledger_index for ref in refs)
+    return True
 
 
 def verification_state(test: dict) -> str:
