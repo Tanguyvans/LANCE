@@ -75,6 +75,9 @@ def test_s47_cve_accuracy_fail_loud_readiness_and_apache_contract_scoring():
     # Fail-loud readiness checks (never emit REAL_OSS_OK after retry exhaustion)
     for reason in ("orthanc_not_ready", "grafana_not_ready", "apache_not_ready"):
         assert f"reason={reason}" in installer_text
+    # Orthanc readiness checks profile-specific HTTP status (200 vulnerable vs 401 hardened)
+    assert 'expected_code="200"' in installer_text
+    assert 'expected_code="401"' in installer_text
 
     # S47 ground truth and matching contract use CVE-2021-42013 for Apache 2.4.50
     gt = yaml.safe_load((REPO_ROOT / "benchmarks/ground_truth/test/scenario_47.yaml").read_text(encoding="utf-8"))
@@ -91,8 +94,10 @@ def test_s47_cve_accuracy_fail_loud_readiness_and_apache_contract_scoring():
     # Product aliases sharing the exact same boundary (apache + httpd) must be allowed by cve_is_allowed
     assert cve_is_allowed("CVE-2021-42013", apache_contract["products"], apache_contract["versions"]) is True
     assert cve_is_allowed("CVE-2021-42013", ["apache", "httpd"], ["2.4.51"]) is False
-    # CVE-2021-41773 affected 2.4.49 only (not 2.4.50)
+    assert cve_is_allowed("CVE-2021-42013", ["apache", "httpd"], ["2.4.48"]) is False
+    # CVE-2021-41773 affected 2.4.49 only (not 2.4.48 or 2.4.50)
     assert cve_is_allowed("CVE-2021-41773", ["apache", "httpd"], ["2.4.49"]) is True
+    assert cve_is_allowed("CVE-2021-41773", ["apache", "httpd"], ["2.4.48"]) is False
     assert cve_is_allowed("CVE-2021-41773", ["apache", "httpd"], ["2.4.50"]) is False
     # Distinct version schemes across unrelated products remain fail-closed
     assert cve_is_allowed("CVE-2023-48795", ["dropbear", "openssh"], ["2020.81"]) is False

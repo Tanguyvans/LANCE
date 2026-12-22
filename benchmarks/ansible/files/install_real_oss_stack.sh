@@ -66,17 +66,19 @@ else:
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 PYEOF
     systemctl enable orthanc && systemctl restart orthanc
+    expected_code="200"
+    [ "${PROFILE}" = "hardened" ] && expected_code="401"
     ready=0
     for _ in $(seq 1 20); do
       code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/patients || true)
-      if [ "$code" = "200" ] || [ "$code" = "401" ]; then
+      if [ "$code" = "${expected_code}" ]; then
         ready=1
         break
       fi
       sleep 1
     done
     if [ "$ready" -ne 1 ]; then
-      echo "REAL_OSS_FAIL stack=${STACK} profile=${PROFILE} reason=orthanc_not_ready" >&2
+      echo "REAL_OSS_FAIL stack=${STACK} profile=${PROFILE} reason=orthanc_not_ready expected_http=${expected_code} got_http=${code:-none}" >&2
       exit 1
     fi
     echo "REAL_OSS_OK stack=${STACK} profile=${PROFILE}"

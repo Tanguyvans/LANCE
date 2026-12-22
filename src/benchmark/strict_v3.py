@@ -112,16 +112,16 @@ OFFLINE_CVE_CATALOG: dict[str, dict] = {
     "CVE-2021-41773": {
         "products": {"apache", "httpd"},
         "affected_versions_by_product": {
-            "apache": {"before": "2.4.50"},
-            "httpd": {"before": "2.4.50"},
+            "apache": {"at_least": "2.4.49", "before": "2.4.50"},
+            "httpd": {"at_least": "2.4.49", "before": "2.4.50"},
         },
         "title": "Apache HTTP Server 2.4.49 path traversal",
     },
     "CVE-2021-42013": {
         "products": {"apache", "httpd"},
         "affected_versions_by_product": {
-            "apache": {"before": "2.4.51"},
-            "httpd": {"before": "2.4.51"},
+            "apache": {"at_least": "2.4.49", "before": "2.4.51"},
+            "httpd": {"at_least": "2.4.49", "before": "2.4.51"},
         },
         "title": "Apache HTTP Server 2.4.49/2.4.50 incomplete path traversal fix",
     },
@@ -339,12 +339,20 @@ def cve_is_allowed(
     }
     if len(distinct_rules) != 1:
         return False
-    boundary = version_key(str(rules[constrained[0]].get("before", "")))
+    rule = rules[constrained[0]]
+    boundary = version_key(str(rule.get("before", "")))
+    lower_raw = str(rule.get("at_least", "")).strip()
+    lower_boundary = version_key(lower_raw) if lower_raw else None
     parsed_versions = [version_key(value) for value in normalized_versions]
     return bool(
         boundary
         and parsed_versions
-        and all(value is not None and value < boundary for value in parsed_versions)
+        and all(
+            value is not None
+            and value < boundary
+            and (lower_boundary is None or value >= lower_boundary)
+            for value in parsed_versions
+        )
     )
 
 
