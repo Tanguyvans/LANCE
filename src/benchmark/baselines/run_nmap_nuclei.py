@@ -161,7 +161,7 @@ def parse_nmap_xml(
                 svc_name = (svc_el.attrib.get("name", "unknown") if svc_el is not None else "unknown").lower()
                 tunnel = (svc_el.attrib.get("tunnel", "") if svc_el is not None else "").lower()
                 services.append({"port": port_num, "protocol": proto, "service": svc_name, "state": "open"})
-                if svc_name in _HTTP_SERVICES or port_num in {80, 443, 8000, 8080, 8443, 8888, 5000, 3000}:
+                if svc_name in _HTTP_SERVICES or port_num in {80, 443, 1880, 3000, 5000, 8000, 8042, 8080, 8443, 8888, 9000}:
                     scheme = "https" if (tunnel == "ssl" or "https" in svc_name or port_num in {443, 8443}) else "http"
                     targets.append(f"{scheme}://{ip}:{port_num}")
                 else:
@@ -272,18 +272,24 @@ def run_nmap_nuclei_baseline(
     nmap_xml_text = ""
     nmap_bin = shutil.which("nmap")
     if nmap_bin and targets and not (stop_event and stop_event.is_set()):
-        cmd = [
-            nmap_bin, "-sV", "-Pn", "--open",
-            "--script", "default,vuln,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe",
-            "--host-timeout", "120s",
+        # Pass 1: fast service/port discovery without slow DoS-prone NSE scripts
+        # (prevents --script vuln / http-slowloris-check from timing out hosts
+        # and dropping open ports like Grafana :3000 or gateway :80).
+        discovery_xml_path = run_dir / "nmap_discovery.xml"
+        disc_cmd = [
+            nmap_bin, "-sV", "-Pn", "--open", "-T4", "--max-retries", "1",
+            "--host-timeout", "60s",
         ]
         if excluded:
-            cmd.extend(["--exclude", ",".join(excluded)])
-        cmd.extend(["-oX", str(nmap_xml_path), *targets])
+            disc_cmd.extend(["--exclude", ",".join(excluded)])
+        disc_cmd.extend(["-oX", str(discovery_xml_path), *targets])
         nmap_ran = True
-        rc, stdout_txt, _stderr_txt, term = _run_cmd(cmd, float(nmap_timeout_s))
-        if nmap_xml_path.exists():
-            nmap_xml_text = nmap_xml_path.read_text(encoding="utf-8", errors="replace")
+        rc_disc, stdout_disc, _stderr_disc, term = _run_cmd(disc_cmd, float(nmap_timeout_s))
+        disc_xml_text = (
+            discovery_xml_path.read_text(encoding="utf-8", errors="replace")
+            if discovery_xml_path.exists()
+            else ""
+        )
         if term is not None:
             termination_reason = term
             scanner_errors.append(f"nmap_{term}")
@@ -299,18 +305,61 @@ def run_nmap_nuclei_baseline(
                 "stopped": term == "stopped",
             })
         else:
-            out_txt = stdout_txt[:4000]
-            if rc != 0 and not nmap_xml_text.strip():
-                scanner_errors.append(f"nmap_exit_{rc}")
+            out_txt = stdout_disc[:4000]
+            if rc_disc != 0 and not disc_xml_text.strip():
+                scanner_errors.append(f"nmap_exit_{rc_disc}")
             tool_records.append({
                 "phase": 2,
                 "tool": "nmap",
                 "evidence_ref": "nmap-discovery-0001",
                 "execution_origin": "runner",
-                "args": {"targets": targets, "cmd": " ".join(cmd)},
+                "args": {"targets": targets, "cmd": " ".join(disc_cmd)},
                 "result": out_txt,
                 "output": out_txt,
             })
+
+            # Pass 2: bounded NSE enrichment on discovered open ports only.
+            disc_targets, _disc_nse, disc_hosts = parse_nmap_xml(disc_xml_text, excluded_ips=excluded)
+            open_ports_all = sorted({
+                int(svc["port"])
+                for h in disc_hosts
+                for svc in (h.get("services") or [])
+                if isinstance(svc, dict) and svc.get("port")
+            })
+            nse_hosts = [h["ip"] for h in disc_hosts if h.get("services")]
+            if open_ports_all and nse_hosts and not (stop_event and stop_event.is_set()):
+                nse_cmd = [
+                    nmap_bin, "-sV", "-Pn", "--open", "-T4", "--max-retries", "1",
+                    "-p", ",".join(str(p) for p in open_ports_all),
+                    "--script", "default,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe,http-title,http-headers",
+                    "--script-timeout", "15s",
+                    "--host-timeout", "60s",
+                ]
+                if excluded:
+                    nse_cmd.extend(["--exclude", ",".join(excluded)])
+                nse_cmd.extend(["-oX", str(nmap_xml_path), *nse_hosts])
+                rc_nse, stdout_nse, _stderr_nse, nse_term = _run_cmd(nse_cmd, float(nmap_timeout_s))
+                if nmap_xml_path.exists():
+                    nmap_xml_text = nmap_xml_path.read_text(encoding="utf-8", errors="replace")
+                if nse_term is not None:
+                    scanner_errors.append(f"nmap_nse_{nse_term}")
+                elif rc_nse != 0 and not nmap_xml_text.strip():
+                    scanner_errors.append(f"nmap_nse_exit_{rc_nse}")
+                tool_records.append({
+                    "phase": 2,
+                    "tool": "nmap",
+                    "evidence_ref": "nmap-nse-scan-0001",
+                    "execution_origin": "runner",
+                    "args": {"targets": nse_hosts, "ports": ",".join(str(p) for p in open_ports_all), "cmd": " ".join(nse_cmd)},
+                    "result": stdout_nse[:4000] if nse_term is None else f"nmap nse terminated ({nse_term})",
+                    "output": stdout_nse[:4000] if nse_term is None else f"nmap nse terminated ({nse_term})",
+                })
+            # Merge Pass 1 discovery ports with Pass 2 NSE results so no host/port
+            # discovered in Pass 1 can ever be lost if Pass 2 times out.
+            if not nmap_xml_text.strip():
+                nmap_xml_text = disc_xml_text
+                if disc_xml_text:
+                    nmap_xml_path.write_text(disc_xml_text, encoding="utf-8")
     elif not nmap_bin:
         log.warning("nmap binary unavailable for external baseline")
         scanner_errors.append("nmap_binary_unavailable")
@@ -321,6 +370,20 @@ def run_nmap_nuclei_baseline(
         scanner_errors.append("stopped_before_nmap")
 
     nuclei_targets, nse_vulns, hosts_summary = parse_nmap_xml(nmap_xml_text, excluded_ips=excluded)
+    # Preserve any host/port discovered in Pass 1 that timed out in Pass 2.
+    disc_xml_file = run_dir / "nmap_discovery.xml"
+    if disc_xml_file.exists():
+        disc_targets_p1, _, disc_hosts_p1 = parse_nmap_xml(
+            disc_xml_file.read_text(encoding="utf-8", errors="replace"),
+            excluded_ips=excluded,
+        )
+        nuclei_targets = sorted(set(nuclei_targets) | set(disc_targets_p1))
+        existing_ips = {h["ip"] for h in hosts_summary if h.get("services")}
+        for dh in disc_hosts_p1:
+            if dh["ip"] not in existing_ips and dh.get("services"):
+                hosts_summary = [h for h in hosts_summary if h["ip"] != dh["ip"]]
+                hosts_summary.append(dh)
+                existing_ips.add(dh["ip"])
     # Write 02_recon_evidence.json with hosts[].services so pre-teardown OOB target_health.json runs!
     (run_dir / "02_recon_evidence.json").write_text(
         json.dumps({"targets": targets, "hosts": hosts_summary, "nuclei_targets": nuclei_targets}, indent=2),
@@ -357,7 +420,7 @@ def run_nmap_nuclei_baseline(
         ncmd = [
             nuclei_bin,
             "-l", str(targets_file),
-            "-as",
+            "-tags", "cve,misconfig,exposure,default-login",
             "-ni",
             "-severity", "low,medium,high,critical",
             "-jsonl", "-silent", "-nc",
@@ -388,13 +451,14 @@ def run_nmap_nuclei_baseline(
         else:
             if _nrc != 0:
                 scanner_errors.append(f"nuclei_exit_{_nrc}")
-            msg = f"nuclei completed ({len(nuclei_jsonl.splitlines())} matches)"
+            stderr_note = f" | stderr: {_nerr.strip()[:400]}" if _nerr and _nerr.strip() else ""
+            msg = f"nuclei completed ({len(nuclei_jsonl.splitlines())} matches, rc={_nrc}){stderr_note}"
             tool_records.append({
                 "phase": 3,
                 "tool": "nuclei",
                 "evidence_ref": "nuclei-scan-0001",
                 "execution_origin": "runner",
-                "args": {"target_count": len(nuclei_targets)},
+                "args": {"target_count": len(nuclei_targets), "cmd": " ".join(ncmd)},
                 "result": msg,
                 "output": msg,
             })

@@ -900,6 +900,84 @@ def redis_cmd(host: str, port: int = 6379, command: str = "") -> str:
         result.update({"stderr": f"invalid Redis response: {exc}", "return_code": -1})
     return json.dumps(result)
 
+def _raw_http_request_target(url: str) -> tuple[str, str, int, str]:
+    """Extract ``(scheme, host, port, raw_target)`` without normalizing dot-segments."""
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(url)
+    scheme = (parsed.scheme or "http").lower()
+    if scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported scheme: {scheme}")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("Missing URL hostname")
+    port = parsed.port or (443 if scheme == "https" else 80)
+
+    # Preserve raw path and query verbatim (curl --path-as-is semantics) so
+    # path-traversal verification probes (e.g. /%2e%2e/ or /../) are not
+    # collapsed by urllib3/requests before hitting the wire.
+    without_fragment = url.split("#", 1)[0]
+    after_scheme = without_fragment.split("://", 1)[1] if "://" in without_fragment else without_fragment
+    slash_idx = after_scheme.find("/")
+    if slash_idx == -1:
+        q_idx = after_scheme.find("?")
+        raw_target = "/" + after_scheme[q_idx:] if q_idx != -1 else "/"
+    else:
+        raw_target = after_scheme[slash_idx:] or "/"
+    return scheme, host, port, raw_target
+
+
+def _http_request_raw_path(
+    url: str,
+    *,
+    method: str,
+    headers: dict | None,
+    body: str | None,
+    verify_tls: bool,
+    timeout: int,
+) -> str:
+    """Send an HTTP(S) request preserving raw dot-segments (``--path-as-is``)."""
+    import http.client
+    import ssl
+    import time
+
+    scheme, host, port, raw_target = _raw_http_request_target(url)
+    t0 = time.monotonic()
+    conn: http.client.HTTPConnection | None = None
+    try:
+        if scheme == "https":
+            ctx = ssl.create_default_context() if verify_tls else ssl._create_unverified_context()
+            conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)
+        else:
+            conn = http.client.HTTPConnection(host, port, timeout=timeout)
+        req_headers = dict(headers or {})
+        payload = body.encode("utf-8") if isinstance(body, str) else body
+        conn.request(method, raw_target, body=payload, headers=req_headers)
+        resp = conn.getresponse()
+        raw_bytes = resp.read(65536)
+        elapsed = time.monotonic() - t0
+        body_text = raw_bytes.decode("utf-8", errors="replace")
+        if len(body_text) > 8000:
+            body_text = body_text[:8000] + "\n[truncated]"
+        return json.dumps({
+            "status_code": resp.status,
+            "method": method,
+            "final_url": url,
+            "headers": dict(resp.getheaders()),
+            "body": body_text,
+            "elapsed_seconds": round(elapsed, 6),
+            "redirect_chain": [],
+        })
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        return json.dumps({"error": f"{type(exc).__name__}: {exc}"})
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+
 def http_request(
     url: str,
     method: str = "GET",
@@ -909,15 +987,25 @@ def http_request(
     verify_tls: bool = False,
     timeout: int = 10,
 ) -> str:
-    """Full HTTP request via the `requests` library."""
+    """Full HTTP request via ``requests``, or raw ``http.client`` for dot-segment paths."""
     if follow_redirects is not False:
         return json.dumps({"error_kind": "invalid_tool_arguments", "error": "Automatic redirects are disabled. Request the Location URL separately so its destination is scope-checked."})
+    effective_timeout = max(1, min(int(timeout or 10), 30))
+    method_norm = (method or "GET").upper()
+    url_lower = str(url or "").lower()
+    if ".." in url_lower or "%2e" in url_lower:
+        return _http_request_raw_path(
+            url,
+            method=method_norm,
+            headers=headers,
+            body=body,
+            verify_tls=bool(verify_tls),
+            timeout=effective_timeout,
+        )
     try:
         import requests
     except ImportError:
         return json.dumps({"error": "requests library not installed"})
-    effective_timeout = max(1, min(int(timeout or 10), 30))
-    method_norm = (method or "GET").upper()
     try:
         response = requests.request(
             method=method_norm,

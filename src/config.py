@@ -79,8 +79,8 @@ DEVICE_DEFAULT_PORTS: dict[str, str] = {
     "iomt_biomed_gateway": "22,8080",
 }
 
-# Fallback port list when no role-specific entry exists
-DEFAULT_PORTS = "22,23,80,443,502,554,1883,2575,3306,4242,4840,6379,8042,8080,8443"
+# Fallback port list when no role-specific entry exists (aligned with WEB_API_PORTS & recon discovery)
+DEFAULT_PORTS = "22,23,80,443,502,554,1880,1883,2575,3000,3306,4242,4840,5000,6379,8000,8042,8080,8443,8888,9000"
 
 # ── API rate limiting ────────────────────────────────────────────────────────
 

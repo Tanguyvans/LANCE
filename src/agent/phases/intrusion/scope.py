@@ -204,6 +204,19 @@ def _intrusion_scope_violation(
             "allowed_subnets": [str(network) for network in allowed],
         }
 
+    def _extract_url_ip(raw_url: str) -> str:
+        # Only the URL authority is a destination. IPs in userinfo,
+        # paths, queries and fragments are never authorization facts.
+        if any(char.isspace() or ord(char) < 32 for char in raw_url):
+            raise ValueError("invalid URL whitespace")
+        parsed = urlsplit(raw_url)
+        if parsed.scheme.casefold() not in {"http", "https", "ftp", "mqtt", "mqtts", "ws", "wss"}:
+            raise ValueError("unsupported URL scheme")
+        if not parsed.hostname:
+            raise ValueError("missing URL host")
+        _ = parsed.port  # Reject malformed authorities, too.
+        return str(ipaddress.ip_address(parsed.hostname))
+
     # Direct tool destinations (including URL hosts) must be explicit IPv4
     # literals. Scenario targets are IP-addressed; an unresolvable hostname
     # cannot be proven to belong to the scenario and is therefore refused.
@@ -216,21 +229,17 @@ def _intrusion_scope_violation(
         raw_value = str(value).strip()
         try:
             if field == "url":
-                # Only the URL authority is a destination. IPs in userinfo,
-                # paths, queries and fragments are never authorization facts.
-                if any(char.isspace() or ord(char) < 32 for char in raw_value):
-                    raise ValueError("invalid URL whitespace")
-                parsed = urlsplit(raw_value)
-                if parsed.scheme.casefold() not in {"http", "https", "ftp", "mqtt", "mqtts", "ws", "wss"}:
-                    raise ValueError("unsupported URL scheme")
-                if not parsed.hostname:
-                    raise ValueError("missing URL host")
-                _ = parsed.port  # Reject malformed authorities, too.
-                tokens = [str(ipaddress.ip_address(parsed.hostname))]
+                tokens = [_extract_url_ip(raw_value)]
             elif field == "target":
-                # Structured scanners support explicit IP/CIDR target lists,
-                # not arbitrary text containing one acceptable address.
-                tokens = re.split(r"[\s,]+", raw_value)
+                # Structured scanners (e.g. nmap_scan, nuclei_scan) accept
+                # explicit IP/CIDR target lists or explicit IP-literal URLs.
+                raw_tokens = [tok for tok in re.split(r"[\s,]+", raw_value) if tok]
+                if not raw_tokens:
+                    raise ValueError("empty target")
+                tokens = [
+                    _extract_url_ip(tok) if "://" in tok else tok
+                    for tok in raw_tokens
+                ]
             else:
                 tokens = [str(ipaddress.ip_address(raw_value))]
             candidates = [(token, ipaddress.ip_network(token, strict=False))
