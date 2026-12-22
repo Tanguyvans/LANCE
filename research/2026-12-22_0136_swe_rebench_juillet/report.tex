@@ -1,0 +1,74 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,float,booktabs,tikz}
+\usepackage[hidelinks,pdftitle={SWE-rebench July 2026: What counts as a win?}]{hyperref}
+\definecolor{sea}{HTML}{10645E}
+\definecolor{ink}{HTML}{334B61}
+\definecolor{rust}{HTML}{A23E20}
+\setlength{\intextsep}{8pt}\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\title{\vspace{-14mm}SWE-rebench, July 2026\\[2pt]\large Which configuration wins when each task gets five attempts?}
+\author{Codex \quad$\cdot$\quad Offline test sheet}
+\date{\small Dernière révision · 2026-12-22 01:40 (Europe/Brussels, UTC+01:00)\\Exploratory analysis of published scores}
+\begin{document}
+\maketitle
+\begin{abstract}
+On the same 111 software tasks, Fable 5 leads in average success per attempt, GLM-5.2 solves the most tasks at least once, and Opus 5 solves the most tasks on every attempt. Seven of 78 configuration pairs reverse order between the first two measures. Every expected attempt has a recorded outcome. The change follows from how repeated outcomes are counted.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{Data and method}
+The July multilingual panel [1] has one row per task, configuration and attempt index from 0 to 4. All $111\times16\times5=8{,}880$ cells were present. We compared the 13 configurations using the same agent software (\texttt{swelike}), keeping the three distinct command-line interfaces in a separate table [2]. Equal attempt counts need not imply equal time, tokens or monetary cost.
+
+For each task, let $c$ count successful attempts. The per-attempt mean averages $c/5$ across tasks. Coverage counts tasks where $c\geq1$. Repeatability here counts tasks where $c=5$. The latter two metrics give each task a single binary outcome. For three attempts we also average over all ten possible triplets, so that the result does not depend on which indices are called the first three.
+
+\section{Results on the common agent software}
+Table~\ref{tab:scores} shows the leader under each measure. Fable 5 records nine more successful attempts than GLM-5.2. Those successes cover three fewer distinct tasks. Opus 5 covers fewer tasks than either but succeeds every time on one more task than Fable 5.
+
+\begin{table}[H]\centering
+\caption{Column leaders among all 13 configurations [2]. Full results in \texttt{resultats.md}.}\label{tab:scores}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Configuration & Successes / 555 & At least once / 111 & All five / 111\\\midrule
+Fable 5 & \textbf{358} & 87 & 57\\
+GLM-5.2 & 349 & \textbf{90} & 44\\
+Opus 5 & 352 & 83 & \textbf{58}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=.095cm,y=.79cm,font=\small]
+\foreach \y/\name/\always/\some/\never in {3/{Fable 5}/57/30/24,2/{GLM-5.2}/44/46/21,1/{Opus 5}/58/25/28}{
+\node[anchor=east] at (-2,\y) {\name};
+\fill[sea] (0,\y-.34) rectangle (\always,\y+.34);
+\fill[ink] (\always,\y-.34) rectangle (\always+\some,\y+.34);
+\fill[black!14] (\always+\some,\y-.34) rectangle (111,\y+.34);
+\node[white] at (\always/2,\y) {\always};
+\node[white] at (\always+\some/2,\y) {\some};
+\node at (111-\never/2,\y) {\never};}
+\foreach \x/\col/\name in {0/sea/{All five},34/ink/{One to four},79/{black!14}/{None}}{
+\fill[\col] (\x,-.15) rectangle (\x+4,.22);
+\node[anchor=west] at (\x+5,.04) {\name};}
+\end{tikzpicture}
+\caption{Tasks grouped by number of successful attempts [2]. Each row partitions the same 111 tasks. Counts are exact for the stored outcomes.}\label{fig:counts}
+\end{figure}
+
+Figure~\ref{fig:counts} shows why counting any success changes the order. GLM-5.2 has 46 tasks with mixed outcomes, compared with 30 for Fable 5. Counting one success as sufficient gives those tasks the same credit as five successes.
+
+\begin{samepage}\textbf{Pairwise check.} Among the 78 pairs, replacing the mean with coverage preserves 70 strict orders, reverses seven and creates one tie. Using only indices 0--2 for both measures gives four reversals and one persistent tie. Replacing the five-attempt mean with coverage averaged over all triplets gives six reversals. These are descriptive contrasts on shared tasks. Pairs are dependent.\par\end{samepage}
+
+\textbf{Recorded errors.} Three rows from Qwen3.6-35B-A3B have a context-length error and a recorded failure. The primary comparison includes them. Removing those three tasks from every configuration leaves 108 tasks, six reversals and one new tie between mean and five-attempt coverage. This sensitivity check changes the task population.
+
+\section{Limits and conclusion}
+A successful attempt among five can be identified here because the dataset supplies a verdict. A user without a reliable judge may have no way to select that attempt. These records do not measure the cost of a retry policy, independence of attempts or performance on new repositories. We did not inspect generated patches or execute any agent. This panel is distinct from the December leaderboard.
+
+When comparing repeated evaluations, publish mean success, coverage and consistency together. They answer different operational questions. For future audits, record first delivery and cumulative cost separately before drawing conclusions about the value of retries.
+
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small
+[1] I. Badertdinov and A. Golubev, Nebius. \href{https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard-trajectories/tree/ed7fa382d5a6bbdd1524a0fde184f76fc88982e8}{SWE-rebench leaderboard trajectories}, 16 Nov 2026 revision. Dataset card, schema and July multilingual outcome columns accessed 22 Dec 2026. Data adapted under \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}.
+
+[2] Companion files dated 22 Dec 2026. \texttt{grille.md} contains indexed outcomes. \texttt{tests.md} checks the projection and recomputes \texttt{resultats.md}. The middle band in Figure~\ref{fig:counts} equals coverage minus all-five successes.
+\end{document}
