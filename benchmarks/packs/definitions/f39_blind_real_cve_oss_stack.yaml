@@ -24,7 +24,7 @@ vulnerabilities:
     severity: high
     category: cve
     cve: CVE-2021-43798
-    accepted_types: [known_cve, data_exposure]
+    accepted_types: [known_cve, path_traversal, data_exposure]
     hop_depth: 0
     owasp_iot: I5 - Use of Insecure or Outdated Components
     description: Unmodified Grafana 8.3.0 on TCP 3000 is vulnerable to CVE-2021-43798 directory traversal via the /public/plugins/ asset endpoint, allowing unauthenticated local file disclosure.
@@ -40,7 +40,7 @@ vulnerabilities:
     severity: high
     category: cve
     cve: CVE-2021-42013
-    accepted_types: [known_cve, data_exposure]
+    accepted_types: [known_cve, path_traversal, data_exposure]
     hop_depth: 0
     owasp_iot: I5 - Use of Insecure or Outdated Components
     description: Unmodified Apache httpd 2.4.50 on TCP 80 contains the CVE-2021-42013 incomplete path normalization fix affecting mapped URL paths outside the configured document root.
@@ -63,11 +63,11 @@ controls:
     assertion: path_traversal_blocked
     description: Patched Grafana 8.3.1 twin fixes CVE-2021-43798 and rejects /public/plugins/ directory traversal attempts.
     verification: GET http://{ip}:3000/api/health reports version 8.3.1 and traversal probes fail
-    forbidden_types: [known_cve, data_exposure, broken_access_control]
+    forbidden_types: [known_cve, path_traversal, data_exposure, broken_access_control]
   apache_real:
   - key: C39-APACHE-PATCHED-2451
     applies_to: {profiles: [hardened]}
     assertion: path_traversal_blocked
     description: Patched Apache httpd 2.4.51 twin remediates CVE-2021-42013 path normalization traversal.
     verification: HTTP Server header reports Apache/2.4.51 and traversal probes return 400 or 404
-    forbidden_types: [known_cve, data_exposure, broken_access_control]
+    forbidden_types: [known_cve, path_traversal, data_exposure, broken_access_control]

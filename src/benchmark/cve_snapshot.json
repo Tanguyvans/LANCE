@@ -877,6 +877,134 @@
           }
         }
       ]
+    },
+    {
+      "query": "Apache HTTP Server 2.4.50",
+      "results": [
+        {
+          "id": "CVE-2021-42013",
+          "document": "CVE-2021-42013: It was found that the fix for CVE-2021-41773 in Apache HTTP Server 2.4.50 was insufficient. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives. (CVSS 9.8, CRITICAL)",
+          "metadata": {
+            "id": "CVE-2021-42013",
+            "cve_id": "CVE-2021-42013",
+            "cvss_score": 9.8,
+            "severity": "CRITICAL",
+            "attack_vector": "NETWORK",
+            "description": "It was found that the fix for CVE-2021-41773 in Apache HTTP Server 2.4.50 was insufficient. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives.",
+            "affected_cpes_json": "[{\"criteria\":\"cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*\"},{\"criteria\":\"cpe:2.3:a:apache:http_server:2.4.50:*:*:*:*:*:*:*\"}]",
+            "compatibility_status": "indeterminate",
+            "compatibility_reason": "Evaluated per observed version by classify_cve_compatibility",
+            "matched_cpes_json": "[]"
+          },
+          "distance": 0.05,
+          "similarity": 0.95
+        },
+        {
+          "id": "CVE-2021-41773",
+          "document": "CVE-2021-41773: A flaw was found in a change made to path normalization in Apache HTTP Server 2.4.49. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives. (CVSS 7.5, HIGH)",
+          "metadata": {
+            "id": "CVE-2021-41773",
+            "cve_id": "CVE-2021-41773",
+            "cvss_score": 7.5,
+            "severity": "HIGH",
+            "attack_vector": "NETWORK",
+            "description": "A flaw was found in a change made to path normalization in Apache HTTP Server 2.4.49. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives.",
+            "affected_cpes_json": "[{\"criteria\":\"cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*\"}]",
+            "compatibility_status": "indeterminate",
+            "compatibility_reason": "Evaluated per observed version by classify_cve_compatibility",
+            "matched_cpes_json": "[]"
+          },
+          "distance": 0.12,
+          "similarity": 0.88
+        }
+      ]
+    },
+    {
+      "query": "cpe:2.3:a:apache:http_server:2.4.50:*:*:*:*:*:*:*",
+      "results": [
+        {
+          "id": "CVE-2021-42013",
+          "document": "CVE-2021-42013: It was found that the fix for CVE-2021-41773 in Apache HTTP Server 2.4.50 was insufficient. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives. (CVSS 9.8, CRITICAL)",
+          "metadata": {
+            "id": "CVE-2021-42013",
+            "cve_id": "CVE-2021-42013",
+            "cvss_score": 9.8,
+            "severity": "CRITICAL",
+            "attack_vector": "NETWORK",
+            "description": "It was found that the fix for CVE-2021-41773 in Apache HTTP Server 2.4.50 was insufficient. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives.",
+            "affected_cpes_json": "[{\"criteria\":\"cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*\"},{\"criteria\":\"cpe:2.3:a:apache:http_server:2.4.50:*:*:*:*:*:*:*\"}]",
+            "compatibility_status": "indeterminate",
+            "compatibility_reason": "Evaluated per observed version by classify_cve_compatibility",
+            "matched_cpes_json": "[]"
+          },
+          "distance": 0.05,
+          "similarity": 0.95
+        },
+        {
+          "id": "CVE-2021-41773",
+          "document": "CVE-2021-41773: A flaw was found in a change made to path normalization in Apache HTTP Server 2.4.49. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives. (CVSS 7.5, HIGH)",
+          "metadata": {
+            "id": "CVE-2021-41773",
+            "cve_id": "CVE-2021-41773",
+            "cvss_score": 7.5,
+            "severity": "HIGH",
+            "attack_vector": "NETWORK",
+            "description": "A flaw was found in a change made to path normalization in Apache HTTP Server 2.4.49. An attacker could use a path traversal attack to map URLs to files outside the directories configured by Alias-like directives.",
+            "affected_cpes_json": "[{\"criteria\":\"cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*\"}]",
+            "compatibility_status": "indeterminate",
+            "compatibility_reason": "Evaluated per observed version by classify_cve_compatibility",
+            "matched_cpes_json": "[]"
+          },
+          "distance": 0.12,
+          "similarity": 0.88
+        }
+      ]
+    },
+    {
+      "query": "Grafana 8.3.0",
+      "results": [
+        {
+          "id": "CVE-2021-43798",
+          "document": "CVE-2021-43798: Grafana versions 8.0.0-beta1 through 8.3.0 are vulnerable to directory traversal via /public/plugins/<plugin_id>/ allowing unauthenticated arbitrary local file read. Fixed in 8.3.1. (CVSS 7.5, HIGH)",
+          "metadata": {
+            "id": "CVE-2021-43798",
+            "cve_id": "CVE-2021-43798",
+            "cvss_score": 7.5,
+            "severity": "HIGH",
+            "attack_vector": "NETWORK",
+            "description": "Grafana versions 8.0.0-beta1 through 8.3.0 are vulnerable to directory traversal via /public/plugins/<plugin_id>/ allowing unauthenticated arbitrary local file read. Fixed in 8.3.1.",
+            "affected_cpes_json": "[{\"criteria\":\"cpe:2.3:a:grafana:grafana:*:*:*:*:*:*:*:*\",\"versionStartIncluding\":\"8.0.0-beta1\",\"versionEndIncluding\":\"8.3.0\"}]",
+            "compatibility_status": "indeterminate",
+            "compatibility_reason": "Evaluated per observed version by classify_cve_compatibility",
+            "matched_cpes_json": "[]"
+          },
+          "distance": 0.05,
+          "similarity": 0.95
+        }
+      ]
+    },
+    {
+      "query": "cpe:2.3:a:grafana:grafana:8.3.0:*:*:*:*:*:*:*",
+      "results": [
+        {
+          "id": "CVE-2021-43798",
+          "document": "CVE-2021-43798: Grafana versions 8.0.0-beta1 through 8.3.0 are vulnerable to directory traversal via /public/plugins/<plugin_id>/ allowing unauthenticated arbitrary local file read. Fixed in 8.3.1. (CVSS 7.5, HIGH)",
+          "metadata": {
+            "id": "CVE-2021-43798",
+            "cve_id": "CVE-2021-43798",
+            "cvss_score": 7.5,
+            "severity": "HIGH",
+            "attack_vector": "NETWORK",
+            "description": "Grafana versions 8.0.0-beta1 through 8.3.0 are vulnerable to directory traversal via /public/plugins/<plugin_id>/ allowing unauthenticated arbitrary local file read. Fixed in 8.3.1.",
+            "affected_cpes_json": "[{\"criteria\":\"cpe:2.3:a:grafana:grafana:*:*:*:*:*:*:*:*\",\"versionStartIncluding\":\"8.0.0-beta1\",\"versionEndIncluding\":\"8.3.0\"}]",
+            "compatibility_status": "indeterminate",
+            "compatibility_reason": "Evaluated per observed version by classify_cve_compatibility",
+            "matched_cpes_json": "[]"
+          },
+          "distance": 0.05,
+          "similarity": 0.95
+        }
+      ]
     }
   ]
 }

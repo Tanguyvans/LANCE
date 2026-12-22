@@ -147,3 +147,86 @@ def test_nmap_nuclei_two_pass_preserves_discovery_ports_and_8042_http(tmp_path: 
     tc_lines = [json.loads(l) for l in (tmp_path / "tool_calls.jsonl").read_text(encoding="utf-8").splitlines() if l]
     nuclei_rec = [r for r in tc_lines if r.get("tool") == "nuclei"][0]
     assert "loaded 0 templates" in nuclei_rec["result"]
+
+
+def test_offline_cve_snapshot_version_compatibility_for_apache_and_grafana():
+    from src.agent.tools.skill_tools import cve_search, skill_tool_context
+
+    with skill_tool_context(cache_only=True):
+        a_vuln = json.loads(cve_search("Apache HTTP Server 2.4.50"))
+        a_patch = json.loads(cve_search("Apache HTTP Server 2.4.51"))
+        g_vuln = json.loads(cve_search("Grafana 8.3.0"))
+        g_patch = json.loads(cve_search("Grafana 8.3.1"))
+
+    by_id_av = {r["id"]: r["compatibility"]["status"] for r in a_vuln}
+    by_id_ap = {r["id"]: r["compatibility"]["status"] for r in a_patch}
+    by_id_gv = {r["id"]: r["compatibility"]["status"] for r in g_vuln}
+    by_id_gp = {r["id"]: r["compatibility"]["status"] for r in g_patch}
+
+    assert by_id_av.get("CVE-2021-42013") == "compatible"
+    assert by_id_ap.get("CVE-2021-42013") == "incompatible"
+    assert by_id_gv.get("CVE-2021-43798") == "compatible"
+    assert by_id_gp.get("CVE-2021-43798") == "incompatible"
+
+
+def test_react_baseline_triggers_wrapup_submission_turn_when_loop_ends_without_submit(tmp_path: Path):
+    from src.benchmark.baselines.react_agent import run_react_baseline
+
+    calls: list[list[str]] = []
+
+    class _FakeProvider:
+        provider = "ollama-umons"
+        model = "qwen3.8:27b"
+
+        def chat_with_tools(self, *, tools, **_kwargs):
+            tool_names = [t["name"] for t in tools]
+            calls.append(tool_names)
+            by_name = {t["name"]: t["function"] for t in tools}
+            if len(calls) == 1:
+                # Simulate an agent that ran a probe then hit max_turns without submitting
+                with patch("src.benchmark.baselines.react_agent.evaluate_tool_firewall", return_value=None):
+                    # Invoke a wrapped tool via curl_headers mock
+                    pass
+                # Directly run any non-submit tool or fallback: call submit only on turn 2
+                by_name["nmap_scan"](target="192.168.100.13")
+                return "Out of turns"
+            # Wrap-up turn MUST expose ONLY submit_audit_findings
+            assert tool_names == ["submit_audit_findings"]
+            by_name["submit_audit_findings"](findings=[
+                {
+                    "device_ip": "192.168.100.13",
+                    "port": 3000,
+                    "service": "http",
+                    "type": "path_traversal",
+                    "severity": "HIGH",
+                    "title": "Grafana CVE-2021-43798",
+                    "cve_ids": ["CVE-2021-43798"],
+                    "evidence": "Read /etc/passwd via /public/plugins/",
+                    "evidence_refs": ["react-call-0001"],
+                    "verified": True,
+                },
+            ])
+            return "Submitted"
+
+    pipeline = SimpleNamespace(
+        run_dir=tmp_path,
+        scenario_id=47,
+        target_network="192.168.100.0/24",
+        excluded_ips=[],
+        provider=_FakeProvider(),
+        tracker=None,
+        context={"target_subnet": "192.168.100.0/24"},
+    )
+    fake_recon = [{"name": "nmap_scan", "function": lambda **kw: "3000/tcp open grafana", "input_schema": {"type": "object", "properties": {}}}]
+    with (
+        patch.dict("src.benchmark.baselines.react_agent.runtime.TOOL_GROUPS", {"recon": fake_recon}),
+        patch("src.benchmark.baselines.react_agent.evaluate_tool_firewall", return_value=None),
+    ):
+        run_react_baseline(pipeline)
+
+    assert len(calls) == 2
+    assert calls[1] == ["submit_audit_findings"]
+    exp = json.loads((tmp_path / "04_exploitation.json").read_text(encoding="utf-8"))
+    assert len(exp["tests"]) == 1
+    assert exp["tests"][0]["device_ip"] == "192.168.100.13"
+    assert exp["tests"][0]["status"] == "CONFIRMED"

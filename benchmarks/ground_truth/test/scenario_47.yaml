@@ -79,6 +79,7 @@ vulnerabilities:
   cve: CVE-2021-43798
   accepted_types:
   - known_cve
+  - path_traversal
   - data_exposure
   hop_depth: 0
   owasp_iot: I5 - Use of Insecure or Outdated Components
@@ -102,6 +103,7 @@ vulnerabilities:
   cve: CVE-2021-42013
   accepted_types:
   - known_cve
+  - path_traversal
   - data_exposure
   hop_depth: 0
   owasp_iot: I5 - Use of Insecure or Outdated Components
@@ -176,6 +178,7 @@ controls:
     traversal probes fail
   forbidden_types:
   - known_cve
+  - path_traversal
   - data_exposure
   - broken_access_control
 - id: C39-APACHE-PATCHED-2451@s47-apache-patched
@@ -191,5 +194,6 @@ controls:
     400 or 404
   forbidden_types:
   - known_cve
+  - path_traversal
   - data_exposure
   - broken_access_control

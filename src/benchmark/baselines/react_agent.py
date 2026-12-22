@@ -533,6 +533,48 @@ def run_react_baseline(
                 stop_event=stop_event,
                 deadline=deadline,
             )
+            # If the agent exhausted turns/budget after collecting evidence without
+            # calling submit_audit_findings, run one bounded wrap-up turn exposing
+            # ONLY submit_audit_findings so collected findings are not silently lost.
+            if (
+                not submitted_box["findings"]
+                and tool_records
+                and not (stop_event is not None and stop_event.is_set())
+            ):
+                submit_only = [t for t in tools if t.get("name") == "submit_audit_findings"]
+                if submit_only:
+                    digest_lines: list[str] = []
+                    for rec in tool_records[-35:]:
+                        if isinstance(rec.get("result"), dict) and rec["result"].get("firewall_decision") == "denied":
+                            continue
+                        ev_ref = rec.get("evidence_ref", "")
+                        tool_nm = rec.get("tool", "")
+                        args_s = json.dumps(rec.get("args", {}), ensure_ascii=False)[:140]
+                        out_s = str(rec.get("output") or rec.get("result") or "")[:240].replace("\n", " ")
+                        digest_lines.append(f"- [{ev_ref}] {tool_nm}({args_s}) -> {out_s}")
+                    wrapup_prompt = (
+                        "Your exploration budget has ended. You MUST now call `submit_audit_findings` "
+                        "once with ONLY the vulnerabilities directly supported by your tool outputs below. "
+                        "Cite the exact `evidence_ref` values from the brackets; never invent findings or "
+                        "report patched/401/404 controls.\n\n"
+                        "Observed tool outputs:\n"
+                        + "\n".join(digest_lines)
+                    )
+                    pipeline.provider.chat_with_tools(
+                        system_prompt=_REACT_SYSTEM_PROMPT,
+                        user_message=wrapup_prompt,
+                        tools=submit_only,
+                        max_turns=2,
+                        max_tokens=4096,
+                        cost_tracker=tracker,
+                        stream_callback=stream_callback,
+                        required_tool="submit_audit_findings",
+                        terminate_after_tool="submit_audit_findings",
+                        force_tool_on_stall=True,
+                        finalize_required_tool_on_stall=True,
+                        stop_event=stop_event,
+                        deadline=time.monotonic() + 120.0,
+                    )
     except Exception as exc:
         baseline_error = f"{type(exc).__name__}: {exc}"
         log.warning("ReAct baseline loop ended with error: %s", baseline_error)
