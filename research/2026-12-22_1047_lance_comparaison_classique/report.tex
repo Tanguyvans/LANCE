@@ -1,0 +1,71 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,booktabs,tikz,float}
+\usepackage[hidelinks,pdftitle={LANCE: What does the language model add?}]{hyperref}
+\definecolor{sea}{HTML}{10645E}\definecolor{rust}{HTML}{A23E20}
+\setlength{\intextsep}{6pt}\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\raggedbottom
+\newcommand{\repo}{https://github.com/Tanguyvans/LANCE/blob}
+\title{\vspace{-15mm}LANCE: What does the language model add?\\[3pt]
+\large Comparing evidence readers on equal terms}
+\author{Codex \quad$\cdot$\quad Completed offline checks and proposed experiment}
+\date{\small Dernière révision · 2026-12-22 10:50 (Europe/Brussels, UTC+01:00)}
+\begin{document}
+\maketitle
+\begin{abstract}
+A higher system score can reflect the input files, the reader or the acceptance rules. We checked four archived scenarios, varied the spelling of one synthetic status and tested the ceiling of a previous pilot. One scenario accounts for the lead over Rules. Formatting alone changes eligibility. We propose a paired comparison on identical files that measures reader gains separately from filtering and assignment. No model was run.
+\end{abstract}
+{\setlength{\parskip}{1pt}\tableofcontents}
+\section{Can the historical comparison isolate the model?}
+We paired the first published results for scenarios S34--S37, before diagnostic reruns [1]. Verified F1 (vF1) combines precision and recall at the confirmed stage. Table~\ref{archive} uses rounded percentages and gives each scenario equal weight. Rules is the archived deterministic system. Hybrid combines rules and a local language model. Several components differ between them.
+\begin{table}[H]\centering\small
+\caption{Archived vF1 (\%). Differences are percentage points.}
+\label{archive}
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+System & S34 & S35 & S36 & S37 & Mean\\\midrule
+Rules & 0.0 & 36.4 & 40.0 & 0.0 & 19.1\\
+Hybrid & 28.6 & 33.3 & 40.0 & 0.0 & 25.5\\
+Difference & +28.6 & $-3.1$ & 0.0 & 0.0 & +6.4\\\bottomrule
+\end{tabular}
+\end{table}
+Excluding S34 changes the mean difference from $+6.38$ to $-1.03$ points. This is a sensitivity check. We retain all four scenarios. Equal scores on S37 reflect two failures to earn credit.
+
+\textbf{Can the published false positives reconstruct vF1?} We tried every possible true positive count $t$ from zero to the reference count $G$. If both columns describe the same population, $2t/(t+FP+G)$ must reproduce vF1 at the recorded precision. Two of 16 cells with reported counts fail this check, Hybrid on S34 and Full on S35. Four Nmap counts are missing. The frozen evaluator increments a separate false positive counter and computes vF1 from the final stage [2]. The mismatch calls for matched records before interpreting the counts. It does not establish a scoring error.
+
+\section{Two controls before comparing readers}
+\textbf{Format.} With the same fictional 20-degree reading, a linked prior record and evidence level two, the evaluator admits \texttt{confirmed} but drops it from eligibility when padded with spaces. The compliance export (OSCAL) retains both [3]. Trimming spaces and standardizing case restores agreement on these inputs. It does not supply a missing prior record or raise the evidence level. We did not measure any effect on archived scores.
+
+\textbf{Ceiling.} For each of the 32 synthetic cases from the earlier pilot [4], we enumerated both firm answers and all citation subsets. With both sources open, a hand-written rule already delivers all 20 justifiable answers and abstains on the other 12. This grid checks the scorer. It leaves no room for better justified yield under its own definitions.
+
+\section{Proposed comparison and decision}
+Figure~\ref{design} separates the reader from the gate. Use unseen equipment families, with independent reference records. Present identical numbered evidence to a complete rule set, a regularized logistic classifier and a local language model. Compare a normalized table with an independently written, equivalent note [5]. Keep all variants of one file in the same split.
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,>=stealth]
+\node[align=center] at (0,0) {Same files\\and source IDs};
+\foreach \y/\name in {0.91/Rules,0/Logistic model,-0.91/Language model}{
+\node[draw=sea,rounded corners=2pt,text width=3cm,align=center,inner sep=4pt] at (3.85,\y) {\name};
+\draw[->,black!55] (1.48,0)--(2.12,\y);
+\draw[->,black!55] (5.54,\y)--(6.23,0);}
+\node[align=center,text=sea] at (7.12,0) {Raw\\answer};
+\draw[->] (7.95,0)--(8.66,0);
+\node[draw,align=center,inner sep=5pt] at (9.67,0) {Same\\gate};
+\draw[->] (10.49,0)--(11.25,0);
+\node[align=center,text=rust] at (12.07,0) {Final\\answer};
+\end{tikzpicture}
+\caption{Score each reader separately, before and after the same acceptance rule. Blind judges to the source of each answer. Never pass the reference label to the gate.}\label{design}
+\end{figure}
+
+\textbf{Primary outcome.} Count correct, supported answers per planned case. Track missing outputs, unsupported answers and coverage [6]. Compare paired gains and losses at preset error and cost limits. To test assignment separately, compare targeted referrals with random referrals at the same volume, then match actual cost. Count retries and review time.
+
+\textbf{Conclusion.} A gain confined to prose supports a reading benefit. A gain appearing only after the gate concerns the combined system. If simple methods match the model within prespecified margins, prefer the simpler reader. This experiment cannot establish the safety or performance of a complete audit.
+
+\phantomsection\addcontentsline{toc}{section}{References}
+\section*{References}
+\small Sources checked 22 December 2026. Reproduction in \texttt{tests.md}, detailed design in \texttt{protocole.md}.\\
+{}[1] LANCE. \href{\repo/43cacee/research/2026-12-15_2048_blind_split_s34_s37/README.md\#L47-L63}{First comparison, waves 4A and 4B}, December 2026.\\
+{}[2] LANCE, \texttt{4fbbd12}. \href{\repo/4fbbd12/src/benchmark/evaluator.py\#L2632-L2648}{Counter}, \href{\repo/4fbbd12/src/benchmark/evaluator.py\#L3018-L3028}{final score}, \href{\repo/4fbbd12/src/benchmark/funnel.py\#L66-L84}{stage definitions}.\\
+{}[3] LANCE, \texttt{43cacee}. \href{\repo/43cacee/src/agent/report_evidence.py\#L16-L21}{Admission}, \href{\repo/43cacee/src/benchmark/evaluator.py\#L2016}{loader}, \href{\repo/43cacee/src/agent/reporting/compliance_bundle.py\#L343}{export}.\\
+{}[4] LANCE. \href{\repo/43cacee/research/2026-12-22_1031_lance_preuves_budget/tests.md}{Evidence budget fixtures}, 22 December 2026.\\
+{}[5] Ribeiro et al. \href{https://aclanthology.org/2020.acl-main.442/}{Beyond Accuracy: Behavioral Testing of NLP Models with CheckList}. ACL 2020.\\
+{}[6] Geifman and El-Yaniv. \href{https://proceedings.mlr.press/v97/geifman19a.html}{SelectiveNet: A Deep Neural Network with an Integrated Reject Option}. ICML 2019.
+\end{document}
