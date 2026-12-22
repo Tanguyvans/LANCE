@@ -8,6 +8,7 @@ présente les comportements implémentés, les contrats retenus et les procédur
 
 | Date du dossier | Étude | Question | Statut |
 | --- | --- | --- | --- |
+| 2026-12-22 | [Note de travail — SWE-rebench et LANCE](2026-12-22_0134_swe_rebench/README.md) | Le classement tient-il à nombre de tentatives égal ? | **Proposition** (revue du 2026-12-22). |
 | 2026-12-22 | [Note de travail — idées et tests LANCE](2026-12-22_0130_idees_tests_lance/README.md) | L’économie persiste-t-elle en comptant les absences, les reprises et le temps de vérification ? | **Proposition** (revue du 2026-12-22). |
 | 2026-12-22 | [Analyse rétrospective des dossiers manquants](2026-12-22_0123_rapport_lance/README.md) | La conclusion sur la qualité et le coût dépend-elle des dossiers retenus ? | **Conclu** (revue du 2026-12-22). [PDF](2026-12-22_0123_rapport_lance/report.pdf) · [LaTeX](2026-12-22_0123_rapport_lance/report.tex) · [Reproduction](2026-12-22_0123_rapport_lance/reproduction.md). |
 | 2026-12-22 | [Classements et exports 2026](2026-12-22_0108_classements_exports_2026/README.md) | Les exports récents permettent-ils de répliquer le contrôle des classements ? | **Conclu** (revue du 2026-12-22). [PDF](2026-12-22_0108_classements_exports_2026/report.pdf) · [Reproduction](2026-12-22_0108_classements_exports_2026/reproduction.md). |
