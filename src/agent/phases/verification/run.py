@@ -435,13 +435,22 @@ class VerificationPhase:
                                         break
                                     if _host_cb_policy(device_ip).get("rate_limited"):
                                         break
-                                    raw_out = ssh_fn(
-                                        command_string=(
-                                            f"sshpass -p {cand_pw} ssh -p {ssh_port} "
-                                            f"-o StrictHostKeyChecking=no {cand_user}@{device_ip} 'id'"
-                                        )
+                                    # Gentle pacing avoids tripping OpenSSH MaxStartups
+                                    # during the finite 9-pair deterministic check.
+                                    time.sleep(0.35)
+                                    cmd_str = (
+                                        f"sshpass -p {cand_pw} ssh -p {ssh_port} "
+                                        f"-o StrictHostKeyChecking=no {cand_user}@{device_ip} 'id'"
                                     )
+                                    raw_out = ssh_fn(command_string=cmd_str)
                                     out_blob = str(raw_out or "").casefold()
+                                    if (
+                                        "connection reset" in out_blob
+                                        or "kex_exchange_identification" in out_blob
+                                    ) and not (self._stop_event and self._stop_event.is_set()):
+                                        time.sleep(1.5)
+                                        raw_out = ssh_fn(command_string=cmd_str)
+                                        out_blob = str(raw_out or "").casefold()
                                     if "uid=" in out_blob or any(
                                         stop_tok in out_blob
                                         for stop_tok in (

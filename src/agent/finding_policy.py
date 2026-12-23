@@ -118,16 +118,25 @@ def finding_semantic_issue(
     if vuln_type == "no_auth":
         # A login page, 401/403 response, or an explicit authentication
         # requirement contradicts an unauthenticated-access claim unless the
-        # same evidence proves a separate unauthenticated endpoint.
+        # same evidence proves a separate unauthenticated endpoint or merely
+        # contrasts the observed response against an absent 401/403 (e.g.
+        # "rather than 401", "not 401").
+        details_without_negated_codes = re.sub(
+            r"(?i)\b(?:rather\s+than|instead\s+of|not|no|without|non[- ])\s*(?:http\s*)?(?:401|403)\b",
+            "",
+            details,
+        )
         if (
             re.search(
                 r"(?i)(?:\b(?:401|403)\b|authentication required|requires authentication|"
                 r"requires auth|login required)",
-                details,
+                details_without_negated_codes,
             )
             and not re.search(
-                r"(?i)(?:no auth(?:entication)? required|without auth(?:entication)?|"
-                r"unauthenticated (?:access|request|endpoint)|anonymous (?:access|login|connection))",
+                r"(?i)(?:no\s+auth(?:entication)?\s+(?:required|enforced|enforcement|layer)|"
+                r"without\s+(?:any\s+)?auth(?:entication)?|"
+                r"unauthenticated\s+(?:access|request|endpoint|api)|"
+                r"anonymous\s+(?:access|login|connection))",
                 details,
             )
         ):

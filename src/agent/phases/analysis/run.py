@@ -57,13 +57,31 @@ class AnalysisPhase:
     def _phase3_port_from_entry(entry: dict, text: str) -> int | None:
         kwargs = entry.get("kwargs")
         kwargs = kwargs if isinstance(kwargs, dict) else {}
+        raw_port = kwargs.get("port")
+        if isinstance(raw_port, int) and not isinstance(raw_port, bool):
+            return raw_port
+        if isinstance(raw_port, str) and raw_port.strip().isdigit():
+            return int(raw_port.strip())
         ports = kwargs.get("ports")
-        if isinstance(ports, int):
+        if isinstance(ports, int) and not isinstance(ports, bool):
             return ports
         if isinstance(ports, str):
             match = re.search(r"\d+", ports)
             if match:
                 return int(match.group(0))
+        url = kwargs.get("url")
+        if isinstance(url, str) and url.strip():
+            from urllib.parse import urlsplit
+            try:
+                parsed = urlsplit(url.strip())
+                if parsed.port is not None:
+                    return int(parsed.port)
+                if parsed.scheme.casefold() == "https":
+                    return 443
+                if parsed.scheme.casefold() == "http":
+                    return 80
+            except ValueError:
+                pass
         match = re.search(r"\b(\d{1,5})/(?:tcp|udp)\b", text, re.IGNORECASE)
         if match:
             return int(match.group(1))
@@ -86,6 +104,14 @@ class AnalysisPhase:
             ("OpenWrt", r"\bOpenWrt(?:/|\s+)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
             ("uHTTPd", r"\buHTTPd(?:/|\s+)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
             ("vsftpd", r"\bvsftpd(?:/|\s+)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
+            ("Grafana", r"\bGrafana(?:/|\s+v?)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
+            ("Orthanc", r"\bOrthanc(?:/|\s+v?)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
+            ("Node-RED", r"\bNode-RED(?:/|\s+v?)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
+            ("Prometheus", r"\bPrometheus(?:/|\s+v?)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
+            ("InfluxDB", r"\bInfluxDB(?:/|\s+v?)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
+            ("Jenkins", r"\bJenkins(?:/|\s+v?)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
+            ("Apache Tomcat", r"\b(?:Apache\s+)?Tomcat(?:/|\s+)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
+            ("HAProxy", r"\bHAProxy(?:/|\s+)(?P<version>\d+(?:\.\d+)+(?:[A-Za-z0-9._~:+-]*))"),
         ]
         found: list[dict[str, str]] = []
         seen: set[tuple[str, str]] = set()
@@ -162,6 +188,34 @@ class AnalysisPhase:
                         "protocol": protocol,
                         "source_tool": entry.get("tool", ""),
                     })
+                # Generic JSON health/status version correlation: when Nmap/inventory
+                # already named the product on this port (e.g. "Grafana http") without
+                # a version number, and an HTTP 200 JSON body on the same port exposes
+                # `"version": "X.Y.Z"`, pair them for CVE lookup.
+                product_hint = str(svc_meta.get("product") or svc_meta.get("version") or "").strip()
+                if product_hint and '"version"' in text:
+                    m_prod = re.match(r"([A-Za-z][A-Za-z0-9._-]{2,24})", product_hint)
+                    m_ver = re.search(r'"version"\s*:\s*"(\d+\.\d+(?:\.\d+)?(?:[A-Za-z0-9._+-]*)?)"', text)
+                    if m_prod and m_ver:
+                        prod_name = m_prod.group(1)
+                        if prod_name.casefold() not in {"http", "https", "tcp", "udp", "unknown", "generic", "service"}:
+                            ver_str = m_ver.group(1)
+                            query = f"{prod_name} {ver_str}"
+                            dedupe_key = f"{device_id}:{service_name}:{port}:{query}".casefold()
+                            if dedupe_key not in seen:
+                                seen.add(dedupe_key)
+                                queries.append({
+                                    "product": prod_name,
+                                    "version": ver_str,
+                                    "query": query,
+                                    "evidence": f"{product_hint} -> version={ver_str}"[:300],
+                                    "device_id": device_id,
+                                    "device_ip": device.get("ip", ""),
+                                    "service": service_name,
+                                    "port": port,
+                                    "protocol": protocol,
+                                    "source_tool": entry.get("tool", ""),
+                                })
         return queries
 
     @staticmethod

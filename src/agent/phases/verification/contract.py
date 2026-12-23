@@ -92,8 +92,8 @@ PHASE4_LOCAL_SERVICE_TOOL_NAMES = {
     "mqttws": frozenset({"mqtt_ws_listen", "http_request", "http_get", "curl_headers"}),
     "websocket": frozenset({"mqtt_ws_listen", "http_request", "http_get", "curl_headers"}),
     "ws": frozenset({"mqtt_ws_listen", "http_request", "http_get", "curl_headers"}),
-    "http": frozenset({"http_get", "http_request", "curl_headers"}),
-    "https": frozenset({"http_get", "http_request", "curl_headers", "mtls_request", "tls_inspect"}),
+    "http": frozenset({"http_get", "http_request", "curl_headers", "nmap_scan"}),
+    "https": frozenset({"http_get", "http_request", "curl_headers", "mtls_request", "tls_inspect", "nmap_scan"}),
     "telnet": frozenset({"telnet_connect", "try_credential", "nmap_scan"}),
     "mysql": frozenset({"mysql_query", "nmap_scan"}),
     "mariadb": frozenset({"mysql_query", "nmap_scan"}),
@@ -355,7 +355,26 @@ def _phase4_verification_plan(
             }
         return {"tool": "curl_headers", "target": ip, "port": http_port,
                 "args_hint": {"url": url}, "success_condition": "disclosing headers captured"}
+    if vuln_type == "path_traversal" and service in {"http", "https"}:
+        return {
+            "tool": "http_request", "target": ip, "port": http_port,
+            "endpoint": endpoint,
+            "allowed_tools": ("http_request", "http_get", "curl_headers"),
+            "args_hint": {"url": url, "method": "GET", "follow_redirects": False, "verify_tls": False},
+            "success_condition": "HTTP path traversal probe retrieves real local file or secret content (not 404/403/error page)",
+        }
     if vuln_type in {"weak_cipher", "terrapin", "known_cve"}:
+        if vuln_type == "known_cve" and service in {"http", "https"}:
+            return {
+                "tool": "http_request", "target": ip, "port": http_port,
+                "endpoint": endpoint,
+                "allowed_tools": ("http_request", "http_get", "curl_headers", "nmap_scan"),
+                "args_hint": {"url": url, "method": "GET", "follow_redirects": False, "verify_tls": False},
+                "success_condition": (
+                    "Active HTTP proof of the claimed CVE (e.g., path traversal file disclosure) "
+                    "or an explicit positive CVE verdict from nmap_scan; version banner alone is not exploitation proof"
+                ),
+            }
         if service == "ssh" or port == 22:
             return {"tool": "ssh_audit", "target": ip, "port": port or 22,
                     "args_hint": {"host": ip, "port": port or 22}, "success_condition": (

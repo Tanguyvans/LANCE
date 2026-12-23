@@ -353,3 +353,187 @@ def test_react_service_and_endpoint_normalization():
     assert _sanitize_react_endpoint("tcp/2575 HL7 MLLP") == ""
     assert _sanitize_react_endpoint(":4242") == ""
     assert _sanitize_react_endpoint("port 4840") == ""
+
+
+def test_finding_policy_no_auth_handles_negated_401_and_without_any_authentication():
+    from src.agent.finding_policy import finding_semantic_issue
+
+    valid_no_auth = {
+        "type": "no_auth",
+        "service": "orthanc",
+        "port": 8042,
+        "endpoint": "/app/explorer.html",
+        "details": "REST API accessible without any authentication; requests return 404 rather than 401 (Unauthorized).",
+        "evidence": "GET /app/explorer.html -> 200 OK; GET /api/x -> 404 (not 401), confirming no auth enforcement.",
+    }
+    assert finding_semantic_issue(valid_no_auth) == ""
+
+    contradicted_no_auth = {
+        "type": "no_auth",
+        "service": "http",
+        "port": 80,
+        "endpoint": "/admin",
+        "details": "Endpoint returned HTTP 401 Unauthorized; authentication required.",
+        "evidence": "HTTP/1.1 401 Unauthorized",
+    }
+    assert "contradicted" in finding_semantic_issue(contradicted_no_auth)
+
+
+def test_mqtt_try_credential_uses_connack_independent_of_sys_acl():
+    from src.agent.tools import recon_tools
+
+    # Valid ACL-restricted account: anon refused (5), auth accepted (0)
+    with patch.object(recon_tools, "_mqtt_v311_connack", side_effect=[(5, None), (0, None)]):
+        res = json.loads(recon_tools.try_credential("192.0.2.14", "mqtt", "telemetry", "secret", port=1883))
+    assert res["authenticated"] is True
+    assert res["auth_status"] == "authenticated"
+    assert res["auth_required"] is True
+    assert res["auth_connack_rc"] == 0
+
+    # Rejected account: anon refused (5), auth refused (5)
+    with patch.object(recon_tools, "_mqtt_v311_connack", side_effect=[(5, None), (5, None)]):
+        res_bad = json.loads(recon_tools.try_credential("192.0.2.14", "mqtt", "telemetry", "wrong", port=1883))
+    assert res_bad["authenticated"] is False
+    assert res_bad["auth_status"] == "rejected"
+
+    # Anonymous broker open: must NOT report credential authentication
+    with patch.object(recon_tools, "_mqtt_v311_connack", side_effect=[(0, None), (0, None)]):
+        res_open = json.loads(recon_tools.try_credential("192.0.2.14", "mqtt", "any", "any", port=1883))
+    assert res_open["authenticated"] is False
+    assert res_open["anonymous_access"] is True
+    assert res_open["auth_status"] == "anonymous_open"
+
+    # Transport error stays distinct from rejected
+    with patch.object(recon_tools, "_mqtt_v311_connack", side_effect=[(None, "refused"), (None, "refused")]):
+        res_err = json.loads(recon_tools.try_credential("192.0.2.14", "mqtt", "telemetry", "secret", port=1883))
+    assert res_err["authenticated"] is False
+    assert res_err["auth_status"] == "transport_error"
+
+
+def test_http_known_cve_allows_active_path_traversal_verification_and_stays_host_bound():
+    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.phases.verification.contract import _phase4_verification_plan
+
+    vuln = {
+        "id": "VULN-012",
+        "device_ip": "192.168.100.15",
+        "port": 80,
+        "protocol": "tcp",
+        "service": "http",
+        "type": "known_cve",
+        "endpoint": "/",
+        "cve_ids": ["CVE-2021-42013"],
+    }
+    plan = _phase4_verification_plan(vuln)
+    assert "http_request" in (plan.get("allowed_tools") or ())
+    assert "nmap_scan" in (plan.get("allowed_tools") or ())
+
+    # Valid same-host traversal reading /etc/passwd via .%2e encoding must confirm
+    good_rec = [{
+        "tool": "http_request",
+        "evidence_ref": "tc-1",
+        "args": {"url": "http://192.168.100.15/cgi-bin/.%2e/%2e%2e/%2e%2e/%2e%2e/etc/passwd", "method": "GET"},
+        "result": json.dumps({"status_code": 200, "body": "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:/usr/sbin\n"}),
+    }]
+    verdict = synthesize_exploit_result(vuln, good_rec, compact=False)
+    assert verdict["status"] == "EXPLOITED"
+
+    # Cross-host traversal MUST still be rejected
+    wrong_host = [{
+        "tool": "http_request",
+        "evidence_ref": "tc-2",
+        "args": {"url": "http://192.168.100.99/cgi-bin/.%2e/%2e%2e/etc/passwd", "method": "GET"},
+        "result": json.dumps({"status_code": 200, "body": "root:x:0:0:root:/root:/bin/bash\n"}),
+    }]
+    assert synthesize_exploit_result(vuln, wrong_host, compact=False)["status"] != "EXPLOITED"
+
+
+def test_ssh_fast_path_refutation_recovers_after_retried_connection_reset():
+    from src.agent.evidence.credentials import SSH_WEAK_CREDENTIALS
+    from src.agent.phases.analysis.hybrid_router import is_phase4_fast_path_refuted
+
+    denied = json.dumps({"stdout": "", "stderr": "Permission denied (publickey,password).\n", "return_code": 255})
+    reset = json.dumps({"stdout": "", "stderr": "kex_exchange_identification: read: Connection reset by peer", "return_code": 255})
+    vuln = {"type": "default_credentials", "service": "ssh", "port": 22}
+    verdict = {"status": "FAILED", "evidence": "SSH auth failed"}
+    pairs = sorted((u, p) for u, p in SSH_WEAK_CREDENTIALS if p)
+
+    # One pair hits transient reset then succeeds in clean denial on retry -> refuted=True
+    recs = [
+        {"tool": "ssh_login", "args": {"command_string": f"sshpass -p {pairs[-1][1]} ssh -p 22 -o StrictHostKeyChecking=no {pairs[-1][0]}@192.168.100.14 'id'"}, "result": reset},
+    ] + [
+        {"tool": "ssh_login", "args": {"command_string": f"sshpass -p {pw} ssh -p 22 -o StrictHostKeyChecking=no {u}@192.168.100.14 'id'"}, "result": denied}
+        for u, pw in pairs
+    ]
+    assert is_phase4_fast_path_refuted(vuln, verdict, recs) is True
+
+    # If the reset pair was NOT subsequently denied -> fail-closed (False)
+    unrecovered = recs[:-1]
+    assert is_phase4_fast_path_refuted(vuln, verdict, unrecovered) is False
+
+
+def test_scanner_resolves_uncertain_http_port_and_follows_same_origin_redirect_and_version_correlates():
+    from src.agent.phases.analysis.run import AnalysisPhase
+    from src.agent.scanner import _same_origin_redirect_urls, scan_device
+
+    called_urls: list[str] = []
+
+    def _fake_curl(url: str = "", **_kwargs):
+        called_urls.append(url)
+        if url == "http://192.168.100.11:8042/":
+            return json.dumps({
+                "stdout": "HTTP/1.1 307 Temporary Redirect\r\nLocation: app/explorer.html\r\n\r\n",
+                "stderr": "", "return_code": 0,
+            })
+        if url == "http://192.168.100.11:8042/app/explorer.html":
+            return json.dumps({
+                "stdout": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<title>Orthanc Explorer</title>",
+                "stderr": "", "return_code": 0,
+            })
+        return json.dumps({"stdout": "HTTP/1.1 404 Not Found\r\n\r\n", "stderr": "", "return_code": 0})
+
+    device = {
+        "id": "pacs",
+        "ip": "192.168.100.11",
+        "services": [{"name": "fs-agent?", "port": 8042, "protocol": "tcp"}],
+    }
+    res = scan_device(device, {"curl_headers": _fake_curl})
+    assert "http://192.168.100.11:8042/" in called_urls
+    assert "http://192.168.100.11:8042/app/explorer.html" in called_urls
+    assert any(
+        r.get("identified_service") == "http"
+        for entry in res.get("http", [])
+        for r in (entry.get("resolved_services") or [])
+    )
+
+    # Cross-origin redirect MUST be ignored (no SSRF)
+    evil_results = {
+        "http": [{
+            "tool": "curl_headers",
+            "kwargs": {"url": "http://192.168.100.13:3000/"},
+            "result": json.dumps({"stdout": "HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest\r\n\r\n"}),
+        }]
+    }
+    assert _same_origin_redirect_urls(evil_results, "192.168.100.13") == []
+
+    # Generic JSON health version correlation pairs Nmap product + /api/health version
+    mixin = AnalysisPhase()
+    grafana_dev = {
+        "id": "grafana",
+        "ip": "192.168.100.13",
+        "services": [{"name": "http", "port": 3000, "protocol": "tcp", "product": "Grafana http"}],
+    }
+    scan_data = {
+        "scan_results": {
+            "http": [{
+                "tool": "curl_headers",
+                "kwargs": {"url": "http://192.168.100.13:3000/api/health"},
+                "result": json.dumps({
+                    "stdout": 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"database":"ok","version":"8.3.0"}',
+                    "return_code": 0,
+                }),
+            }]
+        }
+    }
+    queries = mixin._phase3_version_queries_for_device(grafana_dev, scan_data)
+    assert any(q["query"] == "Grafana 8.3.0" for q in queries)

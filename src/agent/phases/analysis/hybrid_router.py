@@ -445,14 +445,29 @@ def is_phase4_fast_path_refuted(
         return False
 
     ssh_rejected_pairs: set[tuple[str, str]] = set()
-    ssh_had_non_auth_error = False
+    ssh_transient_reset_pairs: set[tuple[str, str]] = set()
+    ssh_hard_error = False
+
+    def _extract_ssh_pair(record: Mapping) -> tuple[str, str] | None:
+        args = record.get("args") if isinstance(record.get("args"), Mapping) else {}
+        u = args.get("user")
+        p = args.get("password")
+        if isinstance(u, str) and isinstance(p, str):
+            return (u, p)
+        cmd_str = str(args.get("command_string") or "")
+        import re as _re
+        m_pw = _re.search(r"sshpass\s+-p\s+['\"]?([^\s'\"]+)['\"]?", cmd_str)
+        m_usr = _re.search(r"([A-Za-z0-9._-]+)@[0-9A-Fa-f.:]+", cmd_str)
+        if m_pw and m_usr:
+            return (m_usr.group(1), m_pw.group(1))
+        return None
 
     for rec in tool_records:
         tool = str(rec.get("tool") or "").strip().lower()
         payload = _parse_entry_payload(rec)
         if payload.get("timed_out") is True or payload.get("error"):
             if vtype == "default_credentials" and tool in {"ssh_login", "ssh_exec", "try_credential"}:
-                ssh_had_non_auth_error = True
+                ssh_hard_error = True
                 continue
             return False
         blob = f"{payload.get('stdout', '')} {payload.get('stderr', '')}".casefold()
@@ -488,8 +503,15 @@ def is_phase4_fast_path_refuted(
                 return True
             # Track cleanly rejected ssh-weak-credentials-v1 pairs so exhaustive
             # deterministic Phase 4a testing refutes SSH default_credentials at 0 tokens.
-            if any(err_tok in blob for err_tok in ("connection refused", "timed out", "no route to host", "connection reset", "too many authentication failures")):
-                ssh_had_non_auth_error = True
+            pair = _extract_ssh_pair(rec)
+            if any(err_tok in blob for err_tok in ("connection refused", "timed out", "no route to host", "too many authentication failures")):
+                ssh_hard_error = True
+                continue
+            if "connection reset" in blob or "kex_exchange_identification" in blob:
+                if pair is not None:
+                    ssh_transient_reset_pairs.add(pair)
+                else:
+                    ssh_hard_error = True
                 continue
             rc = payload.get("return_code")
             clean_auth_denied = (
@@ -497,21 +519,12 @@ def is_phase4_fast_path_refuted(
                 or payload.get("authenticated") is False
                 or rc == 5
             )
-            if clean_auth_denied:
-                args = rec.get("args") if isinstance(rec.get("args"), Mapping) else {}
-                u = args.get("user")
-                p = args.get("password")
-                if isinstance(u, str) and isinstance(p, str):
-                    ssh_rejected_pairs.add((u, p))
-                else:
-                    cmd_str = str(args.get("command_string") or "")
-                    import re as _re
-                    m_pw = _re.search(r"sshpass\s+-p\s+['\"]?([^\s'\"]+)['\"]?", cmd_str)
-                    m_usr = _re.search(r"([A-Za-z0-9._-]+)@[0-9A-Fa-f.:]+", cmd_str)
-                    if m_pw and m_usr:
-                        ssh_rejected_pairs.add((m_usr.group(1), m_pw.group(1)))
+            if clean_auth_denied and pair is not None:
+                ssh_rejected_pairs.add(pair)
+                ssh_transient_reset_pairs.discard(pair)
 
-    if vtype == "default_credentials" and not ssh_had_non_auth_error and ssh_rejected_pairs:
+    ssh_unrecovered_errors = ssh_hard_error or bool(ssh_transient_reset_pairs)
+    if vtype == "default_credentials" and not ssh_unrecovered_errors and ssh_rejected_pairs:
         svc = str(vuln.get("service") or "").strip().lower()
         raw_port = vuln.get("port")
         if svc == "ssh" or raw_port == 22 or str(raw_port) == "22":

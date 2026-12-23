@@ -572,6 +572,74 @@ def ssh_login(command_string: str | None = None, **kwargs) -> str:
                     kwargs.get("command", "id"), kwargs.get("port", 22))
 
 
+def _mqtt_encode_str(value: str) -> bytes:
+    raw = value.encode("utf-8")
+    return len(raw).to_bytes(2, "big") + raw
+
+
+def _mqtt_encode_remaining_length(length: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = length % 128
+        length //= 128
+        if length > 0:
+            byte |= 0x80
+        out.append(byte)
+        if length == 0:
+            break
+    return bytes(out)
+
+
+def _mqtt_v311_connack(
+    ip: str,
+    port: int,
+    *,
+    user: str | None = None,
+    password: str | None = None,
+    timeout: float = 5.0,
+) -> tuple[int | None, str | None]:
+    """Perform a minimal MQTT v3.1.1 CONNECT -> CONNACK handshake via stdlib socket.
+
+    Returns ``(connack_rc, error_message)`` where ``connack_rc == 0`` proves
+    broker acceptance independent of topic ACLs (e.g. ``$SYS/#`` restrictions),
+    ``4``/``5`` prove explicit authentication rejection, and ``None`` signals a
+    transport/protocol error.
+    """
+    import socket as _socket
+
+    flags = 0x02  # CleanSession
+    payload = bytearray(_mqtt_encode_str("lance-auth-probe"))
+    if user is not None:
+        flags |= 0x80
+        payload.extend(_mqtt_encode_str(user))
+        if password is not None:
+            flags |= 0x40
+            payload.extend(_mqtt_encode_str(password))
+    variable_header = b"\x00\x04MQTT\x04" + bytes([flags]) + b"\x00\x1e"  # KeepAlive=30s
+    body = variable_header + bytes(payload)
+    packet = b"\x10" + _mqtt_encode_remaining_length(len(body)) + body
+
+    try:
+        with _socket.create_connection((ip, int(port)), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(packet)
+            resp = b""
+            while len(resp) < 4:
+                chunk = sock.recv(4 - len(resp))
+                if not chunk:
+                    break
+                resp += chunk
+            try:
+                sock.sendall(b"\xe0\x00")  # MQTT DISCONNECT
+            except OSError:
+                pass
+        if len(resp) >= 4 and resp[0] == 0x20 and resp[1] == 0x02:
+            return int(resp[3]), None
+        return None, f"unexpected_connack_bytes:{resp.hex()}"
+    except OSError as exc:
+        return None, str(exc)
+
+
 def try_credential(ip: str, service: str, user: str, password: str, port: int | None = None) -> str:
     """Test a username/password credential against a service (ssh|http|ftp|mqtt)."""
     service = service.lower().strip()
@@ -620,16 +688,35 @@ def try_credential(ip: str, service: str, user: str, password: str, port: int | 
 
     if service == "mqtt":
         p = port or 1883
-        base = ["mosquitto_sub", "-h", ip, "-p", str(p), "-t", "$SYS/#", "-C", "1", "--quiet", "-W", "5",
-                "-V", "mqttv311", "-I", "lance-listener-", "-k", "30"]
-        anonymous = _run(base, timeout=10)
-        auth = _run(base + ["-u", user, "-P", password], timeout=10)
-        anon_observed = anonymous["return_code"] == 0 or bool(anonymous["stdout"].strip())
-        auth_observed = auth["return_code"] == 0 or bool(auth["stdout"].strip())
-        success = (not anon_observed) and auth_observed
-        return json.dumps({"success": success, "authenticated": success, "service": "mqtt", "port": p,
-                           "stdout": auth["stdout"][:200], "anonymous_access": anon_observed,
-                           "auth_required": not anon_observed})
+        anon_rc, anon_err = _mqtt_v311_connack(ip, p, timeout=5.0)
+        auth_rc, auth_err = _mqtt_v311_connack(ip, p, user=user, password=password, timeout=5.0)
+        anon_observed = anon_rc == 0
+        auth_accepted = auth_rc == 0
+        auth_required = anon_rc in (4, 5)
+        success = auth_required and auth_accepted
+        if anon_observed:
+            auth_status = "anonymous_open"
+        elif auth_rc is None:
+            auth_status = "transport_error"
+        elif success:
+            auth_status = "authenticated"
+        elif auth_rc in (4, 5):
+            auth_status = "rejected"
+        else:
+            auth_status = "indeterminate"
+        return json.dumps({
+            "success": success,
+            "authenticated": success,
+            "service": "mqtt",
+            "port": p,
+            "anonymous_access": anon_observed,
+            "auth_required": auth_required,
+            "anon_connack_rc": anon_rc,
+            "auth_connack_rc": auth_rc,
+            "auth_status": auth_status,
+            "stdout": f"CONNACK rc={auth_rc}" if auth_rc is not None else "",
+            "stderr": str(auth_err or anon_err or "")[:200],
+        })
 
     if service == "telnet":
         p = port or 23

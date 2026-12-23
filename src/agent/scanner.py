@@ -51,7 +51,7 @@ SCAN_MATRIX: dict[str, list[tuple[str, dict[str, Any]]]] = {
             "/firmware/", "/api/devices", "/api/status", "/api/exec",
             "/update", "/.env", "/robots.txt",
             "/upload", "/uploads/",
-            "/health", "/docs", "/protocol", "/firmware", "/status",
+            "/health", "/api/health", "/docs", "/protocol", "/firmware", "/status",
             "/identity/certificate", "/identity/fingerprint",
             "/ca/private-key", "/credentials",
         ]
@@ -461,6 +461,81 @@ def _discovered_json_endpoints(
     return sorted(urls)[: max(0, limit)]
 
 
+def _same_origin_redirect_urls(
+    results: dict[str, list[dict]], device_ip: str, *, limit: int = 4
+) -> list[str]:
+    """Return bounded 1-hop same-origin redirect targets from observed 3xx responses.
+
+    Strictly requires identical scheme, host (``device_ip``), and port so
+    deterministic scanning never performs cross-origin or cross-port SSRF.
+    """
+    urls: set[str] = set()
+    already_probed: set[str] = set()
+    snapshot = [entry for entries in results.values() for entry in entries]
+    for entry in snapshot:
+        if entry.get("tool") not in {"curl_headers", "http_get", "http_request"}:
+            continue
+        url = str((entry.get("kwargs") or {}).get("url", ""))
+        if url:
+            already_probed.add(url)
+    for entry in snapshot:
+        if entry.get("tool") not in {"curl_headers", "http_request"}:
+            continue
+        base_url = str((entry.get("kwargs") or {}).get("url", ""))
+        if not base_url:
+            continue
+        try:
+            base_parsed = urlsplit(base_url)
+        except ValueError:
+            continue
+        if base_parsed.scheme not in {"http", "https"} or base_parsed.hostname != device_ip:
+            continue
+        # Only follow redirects from root/index probes to stay bounded.
+        if (base_parsed.path or "/") != "/":
+            continue
+        result = _parse_result(entry)
+        location = ""
+        if entry.get("tool") == "curl_headers":
+            stdout = str(result.get("stdout", ""))
+            lines = stdout.splitlines()
+            if not lines or not re.match(r"^HTTP/\S+\s+30[12378]\b", lines[0]):
+                continue
+            for line in lines[1:]:
+                if not line.strip():
+                    break
+                if line.lower().startswith("location:"):
+                    location = line.split(":", 1)[1].strip()
+                    break
+        else:
+            status = result.get("status_code")
+            if status not in (301, 302, 303, 307, 308):
+                continue
+            headers = result.get("headers") or {}
+            if isinstance(headers, dict):
+                for hk, hv in headers.items():
+                    if str(hk).casefold() == "location":
+                        location = str(hv or "").strip()
+                        break
+        if not location:
+            continue
+        candidate = urljoin(base_url, location)
+        try:
+            parsed = urlsplit(candidate)
+        except ValueError:
+            continue
+        base_port = base_parsed.port or (443 if base_parsed.scheme == "https" else 80)
+        cand_port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        if (
+            parsed.scheme != base_parsed.scheme
+            or parsed.hostname != device_ip
+            or cand_port != base_port
+        ):
+            continue
+        if candidate not in already_probed:
+            urls.add(candidate)
+    return sorted(urls)[: max(0, limit)]
+
+
 def _phase2_recon_scan_entries(run_dir: Path, device: dict) -> list[dict]:
     """Project recorded Phase 2 service versions into the Phase 3 evidence set."""
     path = run_dir / "02_recon_evidence.json"
@@ -749,6 +824,40 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
                     if resolution not in rows:
                         rows.append(resolution)
                     resolved = True
+        # When Nmap reports an uncertain TCP service label (e.g. "fs-agent?",
+        # "unknown", "tcpwrapped"), run one lightweight HTTP probe; if an HTTP
+        # status line is observed, treat the port as an HTTP surface.
+        svc_label = str(svc.get("name", "")).strip().lower()
+        svc_port = svc.get("port")
+        if (
+            not resolved
+            and str(svc.get("protocol") or "tcp").casefold() == "tcp"
+            and type(svc_port) is int
+            and svc_port > 0
+            and (svc_label.endswith("?") or svc_label in {"unknown", "tcpwrapped"})
+            and "curl_headers" in tools_map
+        ):
+            root_url = f"http://{ip}:{svc_port}/" if svc_port != 80 else f"http://{ip}/"
+            probe_entry = _call("curl_headers", {"url": root_url}, "http")
+            if probe_entry is not None:
+                probe_stdout = str(_parse_result(probe_entry).get("stdout", ""))
+                if re.match(r"^HTTP/[12](?:\.\d)?\s+\d{3}\b", probe_stdout):
+                    resolution = {
+                        "reported_name": svc.get("name", ""),
+                        "port": svc_port,
+                        "protocol": "tcp",
+                        "identified_service": "http",
+                        "basis": "observed_http_status_line",
+                    }
+                    rows = probe_entry.setdefault("resolved_services", [])
+                    if resolution not in rows:
+                        rows.append(resolution)
+                    resolved = True
+                    for tool_name, kwargs_tmpl in SCAN_MATRIX["http"]:
+                        kwargs = _resolve_kwargs(kwargs_tmpl, ip, svc_port)
+                        if kwargs.get("url") == root_url:
+                            continue
+                        _call(tool_name, kwargs, "http")
         if not resolved and diagnostics is not None:
             diagnostics.append(f"{device_id}: no scanner rule for service {str(svc.get('name', '')).lower()}")
 
@@ -760,6 +869,11 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
     # Follow bounded same-host read-only GET probes for endpoints explicitly
     # advertised in observed HTTP 200 JSON metadata (e.g., /docs, /health, /status).
     for url in _discovered_json_endpoints(results, ip):
+        _call("curl_headers", {"url": url}, "http_discovered")
+
+    # Follow bounded 1-hop same-origin redirects from root HTTP probes (e.g.
+    # / -> /login or / -> app/explorer.html) for app/version fingerprinting.
+    for url in _same_origin_redirect_urls(results, ip):
         _call("curl_headers", {"url": url}, "http_discovered")
 
     return results
