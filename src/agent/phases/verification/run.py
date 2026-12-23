@@ -462,6 +462,7 @@ class VerificationPhase:
                                 ssh_port = int(vuln.get("port") or 22)
                                 ssh_fn = tools_by_name["ssh_login"]["function"]
                                 ssh_penalty_waited = False
+                                ssh_stopped_by_firewall = False
                                 ssh_tested_pairs: set[tuple[str, str]] = {primary_pair}
                                 all_non_empty = [
                                     (u, p) for u, p in sorted(SSH_WEAK_CREDENTIALS) if p
@@ -505,6 +506,9 @@ class VerificationPhase:
                                         out_blob = str(raw_out or "").casefold()
                                     if "permission denied" in out_blob:
                                         ssh_tested_pairs.add((cand_user, cand_pw))
+                                    if "firewall_decision" in out_blob:
+                                        ssh_stopped_by_firewall = True
+                                        break
                                     if "uid=" in out_blob or any(
                                         stop_tok in out_blob
                                         for stop_tok in (
@@ -513,7 +517,6 @@ class VerificationPhase:
                                             "no route to host",
                                             "connection reset",
                                             "kex_exchange_identification",
-                                            "firewall_decision",
                                             "too many authentication failures",
                                         )
                                     ):
@@ -521,7 +524,7 @@ class VerificationPhase:
                                 remaining_pairs = [
                                     f"{u}:{p}" for u, p in all_non_empty if (u, p) not in ssh_tested_pairs
                                 ]
-                                if len(ssh_tested_pairs) >= 4 and remaining_pairs:
+                                if len(ssh_tested_pairs) >= 4 and remaining_pairs and not ssh_stopped_by_firewall:
                                     ssh_partial_fast_path_remaining = remaining_pairs
                                 fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
                                 fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)

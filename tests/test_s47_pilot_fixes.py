@@ -466,7 +466,7 @@ def test_http_known_cve_allows_active_path_traversal_verification_and_stays_host
     }]
     assert synthesize_exploit_result(grafana_vuln, grafana_rec, compact=False)["status"] == "EXPLOITED"
 
-    # Compound HTTP service label (e.g. "orthanc-http") with root endpoint '/' and unauthenticated /system proof must confirm
+    # Bare product/version identity JSON MUST NOT confirm no_auth (info_disclosure != no_auth)
     orthanc_vuln = {
         "id": "VULN-005",
         "device_ip": "192.168.100.11",
@@ -476,11 +476,20 @@ def test_http_known_cve_allows_active_path_traversal_verification_and_stays_host
         "type": "no_auth",
         "endpoint": "/",
     }
-    orthanc_rec = [{
+    bare_identity_rec = [{
         "tool": "http_request",
-        "evidence_ref": "tc-4",
+        "evidence_ref": "tc-4a",
         "args": {"url": "http://192.168.100.11:8042/system", "method": "GET"},
         "result": json.dumps({"status_code": 200, "body": '{"Name": "Orthanc", "Version": "1.12.4"}'}),
+    }]
+    assert synthesize_exploit_result(orthanc_vuln, bare_identity_rec, compact=False)["status"] != "EXPLOITED"
+
+    # Real unauthenticated clinical/admin configuration payload DOES confirm no_auth
+    orthanc_rec = [{
+        "tool": "http_request",
+        "evidence_ref": "tc-4b",
+        "args": {"url": "http://192.168.100.11:8042/system", "method": "GET"},
+        "result": json.dumps({"status_code": 200, "body": '{"Name": "Orthanc", "Version": "1.12.4", "DicomAet": "ORTHANC", "IsHttpServerSecure": false}'}),
     }]
     assert synthesize_exploit_result(orthanc_vuln, orthanc_rec, compact=False)["status"] == "EXPLOITED"
 
@@ -601,7 +610,7 @@ def test_nuclei_scan_phase4_contract_proof_binding_and_evaluator_support():
     assert _phase4_requirement_matches(plan, "nuclei_scan", {"target": "http://192.168.100.13:8080", "template_id": "CVE-2021-43798"}) is False
     assert _phase4_requirement_matches(plan, "nuclei_scan", {"target": "http://192.168.100.13:3000,http://192.168.100.14:3000"}) is False
 
-    # Valid exact CVE + host + port match confirms at level 3
+    # Valid exact CVE + host + port + http protocol match confirms at level 2 (scanner template proof)
     valid_result = {
         "stdout": "[CVE-2021-43798] [http] [high] http://192.168.100.13:3000/public/plugins/alertlist/../../../../etc/passwd\n",
         "stderr": "",
@@ -610,16 +619,85 @@ def test_nuclei_scan_phase4_contract_proof_binding_and_evaluator_support():
     valid_args = {"target": "http://192.168.100.13:3000", "template_id": "CVE-2021-43798"}
     verdict = synthesize_exploit_result(vuln, [{"tool": "nuclei_scan", "evidence_ref": "tc-n1", "args": valid_args, "result": json.dumps(valid_result)}])
     assert verdict["status"] == "EXPLOITED"
-    assert verdict["evidence_level"] == 3
+    assert verdict["evidence_level"] == 2
     assert _semantic_output_supports_finding("nuclei_scan", valid_result, vuln, args=valid_args) is True
 
-    # Reject INFO severity, unrelated CVE, and cross-host match
+    # Reject INFO severity, unrelated/partial-substring CVE, non-HTTP protocol, cross-host match, and empty cve_ids
     for bad_stdout in (
         "[grafana-detect] [http] [info] http://192.168.100.13:3000/login\n",
         "[CVE-2099-0001] [http] [critical] http://192.168.100.13:3000/\n",
+        "[CVE-2021-437981] [http] [high] http://192.168.100.13:3000/\n",
+        "[CVE-2021-43798] [dns] [high] http://192.168.100.13:3000/\n",
         "[CVE-2021-43798] [http] [high] http://192.168.100.14:3000/public/plugins/alertlist/../../../../etc/passwd\n",
         "",
     ):
         bad_res = {"stdout": bad_stdout, "stderr": "", "return_code": 0}
         assert synthesize_exploit_result(vuln, [{"tool": "nuclei_scan", "args": valid_args, "result": json.dumps(bad_res)}])["status"] != "EXPLOITED"
         assert _semantic_output_supports_finding("nuclei_scan", bad_res, vuln, args=valid_args) is False
+
+    no_cve_vuln = {**vuln, "cve_ids": []}
+    assert synthesize_exploit_result(no_cve_vuln, [{"tool": "nuclei_scan", "args": valid_args, "result": json.dumps(valid_result)}])["status"] != "EXPLOITED"
+
+
+def test_astra_p0_firewall_missing_profile_redirect_robustness_and_phase3_service_norm(tmp_path: Path):
+    from src.agent.core.tool_firewall import evaluate_tool_firewall
+    from src.agent.phases.analysis.aggregation_context import AggregationContext
+    from src.agent.phases.analysis.aggregation_normalization import (
+        _normalize_observed_http_service,
+        _observed_http_endpoints,
+    )
+    from src.agent.scanner import _same_origin_redirect_urls
+
+    # Firewall must fail closed when host_profiles is active and target IP has no profile
+    run = SimpleNamespace(
+        run_dir=tmp_path,
+        context={
+            "target_subnet": "192.168.100.0/24",
+            "host_profiles": {
+                "192.168.100.13": {"device_class": "IT_INFRA_SERVICE"},
+            },
+        },
+        excluded_ips=[],
+    )
+    assert evaluate_tool_firewall(run, "nuclei_scan", {"target": "http://192.168.100.13:3000"}) is None
+    missing = evaluate_tool_firewall(run, "nuclei_scan", {"target": "http://192.168.100.99:3000"})
+    assert missing is not None and missing["error_kind"] == "firewall_host_policy_denied"
+
+    # Malformed port in redirect Location must not raise ValueError
+    malformed_results = {
+        "http": [{
+            "tool": "curl_headers",
+            "kwargs": {"url": "http://192.168.100.13:3000/"},
+            "result": json.dumps({"stdout": "HTTP/1.1 302 Found\r\nLocation: http://192.168.100.13:badport/login\r\n\r\n"}),
+        }]
+    }
+    assert _same_origin_redirect_urls(malformed_results, "192.168.100.13") == []
+
+    # Evidence-backed Phase 3 service normalization separates product from HTTP protocol
+    (tmp_path / "02_recon_evidence.json").write_text(
+        json.dumps({
+            "hosts": [{
+                "ip": "192.168.100.13",
+                "ports": [{"port": 3000, "service": "http", "protocol": "tcp"}],
+            }]
+        }),
+        encoding="utf-8",
+    )
+    ctx = AggregationContext(run_dir=tmp_path)
+    obs = _observed_http_endpoints(ctx)
+    assert obs.get(("192.168.100.13", 3000)) == "http"
+
+    f_grafana = {"device_ip": "192.168.100.13", "port": 3000, "protocol": "tcp", "service": "grafana", "product": ""}
+    _normalize_observed_http_service(f_grafana, obs)
+    assert f_grafana["service"] == "http"
+    assert f_grafana["product"] == "grafana"
+    assert f_grafana["service_raw"] == "grafana"
+
+    # Non-HTTP protocols and uncorroborated ports must NOT be overwritten
+    f_dicom = {"device_ip": "192.168.100.11", "port": 4242, "protocol": "tcp", "service": "dicom", "product": "Orthanc"}
+    _normalize_observed_http_service(f_dicom, obs)
+    assert f_dicom["service"] == "dicom"
+
+    f_uncorr = {"device_ip": "192.168.100.55", "port": 9999, "protocol": "tcp", "service": "customapp", "product": ""}
+    _normalize_observed_http_service(f_uncorr, obs)
+    assert f_uncorr["service"] == "customapp"

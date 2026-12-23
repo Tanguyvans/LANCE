@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 import logging
 import re
+from urllib.parse import urlsplit
 
 from src.agent.finding_policy import finding_semantic_issue, normalise_full_finding_semantics
 from src.agent.vuln_taxonomy import canonicalize, is_noise
@@ -132,6 +134,142 @@ def validate_cve_claim(finding: dict, cve_search_evidence: dict, *, benchmark_sp
     }
 
 
+_CANONICAL_PROTOCOL_SERVICES = frozenset({
+    "http", "https", "ssh", "mqtt", "mqtts", "mqtt-ws", "mqtt_websocket",
+    "dicom", "hl7", "hl7-mllp", "mllp", "modbus", "opcua", "bacnet",
+    "s7comm", "enip", "ethernet/ip", "snmp", "coap", "redis", "mysql",
+    "mariadb", "ftp", "telnet", "dns", "smb", "tls", "rtsp",
+})
+
+
+def _observed_http_endpoints(context: AggregationContext) -> dict[tuple[str, int], str]:
+    """Collect observed ``(ip, port) -> 'http'|'https'`` from Recon/Scanner artifacts."""
+    observed: dict[tuple[str, int], str] = {}
+
+    def _register(ip_val: object, port_val: object, svc_val: object) -> None:
+        ip = str(ip_val or "").strip()
+        if not ip:
+            return
+        try:
+            port = int(port_val) if port_val not in (None, "") and not isinstance(port_val, bool) else 0
+        except (TypeError, ValueError):
+            port = 0
+        if port <= 0:
+            return
+        svc = str(svc_val or "").strip().casefold()
+        if svc in {"https", "ssl/http", "https-alt", "http-tls"}:
+            observed[(ip, port)] = "https"
+        elif svc in {"http", "http-alt", "http-proxy"}:
+            observed.setdefault((ip, port), "http")
+
+    for node in context.surface_nodes or []:
+        if not isinstance(node, dict):
+            continue
+        ip = node.get("ip") or node.get("device_ip")
+        for svc in (node.get("services") or node.get("ports") or []):
+            if isinstance(svc, dict):
+                _register(ip, svc.get("port"), svc.get("name") or svc.get("service"))
+
+    recon_path = context.run_dir / "02_recon_evidence.json"
+    if recon_path.is_file():
+        try:
+            recon = json.loads(recon_path.read_text(encoding="utf-8"))
+            for host in (recon.get("hosts") or recon.get("devices") or []):
+                if not isinstance(host, dict):
+                    continue
+                ip = host.get("ip") or host.get("device_ip")
+                for svc in (host.get("ports") or host.get("services") or []):
+                    if isinstance(svc, dict):
+                        _register(ip, svc.get("port"), svc.get("service") or svc.get("name"))
+        except (OSError, ValueError, TypeError):
+            pass
+
+    scans_dir = context.run_dir / "03_scans"
+    if scans_dir.is_dir():
+        for scan_file in sorted(scans_dir.glob("*.json")):
+            try:
+                scan_doc = json.loads(scan_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError):
+                continue
+            if not isinstance(scan_doc, dict):
+                continue
+            dev_ip = str(scan_doc.get("device_ip") or scan_doc.get("ip") or "").strip()
+            scan_res = scan_doc.get("scan_results") if isinstance(scan_doc.get("scan_results"), dict) else scan_doc
+            if not isinstance(scan_res, dict):
+                continue
+            for entries in scan_res.values():
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    for resolved in (entry.get("resolved_services") or []):
+                        if isinstance(resolved, dict) and resolved.get("identified_service") in {"http", "https"}:
+                            _register(dev_ip, resolved.get("port"), resolved.get("identified_service"))
+                    if entry.get("tool") == "curl_headers":
+                        url = str((entry.get("kwargs") or {}).get("url") or "").strip()
+                        raw_res = entry.get("result")
+                        try:
+                            parsed_res = json.loads(raw_res) if isinstance(raw_res, str) else (raw_res if isinstance(raw_res, dict) else {})
+                        except (ValueError, TypeError):
+                            parsed_res = {}
+                        stdout = str(parsed_res.get("stdout") or "")
+                        if url and re.match(r"^HTTP/[12](?:\.\d)?\s+\d{3}\b", stdout):
+                            try:
+                                u = urlsplit(url)
+                                scheme = u.scheme.casefold()
+                                port = u.port or (443 if scheme == "https" else 80)
+                                _register(u.hostname or dev_ip, port, scheme)
+                            except ValueError:
+                                pass
+    return observed
+
+
+def _normalize_observed_http_service(
+    finding: dict,
+    observed_http: dict[tuple[str, int], str],
+) -> None:
+    """Separate application product names from the HTTP/HTTPS transport service.
+
+    When Phase 3 puts an application name (e.g. ``grafana``, ``orthanc-http``,
+    ``luci``) in ``service`` for a TCP port corroborated as HTTP/HTTPS by
+    Recon/Scanner, canonicalize ``service`` to ``http``/``https`` while
+    preserving ``service_raw`` and populating ``product`` if unset.
+    Never overwrites distinct non-HTTP protocols (DICOM, HL7, MQTT-WS, SSH, ...).
+    """
+    raw_svc = str(finding.get("service") or "").strip()
+    if not raw_svc:
+        return
+    svc_l = raw_svc.casefold()
+    if svc_l in _CANONICAL_PROTOCOL_SERVICES:
+        return
+    proto = str(finding.get("protocol") or "").strip().casefold()
+    if proto not in {"", "tcp"}:
+        return
+    ip = str(finding.get("device_ip") or "").strip()
+    try:
+        port = int(finding.get("port")) if finding.get("port") not in (None, "") and not isinstance(finding.get("port"), bool) else 0
+    except (TypeError, ValueError):
+        port = 0
+
+    target_svc: str | None = None
+    if svc_l.endswith(("-https", "_https")) or svc_l.startswith(("https-", "https_")):
+        target_svc = "https"
+    elif svc_l.endswith(("-http", "_http")) or svc_l.startswith(("http-", "http_")):
+        target_svc = "http"
+    elif ip and port > 0 and (ip, port) in observed_http:
+        target_svc = observed_http[(ip, port)]
+
+    if target_svc is None:
+        return
+    finding.setdefault("service_raw", raw_svc)
+    if not str(finding.get("product") or "").strip():
+        clean_prod = re.sub(r"(?i)(?:[-_](?:https?|api|rest|web))$", "", raw_svc).strip()
+        if clean_prod:
+            finding["product"] = clean_prod
+    finding["service"] = target_svc
+
+
 def normalize_candidates(context: AggregationContext, inputs: AggregationInputs) -> list[dict]:
     all_vulns = inputs.findings
     records_by_id = {record["candidate_id"]: record for record in inputs.records}
@@ -139,6 +277,7 @@ def normalize_candidates(context: AggregationContext, inputs: AggregationInputs)
     surface_roles = context.surface_roles
     cve_search_evidence = inputs.cve_evidence
     catalog_tool_names = context.tool_names
+    observed_http = _observed_http_endpoints(context)
     # Freeze the pre-filter identity. Later semantic normalization is an
     # operation to evaluate, not a reason to rewrite the candidate snapshot.
     for finding in all_vulns:
@@ -176,6 +315,7 @@ def normalize_candidates(context: AggregationContext, inputs: AggregationInputs)
         port = finding.get("port")
         if isinstance(port, str) and port.isdigit():
             finding["port"] = int(port)
+        _normalize_observed_http_service(finding, observed_http)
         if finding.get("type") == "known_cve":
             validate_cve_claim(finding, cve_search_evidence, benchmark_split=context.benchmark_split)
         record = records_by_id[finding["_candidate_id"]]

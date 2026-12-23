@@ -190,32 +190,41 @@ class AnalysisPhase:
                     })
                 # Generic JSON health/status version correlation: when Nmap/inventory
                 # already named the product on this port (e.g. "Grafana http") without
-                # a version number, and an HTTP 200 JSON body on the same port exposes
-                # `"version": "X.Y.Z"`, pair them for CVE lookup.
+                # a version number, and an HTTP 200 JSON body in stdout on the same port
+                # exposes `"version": "X.Y.Z"`, pair them for CVE lookup.
                 product_hint = str(svc_meta.get("product") or svc_meta.get("version") or "").strip()
-                if product_hint and '"version"' in text:
-                    m_prod = re.match(r"([A-Za-z][A-Za-z0-9._-]{2,24})", product_hint)
-                    m_ver = re.search(r'"version"\s*:\s*"(\d+\.\d+(?:\.\d+)?(?:[A-Za-z0-9._+-]*)?)"', text)
-                    if m_prod and m_ver:
-                        prod_name = m_prod.group(1)
-                        if prod_name.casefold() not in {"http", "https", "tcp", "udp", "unknown", "generic", "service"}:
-                            ver_str = m_ver.group(1)
-                            query = f"{prod_name} {ver_str}"
-                            dedupe_key = f"{device_id}:{service_name}:{port}:{query}".casefold()
-                            if dedupe_key not in seen:
-                                seen.add(dedupe_key)
-                                queries.append({
-                                    "product": prod_name,
-                                    "version": ver_str,
-                                    "query": query,
-                                    "evidence": f"{product_hint} -> version={ver_str}"[:300],
-                                    "device_id": device_id,
-                                    "device_ip": device.get("ip", ""),
-                                    "service": service_name,
-                                    "port": port,
-                                    "protocol": protocol,
-                                    "source_tool": entry.get("tool", ""),
-                                })
+                if product_hint and '"version"' in stdout:
+                    is_http_200 = bool(
+                        re.match(r"^HTTP/[12](?:\.\d)?\s+200\b", stdout)
+                        or parsed.get("status_code") == 200
+                    )
+                    json_body = stdout.split("\r\n\r\n", 1)[-1] if "\r\n\r\n" in stdout else (
+                        stdout.split("\n\n", 1)[-1] if "\n\n" in stdout else stdout
+                    )
+                    json_body = json_body.strip()
+                    if is_http_200 and json_body.startswith("{"):
+                        m_prod = re.match(r"([A-Za-z][A-Za-z0-9._-]{2,24})", product_hint)
+                        m_ver = re.search(r'"version"\s*:\s*"(\d+\.\d+(?:\.\d+)?(?:[A-Za-z0-9._+-]*)?)"', json_body)
+                        if m_prod and m_ver:
+                            prod_name = m_prod.group(1)
+                            if prod_name.casefold() not in {"http", "https", "tcp", "udp", "unknown", "generic", "service"}:
+                                ver_str = m_ver.group(1)
+                                query = f"{prod_name} {ver_str}"
+                                dedupe_key = f"{device_id}:{service_name}:{port}:{query}".casefold()
+                                if dedupe_key not in seen:
+                                    seen.add(dedupe_key)
+                                    queries.append({
+                                        "product": prod_name,
+                                        "version": ver_str,
+                                        "query": query,
+                                        "evidence": f"{product_hint} -> version={ver_str}"[:300],
+                                        "device_id": device_id,
+                                        "device_ip": device.get("ip", ""),
+                                        "service": service_name,
+                                        "port": port,
+                                        "protocol": protocol,
+                                        "source_tool": entry.get("tool", ""),
+                                    })
         return queries
 
     @staticmethod

@@ -514,9 +514,11 @@ def is_phase4_fast_path_refuted(
                     ssh_hard_error = True
                 continue
             rc = payload.get("return_code")
+            # Require explicit SSH auth-denial evidence ("permission denied" or
+            # sshpass rc=5); never treat bare `authenticated: False` alone as a
+            # conclusive auth refusal.
             clean_auth_denied = (
                 "permission denied" in blob
-                or payload.get("authenticated") is False
                 or rc == 5
             )
             if clean_auth_denied and pair is not None:

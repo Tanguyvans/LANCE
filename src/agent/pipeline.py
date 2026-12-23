@@ -1138,26 +1138,34 @@ class Pipeline(
                 (str(item["ip"]), int(item["port"]), str(item["protocol"]))
                 for item in authorized_candidates[:12]
             ]
-            # Baseline-filter at t=0: only monitor TCP/UDP endpoints that actually respond
-            # right after deploy (prevents false-trips on hardened routers or non-SSH roles).
+            # Baseline-filter at t=0: distinguish confirmed-closed TCP ports
+            # (ConnectionRefusedError / ECONNREFUSED) from timeouts/transient
+            # errors so unmeasured targets are not silently excluded as closed.
+            import errno
             import socket
             reachable_targets: list[tuple[str, int, str]] = []
             closed_targets: set[tuple[str, int, str]] = set()
+            unverified_targets: set[tuple[str, int, str]] = set()
             for ip, port, proto in targets:
                 if proto == "udp":
                     ok, _, _ = _default_udp_probe(ip, port, timeout_s=1.5)
                     if ok:
                         reachable_targets.append((ip, port, "udp"))
                     else:
-                        closed_targets.add((ip, port, "udp"))
+                        unverified_targets.add((ip, port, "udp"))
                 else:
                     try:
                         with socket.create_connection((ip, port), timeout=1.5):
                             reachable_targets.append((ip, port, "tcp"))
-                    except OSError:
+                    except ConnectionRefusedError:
                         closed_targets.add((ip, port, "tcp"))
-                        continue
+                    except OSError as exc:
+                        if getattr(exc, "errno", None) == errno.ECONNREFUSED:
+                            closed_targets.add((ip, port, "tcp"))
+                        else:
+                            unverified_targets.add((ip, port, "tcp"))
             self._oob_baseline_closed = closed_targets
+            self._oob_baseline_unverified = unverified_targets
             if reachable_targets:
                 def _emit_hb(snap: dict) -> None:
                     if stream_callback is not None:

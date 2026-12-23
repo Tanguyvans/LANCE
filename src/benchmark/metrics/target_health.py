@@ -129,11 +129,13 @@ def probe_targets_health(
         })
 
     passed = (verified_checks > 0) and not unreachable and not restarted
+    oob_coverage_pct = round((verified_checks / len(checks)) * 100.0, 1) if checks else 0.0
     return {
         "lance_version": LANCE_VERSION,
         "checked_at_epoch": round(time.time(), 3),
         "targets_total": len(checks),
         "verified_checks": verified_checks,
+        "oob_coverage_pct": oob_coverage_pct,
         "passed": passed,
         "unreachable_targets": unreachable,
         "restarted_targets": restarted,

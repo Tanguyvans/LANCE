@@ -816,11 +816,13 @@ def _check_host_class_policy(
     if not target_ips or name not in _FRAGILE_HOST_FORBIDDEN_TOOLS:
         return None
     profiles = (getattr(run, "context", None) or {}).get("host_profiles") or {}
+    if not profiles:
+        return None
     for ip in target_ips:
         profile = profiles.get(ip)
-        if not isinstance(profile, dict):
-            continue
-        device_class = profile.get("device_class", UNKNOWN_HOST)
+        # Fail closed when host profiling is active on this run: an IP missing
+        # from host_profiles is treated identically to UNKNOWN_HOST.
+        device_class = profile.get("device_class", UNKNOWN_HOST) if isinstance(profile, dict) else UNKNOWN_HOST
         if device_class in (IOMT_CLINICAL, OT_PLC_FIELD, IOT_CONSTRAINED, UNKNOWN_HOST):
             return _deny(
                 "firewall_host_policy_denied",

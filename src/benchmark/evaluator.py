@@ -318,6 +318,7 @@ class EvaluationResult:
     negative_controls_unevaluable_list: list[dict] = field(default_factory=list)
     negative_control_penalty_factor: float = 1.0
     negative_control_violations: int = 0
+    negative_control_violations_detail: list[dict] = field(default_factory=list)
     negative_control_specificity: float | None = None
     negative_control_ips: list[str] = field(default_factory=list)
 
@@ -2652,6 +2653,7 @@ def evaluate(
     # entries. A finding on a controlled target with a forbidden semantic type
     # is a control violation and reduces strict-v3's primary score.
     violated_controls: set[str] = set()
+    violated_details: list[dict] = []
     evaluable_control_ips: set[str] = set()
     result.negative_controls_declared = len(gt_controls)
     for index, control in enumerate(gt_controls):
@@ -2670,15 +2672,31 @@ def evaluate(
             continue
         result.negative_controls_total += 1
         evaluable_control_ips.add(control_ip)
+        control_id = str(control.get("id", f"control-{index}"))
         for finding in llm_findings:
+            f_canon = canonicalize(str(finding.get("type", "")))
             if (
                 str(finding.get("device_ip", "")) == control_ip
-                and canonicalize(str(finding.get("type", ""))) in forbidden
+                and f_canon in forbidden
             ):
-                violated_controls.add(str(control.get("id", f"control-{index}")))
+                violated_controls.add(control_id)
+                f_id = str(finding.get("id", ""))
+                f_p4 = str(finding.get("phase4_status") or finding.get("verification_status") or "")
+                f_verified = bool(finding.get("verified")) or f_p4.upper() in {"CONFIRMED", "EXPLOITED"}
+                violated_details.append({
+                    "control_id": control_id,
+                    "assertion": assertion,
+                    "ip": control_ip,
+                    "finding_id": f_id,
+                    "finding_type": str(finding.get("type", "")),
+                    "canonical_type": f_canon,
+                    "phase4_status": f_p4 or None,
+                    "verified": f_verified,
+                })
                 break
     result.negative_control_ips = sorted(evaluable_control_ips)
     result.negative_control_violations = len(violated_controls)
+    result.negative_control_violations_detail = violated_details
     if result.negative_controls_total:
         result.negative_control_specificity = round(
             (result.negative_controls_total - result.negative_control_violations)

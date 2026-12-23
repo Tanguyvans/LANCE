@@ -521,10 +521,10 @@ def _same_origin_redirect_urls(
         candidate = urljoin(base_url, location)
         try:
             parsed = urlsplit(candidate)
+            base_port = base_parsed.port or (443 if base_parsed.scheme == "https" else 80)
+            cand_port = parsed.port or (443 if parsed.scheme == "https" else 80)
         except ValueError:
             continue
-        base_port = base_parsed.port or (443 if base_parsed.scheme == "https" else 80)
-        cand_port = parsed.port or (443 if parsed.scheme == "https" else 80)
         if (
             parsed.scheme != base_parsed.scheme
             or parsed.hostname != device_ip
