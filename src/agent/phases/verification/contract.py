@@ -92,8 +92,8 @@ PHASE4_LOCAL_SERVICE_TOOL_NAMES = {
     "mqttws": frozenset({"mqtt_ws_listen", "http_request", "http_get", "curl_headers"}),
     "websocket": frozenset({"mqtt_ws_listen", "http_request", "http_get", "curl_headers"}),
     "ws": frozenset({"mqtt_ws_listen", "http_request", "http_get", "curl_headers"}),
-    "http": frozenset({"http_get", "http_request", "curl_headers", "nmap_scan"}),
-    "https": frozenset({"http_get", "http_request", "curl_headers", "mtls_request", "tls_inspect", "nmap_scan"}),
+    "http": frozenset({"http_get", "http_request", "curl_headers", "nmap_scan", "nuclei_scan"}),
+    "https": frozenset({"http_get", "http_request", "curl_headers", "mtls_request", "tls_inspect", "nmap_scan", "nuclei_scan"}),
     "telnet": frozenset({"telnet_connect", "try_credential", "nmap_scan"}),
     "mysql": frozenset({"mysql_query", "nmap_scan"}),
     "mariadb": frozenset({"mysql_query", "nmap_scan"}),
@@ -363,7 +363,7 @@ def _phase4_verification_plan(
         return {
             "tool": "http_request", "target": ip, "port": http_port,
             "endpoint": endpoint,
-            "allowed_tools": ("http_request", "http_get", "curl_headers"),
+            "allowed_tools": ("http_request", "http_get", "curl_headers", "nuclei_scan"),
             "args_hint": {"url": url, "method": "GET", "follow_redirects": False, "verify_tls": False},
             "success_condition": "HTTP path traversal probe retrieves real local file or secret content (not 404/403/error page)",
         }
@@ -372,10 +372,11 @@ def _phase4_verification_plan(
             return {
                 "tool": "http_request", "target": ip, "port": http_port,
                 "endpoint": endpoint,
-                "allowed_tools": ("http_request", "http_get", "curl_headers", "nmap_scan"),
+                "allowed_tools": ("http_request", "http_get", "curl_headers", "nuclei_scan", "nmap_scan"),
                 "args_hint": {"url": url, "method": "GET", "follow_redirects": False, "verify_tls": False},
                 "success_condition": (
-                    "Active HTTP proof of the claimed CVE (e.g., path traversal file disclosure) "
+                    "Active HTTP proof of the claimed CVE (e.g., path traversal file disclosure), "
+                    "a surgical nuclei_scan template match on the claimed CVE/host/port, "
                     "or an explicit positive CVE verdict from nmap_scan; version banner alone is not exploitation proof"
                 ),
             }
@@ -616,6 +617,21 @@ def _phase4_requirement_matches(requirement: dict, tool: str, args: dict) -> boo
     target = str(requirement.get("target") or "")
     if tool in {"ssh_audit", "nmap_scan", "modbus_scan", "mysql_query", "redis_cmd", "tcp_send", "udp_send", "tls_inspect"} and str(args.get("host") or args.get("target") or "") != target:
         return False
+    if tool == "nuclei_scan":
+        raw_t = str(args.get("target") or "").strip()
+        if not raw_t or "," in raw_t:
+            return False
+        parsed_t = urlsplit(raw_t) if "://" in raw_t else urlsplit(f"http://{raw_t}")
+        if str(parsed_t.hostname or "") != target:
+            return False
+        expected_port = requirement.get("port")
+        if expected_port not in (None, ""):
+            actual_p = parsed_t.port or (443 if parsed_t.scheme.casefold() == "https" else 80)
+            try:
+                if int(actual_p) != int(expected_port):
+                    return False
+            except (TypeError, ValueError):
+                return False
     if tool == "tls_inspect":
         expected_port = requirement.get("port")
         actual_port = args.get("port", 443)

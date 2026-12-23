@@ -31,3 +31,9 @@ parameters:
     required: false
     flag: "-t"
     format: "flag"
+  - name: "template_id"
+    type: "string"
+    description: "Comma-separated exact Nuclei template/CVE IDs to execute (e.g. 'CVE-2021-43798,CVE-2021-42013'). Fastest surgical verification for a specific CVE."
+    required: false
+    flag: "-id"
+    format: "flag"

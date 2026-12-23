@@ -360,6 +360,7 @@ class VerificationPhase:
                     "product": vuln.get("product", ""),
                 }
                 fast_path_hint = ""
+                ssh_partial_fast_path_remaining: list[str] = []
                 host_cb = _host_cb_policy(device_ip)
                 if hybrid_phase4 and not _stop_requested():
                     if host_cb.get("rate_limited"):
@@ -412,6 +413,38 @@ class VerificationPhase:
                             effective_fp_err = fp_had_err and not ssh_clean_auth_denial_only
                             fp_refuted = (not effective_fp_err) and is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
 
+                            # Surgical deterministic fast-path for HTTP/HTTPS known_cve:
+                            # run exact CVE template IDs via nuclei_scan (host+port bound,
+                            # firewall-protected against fragile OT hosts) at 0 LLM tokens.
+                            norm_svc = service
+                            if norm_svc.endswith(("-https", "_https")) or norm_svc.startswith(("https-", "https_")):
+                                norm_svc = "https"
+                            elif norm_svc.endswith(("-http", "_http")) or norm_svc.startswith(("http-", "http_")):
+                                norm_svc = "http"
+                            valid_cves = [
+                                str(c).strip().upper()
+                                for c in (vuln.get("cve_ids") or [])
+                                if re.fullmatch(r"CVE-\d{4}-\d{4,}", str(c).strip(), re.IGNORECASE)
+                            ]
+                            if (
+                                not fp_confirmed
+                                and not fp_conclusive
+                                and not fp_refuted
+                                and vuln_type == "known_cve"
+                                and norm_svc in {"http", "https"}
+                                and valid_cves
+                                and "nuclei_scan" in tools_by_name
+                                and not (self._stop_event and self._stop_event.is_set())
+                            ):
+                                base_target, _ = _phase4_http_target({**vuln, "service": norm_svc})
+                                tools_by_name["nuclei_scan"]["function"](
+                                    target=base_target,
+                                    template_id=",".join(valid_cves[:5]),
+                                )
+                                fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
+                                fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
+                                fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
+
                             # Exhaustive deterministic fast-path for ssh-weak-credentials-v1:
                             # finish testing the small finite weak-SSH policy dictionary at 0 LLM tokens
                             # so hardened OpenSSH containers don't escalate to 14-turn LLM micro-agents.
@@ -428,8 +461,13 @@ class VerificationPhase:
                                 primary_pair = weak_ssh_probe_credential(vuln)
                                 ssh_port = int(vuln.get("port") or 22)
                                 ssh_fn = tools_by_name["ssh_login"]["function"]
-                                for cand_user, cand_pw in sorted(SSH_WEAK_CREDENTIALS):
-                                    if not cand_pw or (cand_user, cand_pw) == primary_pair:
+                                ssh_penalty_waited = False
+                                ssh_tested_pairs: set[tuple[str, str]] = {primary_pair}
+                                all_non_empty = [
+                                    (u, p) for u, p in sorted(SSH_WEAK_CREDENTIALS) if p
+                                ]
+                                for cand_user, cand_pw in all_non_empty:
+                                    if (cand_user, cand_pw) == primary_pair:
                                         continue
                                     if self._stop_event and self._stop_event.is_set():
                                         break
@@ -437,7 +475,11 @@ class VerificationPhase:
                                         break
                                     # Gentle pacing avoids tripping OpenSSH MaxStartups
                                     # during the finite 9-pair deterministic check.
-                                    _time.sleep(0.35)
+                                    if self._stop_event:
+                                        if self._stop_event.wait(0.4):
+                                            break
+                                    else:
+                                        _time.sleep(0.4)
                                     cmd_str = (
                                         f"sshpass -p {cand_pw} ssh -p {ssh_port} "
                                         f"-o StrictHostKeyChecking=no {cand_user}@{device_ip} 'id'"
@@ -448,20 +490,39 @@ class VerificationPhase:
                                         "connection reset" in out_blob
                                         or "kex_exchange_identification" in out_blob
                                     ) and not (self._stop_event and self._stop_event.is_set()):
-                                        _time.sleep(1.5)
+                                        # OpenSSH 9.8+/10 PerSourcePenalties drops new TCP
+                                        # handshakes for ~15s after 6 failed auth attempts.
+                                        # Perform one cancellable backoff wait so the remaining
+                                        # 2-3 policy pairs finish at 0 LLM tokens.
+                                        wait_s = 16.0 if not ssh_penalty_waited else 2.0
+                                        ssh_penalty_waited = True
+                                        if self._stop_event:
+                                            if self._stop_event.wait(wait_s):
+                                                break
+                                        else:
+                                            _time.sleep(wait_s)
                                         raw_out = ssh_fn(command_string=cmd_str)
                                         out_blob = str(raw_out or "").casefold()
+                                    if "permission denied" in out_blob:
+                                        ssh_tested_pairs.add((cand_user, cand_pw))
                                     if "uid=" in out_blob or any(
                                         stop_tok in out_blob
                                         for stop_tok in (
                                             "connection refused",
                                             "timed out",
                                             "no route to host",
+                                            "connection reset",
+                                            "kex_exchange_identification",
                                             "firewall_decision",
                                             "too many authentication failures",
                                         )
                                     ):
                                         break
+                                remaining_pairs = [
+                                    f"{u}:{p}" for u, p in all_non_empty if (u, p) not in ssh_tested_pairs
+                                ]
+                                if len(ssh_tested_pairs) >= 4 and remaining_pairs:
+                                    ssh_partial_fast_path_remaining = remaining_pairs
                                 fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
                                 fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
                                 fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
@@ -555,12 +616,21 @@ class VerificationPhase:
                     if paced_notes:
                         fast_path_hint = (fast_path_hint + " " + " ".join(paced_notes)).strip()
                         fast_path_hint = " " + fast_path_hint
+                if ssh_partial_fast_path_remaining:
+                    fast_path_hint = (
+                        f" Phase 4a already cleanly rejected most ssh-weak-credentials-v1 pairs "
+                        f"before host SSH throttling; ONLY test the remaining untested pairs "
+                        f"({', '.join(ssh_partial_fast_path_remaining)}) and then immediately call save_deliverable."
+                    )
                 is_priority_task = (
-                    str(vuln_id) in wave1_vuln_ids
-                    or str(device_id) in pivot_device_ids
-                    or (
-                        str(severity or "").strip().upper() in {"CRITICAL", "HIGH"}
-                        and not is_phase4_fast_path_conclusive_type(vuln_type)
+                    not ssh_partial_fast_path_remaining
+                    and (
+                        str(vuln_id) in wave1_vuln_ids
+                        or str(device_id) in pivot_device_ids
+                        or (
+                            str(severity or "").strip().upper() in {"CRITICAL", "HIGH"}
+                            and not is_phase4_fast_path_conclusive_type(vuln_type)
+                        )
                     )
                 )
                 turn_bonus = _claim_phase4_turn_bonus(
@@ -570,6 +640,8 @@ class VerificationPhase:
                 )
                 worker_max_turns = self.execution_profile.phase4_max_turns + turn_bonus
                 worker_max_data_calls = self.execution_profile.phase4_max_data_tool_calls
+                if ssh_partial_fast_path_remaining:
+                    worker_max_turns = min(worker_max_turns, 4)
                 if host_cb.get("paced_lane"):
                     worker_max_turns = min(worker_max_turns, 6)
                 if host_cb.get("rate_limited"):

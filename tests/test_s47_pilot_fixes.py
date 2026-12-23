@@ -574,3 +574,52 @@ def test_scanner_resolves_uncertain_http_port_and_follows_same_origin_redirect_a
     }
     queries = mixin._phase3_version_queries_for_device(grafana_dev, scan_data)
     assert any(q["query"] == "Grafana 8.3.0" for q in queries)
+
+
+def test_nuclei_scan_phase4_contract_proof_binding_and_evaluator_support():
+    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.phases.verification.contract import (
+        _phase4_requirement_matches,
+        _phase4_verification_plan,
+    )
+    from src.benchmark.evaluator import _semantic_output_supports_finding
+
+    vuln = {
+        "id": "VULN-010",
+        "device_ip": "192.168.100.13",
+        "port": 3000,
+        "protocol": "tcp",
+        "service": "http",
+        "type": "known_cve",
+        "endpoint": "/public/plugins/",
+        "cve_ids": ["CVE-2021-43798"],
+    }
+    plan = _phase4_verification_plan(vuln)
+    assert "nuclei_scan" in (plan.get("allowed_tools") or ())
+    assert _phase4_requirement_matches(plan, "nuclei_scan", {"target": "http://192.168.100.13:3000", "template_id": "CVE-2021-43798"}) is True
+    assert _phase4_requirement_matches(plan, "nuclei_scan", {"target": "http://192.168.100.14:3000", "template_id": "CVE-2021-43798"}) is False
+    assert _phase4_requirement_matches(plan, "nuclei_scan", {"target": "http://192.168.100.13:8080", "template_id": "CVE-2021-43798"}) is False
+    assert _phase4_requirement_matches(plan, "nuclei_scan", {"target": "http://192.168.100.13:3000,http://192.168.100.14:3000"}) is False
+
+    # Valid exact CVE + host + port match confirms at level 3
+    valid_result = {
+        "stdout": "[CVE-2021-43798] [http] [high] http://192.168.100.13:3000/public/plugins/alertlist/../../../../etc/passwd\n",
+        "stderr": "",
+        "return_code": 0,
+    }
+    valid_args = {"target": "http://192.168.100.13:3000", "template_id": "CVE-2021-43798"}
+    verdict = synthesize_exploit_result(vuln, [{"tool": "nuclei_scan", "evidence_ref": "tc-n1", "args": valid_args, "result": json.dumps(valid_result)}])
+    assert verdict["status"] == "EXPLOITED"
+    assert verdict["evidence_level"] == 3
+    assert _semantic_output_supports_finding("nuclei_scan", valid_result, vuln, args=valid_args) is True
+
+    # Reject INFO severity, unrelated CVE, and cross-host match
+    for bad_stdout in (
+        "[grafana-detect] [http] [info] http://192.168.100.13:3000/login\n",
+        "[CVE-2099-0001] [http] [critical] http://192.168.100.13:3000/\n",
+        "[CVE-2021-43798] [http] [high] http://192.168.100.14:3000/public/plugins/alertlist/../../../../etc/passwd\n",
+        "",
+    ):
+        bad_res = {"stdout": bad_stdout, "stderr": "", "return_code": 0}
+        assert synthesize_exploit_result(vuln, [{"tool": "nuclei_scan", "args": valid_args, "result": json.dumps(bad_res)}])["status"] != "EXPLOITED"
+        assert _semantic_output_supports_finding("nuclei_scan", bad_res, vuln, args=valid_args) is False

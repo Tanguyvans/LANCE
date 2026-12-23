@@ -1417,7 +1417,7 @@ def _finding_tool_names(finding: dict) -> set[str]:
         names.add(canonical)
         # Historical prose sometimes prefixes the exact tool with context.
         for known in (
-            "nmap_scan", "nmap_discovery", "python_exec", "tcp_send", "udp_send",
+            "nmap_scan", "nmap_discovery", "nuclei_scan", "python_exec", "tcp_send", "udp_send",
             "http_get", "http_request", "curl_headers", "ssh_login", "ssh_exec",
             "ssh_audit", "mqtt_listen", "mysql_query", "ftp_list", "redis_cmd",
             "mqtt_ws_listen", "telnet_connect", "modbus_scan", "try_credential", "mtls_request",
@@ -1722,7 +1722,7 @@ def _tool_call_outcome(record: dict, finding: dict | None = None) -> bool | None
         supported_tools = {
             "mqtt_listen", "mqtt_ws_listen", "ssh_login", "ssh_exec", "redis_cmd", "mysql_query",
             "ftp_list", "telnet_connect", "ssh_audit", "modbus_scan",
-            "nmap_scan", "nmap_discovery", "http_get", "curl_headers",
+            "nmap_scan", "nmap_discovery", "nuclei_scan", "http_get", "curl_headers",
             "http_request", "mtls_request", "tcp_send", "udp_send", "python_exec",
         }
         if _canonical_tool_name(tool) in supported_tools:
