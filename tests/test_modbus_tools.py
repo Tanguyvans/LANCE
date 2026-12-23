@@ -78,8 +78,10 @@ def _served(handler):
 
     async def main():
         _port = _free_port()
-        server = ModbusTcpServer(ModbusServerContext(devices={UNIT: _device()}, single=False),
-                                 address=("127.0.0.1", _port), identity=None)
+        server = ModbusTcpServer(
+            ModbusServerContext(devices={UNIT: _device()}, single=False),
+            address=("127.0.0.1", _port),
+        )
         task = asyncio.create_task(server.serve_forever())
         await asyncio.sleep(0.3)
         port = _port
