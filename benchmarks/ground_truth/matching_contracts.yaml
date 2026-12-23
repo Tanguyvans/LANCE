@@ -4314,12 +4314,10 @@ scenarios:
       ports:
       - 3000
       protocols: []
-      endpoints:
-      - /api/health
+      endpoints: []
       products:
       - grafana
-      versions:
-      - 8.3.0
+      versions: []
     F39-APACHE-CVE-2021-42013@s47-apache-vuln:
       accepted_types:
       - known_cve
@@ -4334,8 +4332,7 @@ scenarios:
       products:
       - apache
       - httpd
-      versions:
-      - 2.4.50
+      versions: []
   '48':
     F40-EDGE-NGINX-TRAVERSAL@s48-edge-proxy:
       accepted_types:

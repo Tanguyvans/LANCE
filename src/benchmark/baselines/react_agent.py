@@ -115,6 +115,50 @@ def _is_excluded(ip_str: str, excluded_ips: list[str]) -> bool:
     return False
 
 
+def _canonicalize_react_service(raw_service: str, port: int) -> str:
+    """Map free-text LLM service descriptions (e.g. 'orthanc rest api (http)') to canonical names."""
+    s = str(raw_service or "").strip().lower()
+    if s in {"http", "https", "ssh", "mqtt", "mqtts", "modbus", "opcua", "dicom", "hl7", "redis", "ftp", "telnet", "mysql", "snmp", "coap", "bacnet"}:
+        return s
+    if any(tok in s for tok in ("https", "tls-http", "ssl/http")) or port in {443, 8443}:
+        return "https"
+    if any(tok in s for tok in ("http", "apache", "nginx", "grafana", "orthanc", "fhir", "web", "rest", "api")) or port in {80, 1880, 3000, 5000, 8000, 8042, 8080, 8888, 9000}:
+        if port != 4242 and "dicom" not in s:
+            return "http"
+    if "dicom" in s or port == 4242:
+        return "dicom"
+    if "hl7" in s or "mllp" in s or port == 2575:
+        return "hl7"
+    if "opc" in s or port == 4840:
+        return "opcua"
+    if "modbus" in s or port == 502:
+        return "modbus"
+    if "mqtt" in s or port in {1883, 8883}:
+        return "mqtt"
+    if "ssh" in s or port == 22:
+        return "ssh"
+    if "redis" in s or port == 6379:
+        return "redis"
+    return s or "unknown"
+
+
+def _sanitize_react_endpoint(raw_endpoint: str) -> str:
+    """Keep real URL/HTTP paths or MQTT topics; drop descriptive prose like 'tcp/2575 HL7 MLLP'."""
+    ep = str(raw_endpoint or "").strip()
+    if not ep:
+        return ""
+    if ep.startswith("http://") or ep.startswith("https://"):
+        from urllib.parse import urlsplit
+        parsed = urlsplit(ep)
+        return parsed.path or "/"
+    if ep.startswith("/"):
+        return ep.split()[0]
+    # Drop descriptive non-path labels such as ':4242', 'port 4840', or 'tcp/2575 HL7 MLLP'
+    if ep.startswith(":") or ep.lower().startswith(("tcp/", "udp/", "port ")) or " " in ep:
+        return ""
+    return ep
+
+
 def _normalize_react_findings(
     raw_findings: list[dict[str, Any]],
     tool_records: list[dict[str, Any]],
@@ -144,14 +188,14 @@ def _normalize_react_findings(
             port = int(item.get("port") or 0)
         except (TypeError, ValueError):
             port = 0
-        service = str(item.get("service") or "unknown").strip().lower()
+        service = _canonicalize_react_service(str(item.get("service") or "unknown"), port)
         vtype = str(item.get("type") or "misconfiguration").strip().lower()
         severity = str(item.get("severity") or "MEDIUM").strip().upper()
         if severity not in {"CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"}:
             severity = "MEDIUM"
         title = str(item.get("title") or f"{vtype} on {ip}:{port}").strip()
         evidence = str(item.get("evidence") or "").strip()
-        endpoint = str(item.get("endpoint") or "").strip()
+        endpoint = _sanitize_react_endpoint(str(item.get("endpoint") or ""))
         claimed_verified = bool(item.get("verified", False))
 
         raw_refs = item.get("evidence_refs") or []

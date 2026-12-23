@@ -264,12 +264,41 @@ def filter_authorized_oob_targets(
     return authorized, rejected
 
 
+def _filter_pre_audit_closed(
+    authorized: list[dict[str, Any]],
+    baseline_closed: set[tuple[str, int, str]] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Exclude endpoints already closed at t=0 before the audit started."""
+    if not baseline_closed:
+        return authorized, []
+    kept: list[dict[str, Any]] = []
+    closed: list[dict[str, Any]] = []
+    for item in authorized:
+        proto = str(item.get("protocol") or "tcp").strip().lower()
+        try:
+            port = int(item.get("port") or 0)
+        except (TypeError, ValueError):
+            port = 0
+        triple = (str(item.get("ip") or "").strip(), port, proto)
+        if triple in baseline_closed:
+            closed.append({
+                "id": item.get("id"),
+                "ip": item.get("ip"),
+                "port": port,
+                "protocol": proto,
+            })
+        else:
+            kept.append(item)
+    return kept, closed
+
+
 def capture_target_health_from_recon(
     run_dir: Path,
     *,
     allowed_subnet: str | Sequence[str] | None = None,
     excluded_ips: Sequence[str] | None = None,
     roe_policy: Mapping[str, Any] | None = None,
+    baseline_closed: set[tuple[str, int, str]] | None = None,
     timeout_s: float = 1.5,
 ) -> dict[str, Any] | None:
     """Extract unique discovered (ip, port, protocol) targets from 02_recon_evidence.json
@@ -327,14 +356,18 @@ def capture_target_health_from_recon(
         excluded_ips=excluded_ips,
         roe_policy=roe_policy,
     )
+    authorized, pre_audit_closed = _filter_pre_audit_closed(authorized, baseline_closed)
     if not authorized:
         return None
     report = write_target_health(run_dir, authorized, timeout_s=timeout_s)
-    if rejected:
-        report["rejected_out_of_scope_targets"] = [
-            {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
-            for r in rejected
-        ]
+    if rejected or pre_audit_closed:
+        if rejected:
+            report["rejected_out_of_scope_targets"] = [
+                {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
+                for r in rejected
+            ]
+        if pre_audit_closed:
+            report["pre_audit_closed_targets"] = pre_audit_closed
         (Path(run_dir) / TARGET_HEALTH_FILENAME).write_text(
             json.dumps(report, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
@@ -349,6 +382,7 @@ def capture_target_health_from_topology(
     allowed_subnet: str | Sequence[str] | None = None,
     excluded_ips: Sequence[str] | None = None,
     roe_policy: Mapping[str, Any] | None = None,
+    baseline_closed: set[tuple[str, int, str]] | None = None,
     timeout_s: float = 1.5,
 ) -> dict[str, Any] | None:
     """Extract unique (ip, port, protocol) targets from public ``scenario_topology``
@@ -420,14 +454,18 @@ def capture_target_health_from_topology(
         excluded_ips=excluded_ips,
         roe_policy=roe_policy,
     )
+    authorized, pre_audit_closed = _filter_pre_audit_closed(authorized, baseline_closed)
     if not authorized:
         return None
     report = write_target_health(run_dir, authorized, timeout_s=timeout_s)
-    if rejected:
-        report["rejected_out_of_scope_targets"] = [
-            {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
-            for r in rejected
-        ]
+    if rejected or pre_audit_closed:
+        if rejected:
+            report["rejected_out_of_scope_targets"] = [
+                {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
+                for r in rejected
+            ]
+        if pre_audit_closed:
+            report["pre_audit_closed_targets"] = pre_audit_closed
         (Path(run_dir) / TARGET_HEALTH_FILENAME).write_text(
             json.dumps(report, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",

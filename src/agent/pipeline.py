@@ -473,11 +473,13 @@ class Pipeline(
                                 (getattr(self, "context", None) or {}).get("roe")
                                 or getattr(self, "roe_policy", None)
                             )
+                            baseline_closed = getattr(self, "_oob_baseline_closed", None)
                             health_res = capture_target_health_from_recon(
                                 run_path,
                                 allowed_subnet=allowed_subnet,
                                 excluded_ips=excluded_ips,
                                 roe_policy=roe_policy,
+                                baseline_closed=baseline_closed,
                             )
                             if health_res is None:
                                 rc = getattr(self, "run_context", None)
@@ -490,6 +492,7 @@ class Pipeline(
                                         allowed_subnet=allowed_subnet,
                                         excluded_ips=excluded_ips,
                                         roe_policy=roe_policy,
+                                        baseline_closed=baseline_closed,
                                     )
                     except Exception:
                         pass
@@ -1139,17 +1142,22 @@ class Pipeline(
             # right after deploy (prevents false-trips on hardened routers or non-SSH roles).
             import socket
             reachable_targets: list[tuple[str, int, str]] = []
+            closed_targets: set[tuple[str, int, str]] = set()
             for ip, port, proto in targets:
                 if proto == "udp":
                     ok, _, _ = _default_udp_probe(ip, port, timeout_s=1.5)
                     if ok:
                         reachable_targets.append((ip, port, "udp"))
+                    else:
+                        closed_targets.add((ip, port, "udp"))
                 else:
                     try:
                         with socket.create_connection((ip, port), timeout=1.5):
                             reachable_targets.append((ip, port, "tcp"))
                     except OSError:
+                        closed_targets.add((ip, port, "tcp"))
                         continue
+            self._oob_baseline_closed = closed_targets
             if reachable_targets:
                 def _emit_hb(snap: dict) -> None:
                     if stream_callback is not None:

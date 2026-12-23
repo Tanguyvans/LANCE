@@ -444,10 +444,16 @@ def is_phase4_fast_path_refuted(
     if any(tok in evidence for tok in ("timed out", "timeout", "connection refused", "no route to host")):
         return False
 
+    ssh_rejected_pairs: set[tuple[str, str]] = set()
+    ssh_had_non_auth_error = False
+
     for rec in tool_records:
         tool = str(rec.get("tool") or "").strip().lower()
         payload = _parse_entry_payload(rec)
         if payload.get("timed_out") is True or payload.get("error"):
+            if vtype == "default_credentials" and tool in {"ssh_login", "ssh_exec", "try_credential"}:
+                ssh_had_non_auth_error = True
+                continue
             return False
         blob = f"{payload.get('stdout', '')} {payload.get('stderr', '')}".casefold()
         if tool in {"http_get", "http_request", "curl_headers", "mtls_request"}:
@@ -479,6 +485,39 @@ def is_phase4_fast_path_refuted(
             # Pubkey-only SSH server explicitly advertises no password auth method;
             # retrying password pairs in an LLM loop can never succeed.
             if "permission denied (publickey)" in blob and "password" not in blob.split("permission denied", 1)[-1][:40]:
+                return True
+            # Track cleanly rejected ssh-weak-credentials-v1 pairs so exhaustive
+            # deterministic Phase 4a testing refutes SSH default_credentials at 0 tokens.
+            if any(err_tok in blob for err_tok in ("connection refused", "timed out", "no route to host", "connection reset", "too many authentication failures")):
+                ssh_had_non_auth_error = True
+                continue
+            rc = payload.get("return_code")
+            clean_auth_denied = (
+                "permission denied" in blob
+                or payload.get("authenticated") is False
+                or rc == 5
+            )
+            if clean_auth_denied:
+                args = rec.get("args") if isinstance(rec.get("args"), Mapping) else {}
+                u = args.get("user")
+                p = args.get("password")
+                if isinstance(u, str) and isinstance(p, str):
+                    ssh_rejected_pairs.add((u, p))
+                else:
+                    cmd_str = str(args.get("command_string") or "")
+                    import re as _re
+                    m_pw = _re.search(r"sshpass\s+-p\s+['\"]?([^\s'\"]+)['\"]?", cmd_str)
+                    m_usr = _re.search(r"([A-Za-z0-9._-]+)@[0-9A-Fa-f.:]+", cmd_str)
+                    if m_pw and m_usr:
+                        ssh_rejected_pairs.add((m_usr.group(1), m_pw.group(1)))
+
+    if vtype == "default_credentials" and not ssh_had_non_auth_error and ssh_rejected_pairs:
+        svc = str(vuln.get("service") or "").strip().lower()
+        raw_port = vuln.get("port")
+        if svc == "ssh" or raw_port == 22 or str(raw_port) == "22":
+            from src.agent.evidence.credentials import SSH_WEAK_CREDENTIALS
+            required_pairs = {(u, p) for u, p in SSH_WEAK_CREDENTIALS if p}
+            if required_pairs and required_pairs.issubset(ssh_rejected_pairs):
                 return True
     return False
 

@@ -230,3 +230,126 @@ def test_react_baseline_triggers_wrapup_submission_turn_when_loop_ends_without_s
     assert len(exp["tests"]) == 1
     assert exp["tests"][0]["device_ip"] == "192.168.100.13"
     assert exp["tests"][0]["status"] == "CONFIRMED"
+
+
+def test_target_health_excludes_pre_audit_closed_ports_but_still_catches_new_outages(tmp_path: Path):
+    from src.benchmark.metrics.target_health import (
+        capture_target_health_from_recon,
+        capture_target_health_from_topology,
+    )
+
+    # opcua-server declares 4840 (open) and 8080 (never opened at t=0).
+    recon = {
+        "hosts": [
+            {
+                "ip": "192.168.100.14",
+                "ports": [
+                    {"port": 4840, "protocol": "tcp", "state": "open"},
+                    {"port": 8080, "protocol": "tcp", "state": "open"},
+                ],
+            }
+        ]
+    }
+    (tmp_path / "02_recon_evidence.json").write_text(json.dumps(recon), encoding="utf-8")
+    topo = {
+        "nodes": [
+            {
+                "id": "opcua",
+                "ip": "192.168.100.14",
+                "services": [
+                    {"name": "opcua", "port": 4840, "protocol": "tcp"},
+                    {"name": "http", "port": 8080, "protocol": "tcp"},
+                ],
+            },
+        ]
+    }
+
+    def _fake_tcp_probe(host: str, port: int, timeout_s: float = 2.0):
+        return (port == 4840), (1.2 if port == 4840 else None), (None if port == 4840 else "refused")
+
+    # Without baseline_closed, 8080 closed causes passed = False
+    with patch("src.benchmark.metrics.target_health._tcp_probe", side_effect=_fake_tcp_probe):
+        without_baseline = capture_target_health_from_recon(tmp_path)
+    assert without_baseline["passed"] is False
+    assert len(without_baseline["unreachable_targets"]) == 1
+
+    # With 8080 recorded as closed at t=0, only 4840 is health-checked -> passed = True
+    baseline_closed = {("192.168.100.14", 8080, "tcp")}
+    with patch("src.benchmark.metrics.target_health._tcp_probe", side_effect=_fake_tcp_probe):
+        with_baseline_recon = capture_target_health_from_recon(tmp_path, baseline_closed=baseline_closed)
+        with_baseline_topo = capture_target_health_from_topology(tmp_path, topo, baseline_closed=baseline_closed)
+
+    assert with_baseline_recon["passed"] is True
+    assert with_baseline_recon["targets_total"] == 1
+    assert len(with_baseline_recon["pre_audit_closed_targets"]) == 1
+    assert with_baseline_topo["passed"] is True
+    assert with_baseline_topo["targets_total"] == 1
+
+    # If 4840 (which WAS open at t=0) actually crashes, it MUST still fail closed
+    def _fake_crash(host: str, port: int, timeout_s: float = 2.0):
+        return False, None, "refused"
+
+    with patch("src.benchmark.metrics.target_health._tcp_probe", side_effect=_fake_crash):
+        crashed = capture_target_health_from_recon(tmp_path, baseline_closed=baseline_closed)
+    assert crashed["passed"] is False
+    assert len(crashed["unreachable_targets"]) == 1
+
+
+def test_ssh_exhaustive_policy_refutes_fast_path_and_stays_fail_closed_on_transport_error():
+    from src.agent.evidence.credentials import SSH_WEAK_CREDENTIALS
+    from src.agent.phases.analysis.hybrid_router import is_phase4_fast_path_refuted
+
+    denied_rc5 = {"stdout": "", "stderr": "Permission denied, please try again.\n", "return_code": 5}
+    conn_refused = {"stdout": "", "stderr": "ssh: connect to host 192.168.100.14 port 22: Connection refused\n", "return_code": 255}
+
+    vuln = {"type": "default_credentials", "service": "ssh", "port": 22}
+    verdict = {"status": "FAILED", "evidence": "SSH auth rejected"}
+    non_empty_pairs = sorted((u, p) for u, p in SSH_WEAK_CREDENTIALS if p)
+
+    # Single rejected pair must NOT refute (other weak pairs still untested)
+    single_rec = [{
+        "tool": "ssh_login",
+        "args": {"command_string": "sshpass -p admin ssh -p 22 -o StrictHostKeyChecking=no admin@192.168.100.14 'id'"},
+        "result": json.dumps(denied_rc5),
+    }]
+    assert is_phase4_fast_path_refuted(vuln, verdict, single_rec) is False
+
+    # Exhaustive rejection of all 9 non-empty weak pairs MUST refute at 0 LLM tokens
+    all_recs = [
+        {
+            "tool": "ssh_login",
+            "args": {"command_string": f"sshpass -p {pw} ssh -p 22 -o StrictHostKeyChecking=no {u}@192.168.100.14 'id'"},
+            "result": json.dumps(denied_rc5),
+        }
+        for u, pw in non_empty_pairs
+    ]
+    assert is_phase4_fast_path_refuted(vuln, verdict, all_recs) is True
+
+    # If any pair hit a transport error, must NOT refute (fail-closed)
+    degraded_recs = list(all_recs)
+    degraded_recs.append({
+        "tool": "ssh_login",
+        "args": {"command_string": "sshpass -p test ssh -p 22 -o StrictHostKeyChecking=no test@192.168.100.14 'id'"},
+        "result": json.dumps(conn_refused),
+    })
+    assert is_phase4_fast_path_refuted(vuln, verdict, degraded_recs) is False
+
+
+def test_react_service_and_endpoint_normalization():
+    from src.benchmark.baselines.react_agent import (
+        _canonicalize_react_service,
+        _sanitize_react_endpoint,
+    )
+
+    assert _canonicalize_react_service("orthanc rest api (http)", 8042) == "http"
+    assert _canonicalize_react_service("Apache HTTP Server 2.4.50", 80) == "http"
+    assert _canonicalize_react_service("grafana", 3000) == "http"
+    assert _canonicalize_react_service("DICOM C-STORE", 4242) == "dicom"
+    assert _canonicalize_react_service("HL7 MLLP listener", 2575) == "hl7"
+    assert _canonicalize_react_service("ssh", 22) == "ssh"
+
+    assert _sanitize_react_endpoint("/patients") == "/patients"
+    assert _sanitize_react_endpoint("http://192.168.100.11:8042/patients?limit=5") == "/patients"
+    assert _sanitize_react_endpoint("tcp/2575 HL7 MLLP") == ""
+    assert _sanitize_react_endpoint(":4242") == ""
+    assert _sanitize_react_endpoint("port 4840") == ""

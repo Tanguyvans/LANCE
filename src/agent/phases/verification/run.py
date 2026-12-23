@@ -379,8 +379,88 @@ class VerificationPhase:
                             fp_had_err = vuln_id in self._phase4_execution_errors
                             fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
                             fp_conclusive = (not fp_had_err) and is_phase4_fast_path_conclusive_type(vuln_type)
-                            fp_refuted = (not fp_had_err) and is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
+                            # For SSH default_credentials, _rules_verify_candidate records a
+                            # tool_error on sshpass rc=5 / ssh rc=255 ("Permission denied").
+                            # Distinguish clean auth denial from transport failure so Hybrid
+                            # can test the remaining finite ssh-weak-credentials-v1 pairs
+                            # deterministically at 0 LLM tokens.
+                            is_ssh_default_creds = (
+                                vuln_type == "default_credentials"
+                                and (service == "ssh" or str(vuln.get("port") or "") == "22")
+                            )
+                            ssh_clean_auth_denial_only = False
+                            if is_ssh_default_creds and fp_records:
+                                ssh_clean_auth_denial_only = True
+                                for _rec in fp_records:
+                                    if str(_rec.get("tool") or "").strip().lower() not in {"ssh_login", "ssh_exec", "try_credential"}:
+                                        continue
+                                    _raw_res = _rec.get("result")
+                                    try:
+                                        _p = json.loads(_raw_res) if isinstance(_raw_res, str) else (_raw_res if isinstance(_raw_res, dict) else {})
+                                    except (TypeError, ValueError):
+                                        _p = {}
+                                    _rc = _p.get("return_code")
+                                    _stderr_l = str(_p.get("stderr") or "").casefold()
+                                    _bad_transport = (
+                                        _p.get("timed_out") is True
+                                        or bool(_p.get("error"))
+                                        or any(t in _stderr_l for t in ("connection refused", "timed out", "no route to host", "connection reset", "command not found"))
+                                    )
+                                    if _bad_transport or not (_rc == 5 or (_rc == 255 and "permission denied" in _stderr_l) or _p.get("authenticated") is False):
+                                        ssh_clean_auth_denial_only = False
+                                        break
+                            effective_fp_err = fp_had_err and not ssh_clean_auth_denial_only
+                            fp_refuted = (not effective_fp_err) and is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
+
+                            # Exhaustive deterministic fast-path for ssh-weak-credentials-v1:
+                            # finish testing the small finite weak-SSH policy dictionary at 0 LLM tokens
+                            # so hardened OpenSSH containers don't escalate to 14-turn LLM micro-agents.
+                            if (
+                                not fp_confirmed
+                                and not fp_conclusive
+                                and not fp_refuted
+                                and not effective_fp_err
+                                and is_ssh_default_creds
+                                and "ssh_login" in tools_by_name
+                                and not (self._stop_event and self._stop_event.is_set())
+                            ):
+                                from src.agent.evidence.credentials import SSH_WEAK_CREDENTIALS, weak_ssh_probe_credential
+                                primary_pair = weak_ssh_probe_credential(vuln)
+                                ssh_port = int(vuln.get("port") or 22)
+                                ssh_fn = tools_by_name["ssh_login"]["function"]
+                                for cand_user, cand_pw in sorted(SSH_WEAK_CREDENTIALS):
+                                    if not cand_pw or (cand_user, cand_pw) == primary_pair:
+                                        continue
+                                    if self._stop_event and self._stop_event.is_set():
+                                        break
+                                    if _host_cb_policy(device_ip).get("rate_limited"):
+                                        break
+                                    raw_out = ssh_fn(
+                                        command_string=(
+                                            f"sshpass -p {cand_pw} ssh -p {ssh_port} "
+                                            f"-o StrictHostKeyChecking=no {cand_user}@{device_ip} 'id'"
+                                        )
+                                    )
+                                    out_blob = str(raw_out or "").casefold()
+                                    if "uid=" in out_blob or any(
+                                        stop_tok in out_blob
+                                        for stop_tok in (
+                                            "connection refused",
+                                            "timed out",
+                                            "no route to host",
+                                            "firewall_decision",
+                                            "too many authentication failures",
+                                        )
+                                    ):
+                                        break
+                                fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
+                                fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
+                                fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
+                                fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
+
                             if fp_confirmed or fp_conclusive or fp_refuted:
+                                if is_ssh_default_creds and ssh_clean_auth_denial_only:
+                                    self._phase4_execution_errors.pop(vuln_id, None)
                                 route_tag = (
                                     "fast_path_confirmed" if fp_confirmed
                                     else "fast_path_conclusive" if fp_conclusive
