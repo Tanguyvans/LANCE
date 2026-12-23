@@ -342,3 +342,19 @@ def test_offline_replay_handles_missing_artifacts_and_cli_json(tmp_path, capsys)
     captured = json.loads(capsys.readouterr().out)
     assert captured["schema_version"] == SCHEMA_VERSION
     assert captured["phase4_qualification"]["replayed_statuses"]["CONFIRMED"] == 1
+
+    # Nested environment_validation.scenario_id and audit_mode (real run_meta.json layout)
+    (run_dir / "run_meta.json").write_text(
+        json.dumps({
+            "audit_mode": "hybrid",
+            "hybrid_routing": True,
+            "model": "qwen3.8:27b",
+            "git_commit": "eb8be4ee",
+            "environment_validation": {"scenario_id": "998", "status": "passed"},
+        }),
+        encoding="utf-8",
+    )
+    rep_nested = replay_run(run_dir, ground_truth_path=gt_path)
+    assert rep_nested["provenance"]["scenario_id"] == "998"
+    assert rep_nested["provenance"]["decision_policy"] == "hybrid"
+    assert rep_nested["provenance"]["archived_git_commit"] == "eb8be4ee"

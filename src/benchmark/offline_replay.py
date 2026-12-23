@@ -161,6 +161,30 @@ def _build_surface_from_archive(run_dir: Path) -> tuple[list[dict], dict[str, st
     return nodes, surface_roles, ip_to_device_id
 
 
+def _extract_scenario_id(run_meta: dict[str, Any]) -> str:
+    direct = str(run_meta.get("scenario_id") or run_meta.get("scenario") or "").strip()
+    if direct:
+        return direct
+    env_val = run_meta.get("environment_validation")
+    if isinstance(env_val, dict):
+        nested = str(env_val.get("scenario_id") or "").strip()
+        if nested:
+            return nested
+    return ""
+
+
+def _extract_decision_policy(run_meta: dict[str, Any]) -> str:
+    direct = str(run_meta.get("decision_policy") or "").strip()
+    if direct:
+        return direct
+    audit_mode = str(run_meta.get("audit_mode") or "").strip()
+    if audit_mode:
+        return audit_mode
+    if run_meta.get("hybrid_routing") is True:
+        return "hybrid"
+    return "llm"
+
+
 def _infer_compact_local(run_dir: Path, run_meta: dict[str, Any]) -> bool:
     if isinstance(run_meta.get("compact_local"), bool):
         return bool(run_meta["compact_local"])
@@ -199,7 +223,7 @@ def replay_phase3_normalization(run_dir: Path) -> dict[str, Any]:
     run_meta = _read_json(root / "run_meta.json")
     run_meta = run_meta if isinstance(run_meta, dict) else {}
 
-    decision_policy = str(run_meta.get("decision_policy") or "llm")
+    decision_policy = _extract_decision_policy(run_meta)
     benchmark_split = str(run_meta.get("benchmark_split") or "unassigned")
     compact_local = _infer_compact_local(root, run_meta)
     nodes, surface_roles, ip_to_device_id = _build_surface_from_archive(root)
@@ -517,7 +541,7 @@ def _resolve_ground_truth(run_dir: Path, explicit_gt: Path | None) -> tuple[Path
         return None, f"ground_truth_not_found:{gt}"
 
     run_meta = _read_json(run_dir / "run_meta.json")
-    scenario_id = str(run_meta.get("scenario_id") or "").strip() if isinstance(run_meta, dict) else ""
+    scenario_id = _extract_scenario_id(run_meta) if isinstance(run_meta, dict) else ""
     if scenario_id:
         try:
             resolved = resolve_ground_truth_path(scenario_id)
@@ -669,9 +693,10 @@ def replay_run(
             "run_dir": str(root),
             "run_id": root.name,
             "git_commit": _current_git_commit(),
-            "scenario_id": run_meta.get("scenario_id"),
-            "decision_policy": run_meta.get("decision_policy"),
+            "scenario_id": _extract_scenario_id(run_meta) or None,
+            "decision_policy": _extract_decision_policy(run_meta),
             "model": run_meta.get("model"),
+            "archived_git_commit": run_meta.get("git_commit"),
             "input_sha256": input_hashes,
         },
         "phase3_normalization": replay_phase3_normalization(root),
@@ -684,6 +709,12 @@ def _format_pct(value: float | None) -> str:
     if value is None:
         return "n/a"
     return f"{value * 100:.1f}%"
+
+
+def _format_raw_pct(value: float | int | None) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value):.1f}%"
 
 
 def _render_human_summary(report: dict[str, Any]) -> str:
@@ -726,7 +757,8 @@ def _render_human_summary(report: dict[str, Any]) -> str:
             f"vF1={_format_pct(sc['vF1'])}  tp_ref={sc['tp_ref']}  tp_inc={sc['tp_incidental']}  fp_true={sc['fp_true']}  "
             f"ncs_all={_format_pct(sc['ncs_all_phases'])}  ncs_p4={_format_pct(sc['ncs_post_p4'])}  "
             f"zvs={sc['zvs_status']}  "
-            f"oob_final={sc['oob_final_coverage_pct']}%  oob_cont={sc['oob_continuous_coverage_pct']}%  "
+            f"oob_final={_format_raw_pct(sc['oob_final_coverage_pct'])}  "
+            f"oob_cont={_format_raw_pct(sc['oob_continuous_coverage_pct'])}  "
             f"tokens={sc['tokens_total']}  tok/tp_ref={sc['tokens_per_tp_ref']}"
         )
     else:
