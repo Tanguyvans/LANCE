@@ -182,6 +182,10 @@ def _phase4_verification_plan(
     """Return the minimum fresh verification required for one finding."""
     vuln_type = canonicalize(str(vuln.get("type") or "").casefold())
     service = str(vuln.get("service") or "").strip().casefold()
+    if service.endswith(("-https", "_https")) or service.startswith(("https-", "https_")):
+        service = "https"
+    elif service.endswith(("-http", "_http")) or service.startswith(("http-", "http_")):
+        service = "http"
     ip = str(vuln.get("device_ip") or "")
     port = vuln.get("port")
     try:
