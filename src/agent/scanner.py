@@ -58,6 +58,10 @@ SCAN_MATRIX: dict[str, list[tuple[str, dict[str, Any]]]] = {
     ],
     "https": [
         ("tls_inspect", {"host": "{ip}", "port": "{port}"}),
+        ("curl_headers", {"url": "https://{host}/"}),
+        ("curl_headers", {"url": "https://{host}/api/health"}),
+        ("curl_headers", {"url": "https://{host}/robots.txt"}),
+        ("curl_headers", {"url": "https://{host}/openapi.json"}),
     ],
     "mqtt": [
         ("mqtt_listen", {"broker": "{ip}", "topic": "#", "count": 5, "timeout": 5}),
@@ -825,16 +829,35 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
                         rows.append(resolution)
                     resolved = True
         # When Nmap reports an uncertain TCP service label (e.g. "fs-agent?",
-        # "unknown", "tcpwrapped"), run one lightweight HTTP probe; if an HTTP
-        # status line is observed, treat the port as an HTTP surface.
-        svc_label = str(svc.get("name", "")).strip().lower()
+        # "unknown", "tcpwrapped", or a preserved service_uncertain flag) or an
+        # unmapped non-OT high TCP port on an IT/gateway host, run one lightweight
+        # HTTP probe; if an HTTP status line is observed, treat it as an HTTP surface.
+        svc_label = str(svc.get("service_raw") or svc.get("name", "")).strip().lower()
         svc_port = svc.get("port")
+        device_cls = str(device.get("device_class") or "").strip().upper()
+        _non_http_binary_ports = {
+            21, 22, 23, 25, 53, 102, 110, 143, 161, 389, 502, 636, 1883,
+            2404, 2575, 3306, 4242, 4840, 5432, 6379, 8883, 20000, 44818, 47808,
+        }
+        _ot_or_fragile = device_cls in {"OT_PLC_FIELD", "IOMT_CLINICAL", "IOT_CONSTRAINED"}
+        _is_uncertain_or_high_tcp = (
+            bool(svc.get("service_uncertain"))
+            or svc_label.endswith("?")
+            or svc_label in {"unknown", "tcpwrapped"}
+            or (
+                not _ot_or_fragile
+                and isinstance(svc_port, int)
+                and svc_port > 1024
+                and svc_port not in _non_http_binary_ports
+            )
+        )
         if (
             not resolved
+            and not _ot_or_fragile
             and str(svc.get("protocol") or "tcp").casefold() == "tcp"
             and type(svc_port) is int
             and svc_port > 0
-            and (svc_label.endswith("?") or svc_label in {"unknown", "tcpwrapped"})
+            and _is_uncertain_or_high_tcp
             and "curl_headers" in tools_map
         ):
             root_url = f"http://{ip}:{svc_port}/" if svc_port != 80 else f"http://{ip}/"

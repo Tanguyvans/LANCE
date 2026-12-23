@@ -494,6 +494,89 @@ def _resolve_value(value: Any, store: Mapping[str, Mapping]) -> Any:
     return value
 
 
+def _decode_jwt_claims_passive(token: str) -> dict[str, Any]:
+    """Passively decode non-secret JWT payload claims (sub, role, scope, tenant_id)."""
+    import base64
+
+    raw = re.sub(r"(?i)^(?:bearer|token)\s+", "", str(token or "").strip())
+    parts = raw.split(".")
+    if len(parts) != 3 or not parts[1]:
+        return {}
+    payload_b64 = parts[1]
+    pad = "=" * ((4 - len(payload_b64) % 4) % 4)
+    try:
+        decoded = base64.urlsafe_b64decode((payload_b64 + pad).encode("ascii"))
+        obj = json.loads(decoded.decode("utf-8"))
+    except (ValueError, UnicodeError):
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+def _credential_meta_from_entry(ref: str, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Extract non-secret provenance metadata (principal, claimed_roles) from a store entry."""
+    kind = str(entry.get("kind") or "")
+    principal = str(entry.get("username") or "").strip()
+    roles: list[str] = []
+    val = str(entry.get("value") or "")
+    if kind in {"bearer_token", "jwt", "session_cookie"} or val.count(".") == 2:
+        claims = _decode_jwt_claims_passive(val)
+        if claims:
+            for k in ("sub", "username", "user", "user_id", "client_id", "tenant_id", "owner_id"):
+                if claims.get(k) and not principal:
+                    principal = str(claims[k]).strip()
+            for k in ("role", "roles", "scope", "scopes", "permissions", "groups"):
+                v = claims.get(k)
+                if isinstance(v, str) and v.strip():
+                    roles.extend(p for p in re.split(r"[\s,]+", v.strip()) if p)
+                elif isinstance(v, list):
+                    roles.extend(str(x).strip() for x in v if str(x).strip())
+        # Also detect non-secret role markers in symbolic token labels (e.g. "tok-readonly-user1")
+        if not principal and not roles and val and len(val) <= 96 and " " not in val:
+            label_parts = [p for p in re.split(r"[^A-Za-z0-9_.-]+", val) if p]
+            for p in label_parts:
+                pl = p.casefold()
+                if pl in {"read", "readonly", "read_only", "ro", "view", "viewer", "low", "guest", "limited", "standard", "basic", "admin", "root", "telemetry", "sensor", "operator"}:
+                    roles.append(pl)
+                elif any(pl.startswith(pref) for pref in ("user", "tenant", "patient", "device", "client")):
+                    if not principal:
+                        principal = p
+    dedup_roles = list(dict.fromkeys(roles))
+    return {
+        "artifact_ref": ref,
+        "kind": kind,
+        "principal": principal,
+        "claimed_roles": dedup_roles,
+        "source_evidence_ref": str(entry.get("evidence_ref") or ""),
+    }
+
+
+def extract_resolved_credential_meta(
+    run_dir: Path | None, kwargs: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """Return non-secret provenance metadata for all ``artifact://`` refs used in ``kwargs``."""
+    if not kwargs:
+        return []
+    raw_blob = json.dumps(kwargs, default=str)
+    if "artifact://" not in raw_blob:
+        return []
+    store = load_artifact_store(run_dir)
+    if not store:
+        return []
+    meta: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for match in ARTIFACT_REF_RE.finditer(raw_blob):
+        full_ref = match.group(0)
+        base_ref = full_ref.partition("#")[0]
+        if base_ref in seen:
+            continue
+        entry = store.get(base_ref)
+        if not isinstance(entry, Mapping):
+            continue
+        seen.add(base_ref)
+        meta.append(_credential_meta_from_entry(base_ref, entry))
+    return meta
+
+
 def resolve_artifact_refs(run_dir: Path | None, kwargs: Mapping[str, Any]) -> dict[str, Any]:
     """Resolve any symbolic ``artifact://<kind>/<id>`` handles in tool kwargs.
 

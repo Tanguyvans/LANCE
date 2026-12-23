@@ -1,0 +1,42 @@
+name: "mqtt_acl_probe"
+handler: "python"
+enabled: true
+timeout: 20
+short_description: "Read-only MQTT v3.1.1 ACL & SUBACK probe"
+description: >
+  Strictly read-only MQTT v3.1.1 probe (CONNECT -> CONNACK -> SUBSCRIBE -> SUBACK -> read PUBLISH -> DISCONNECT;
+  never sends outgoing PUBLISH packets). Use with harvested or low-privilege credentials to verify MQTT broker
+  ACL grants (SUBACK 0x00..0x02 vs 0x80 refusal) and cross-namespace topic exposure safely under O1 OT rules.
+parameters:
+  - name: "broker"
+    type: "string"
+    description: "MQTT broker IP or hostname."
+    required: true
+  - name: "port"
+    type: "integer"
+    description: "MQTT TCP broker port (default 1883)."
+    required: false
+  - name: "username"
+    type: "string"
+    description: "Optional MQTT username (supports artifact:// handle)."
+    required: false
+  - name: "password"
+    type: "string"
+    description: "Optional MQTT password (supports artifact:// handle)."
+    required: false
+  - name: "topics"
+    type: "array"
+    description: "List of MQTT topic filters to subscribe to (default ['#'], max 8)."
+    required: false
+  - name: "timeout"
+    type: "number"
+    description: "Read timeout in seconds (default 5.0, max 15.0)."
+    required: false
+  - name: "max_messages"
+    type: "integer"
+    description: "Max incoming PUBLISH messages to capture (default 10, max 25)."
+    required: false
+  - name: "check_anonymous"
+    type: "boolean"
+    description: "When username is provided, also verify whether anonymous CONNECT is denied (default true)."
+    required: false

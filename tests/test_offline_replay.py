@@ -66,6 +66,8 @@ def _make_archived_run(tmp_path: Path) -> tuple[Path, Path]:
     run_dir = tmp_path / "2026-12-23_181005"
     run_dir.mkdir()
 
+    from src.benchmark.metric_contract import EVIDENCE_CONTRACT_VERSION, METRIC_CONTRACT_VERSION
+
     (run_dir / "run_meta.json").write_text(
         json.dumps({
             "scenario_id": "998",
@@ -73,6 +75,8 @@ def _make_archived_run(tmp_path: Path) -> tuple[Path, Path]:
             "model": "qwen3.8:27b",
             "provider": "umons",
             "total_tokens": 120000,
+            "metric_contract_version": METRIC_CONTRACT_VERSION,
+            "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
         }),
         encoding="utf-8",
     )
@@ -229,6 +233,7 @@ def _make_archived_run(tmp_path: Path) -> tuple[Path, Path]:
     tool_lines = [
         {
             "evidence_ref": "tc-0001",
+            "execution_origin": "runner",
             "vuln_id": "VULN-001",
             "tool": "nuclei_scan",
             "args": {"target": "http://192.168.100.13:3000", "templates": "CVE-2021-43798"},
@@ -243,6 +248,7 @@ def _make_archived_run(tmp_path: Path) -> tuple[Path, Path]:
         },
         {
             "evidence_ref": "tc-0002",
+            "execution_origin": "runner",
             "vuln_id": "VULN-002",
             "tool": "ssh_login",
             "args": {"host": "192.168.100.20", "port": 22, "username": "root", "password": "password"},
@@ -308,7 +314,7 @@ def test_offline_replay_boundaries_and_read_only_determinism(tmp_path):
     assert p4["status_agreement_count"] == 1
     assert p4["status_agreement_rate"] == 0.5
     assert p4["replayed_statuses"]["CONFIRMED"] == 1
-    assert p4["confirmed_proof_classes"] == {"scanner_template_match": 1}
+    assert p4["confirmed_proof_classes"] == {"active_scanner_match": 1}
     assert len(p4["status_diffs"]) == 1
     assert p4["status_diffs"][0]["vuln_id"] == "VULN-001"
     assert p4["status_diffs"][0]["original_status"] == "FAILED"
@@ -325,6 +331,16 @@ def test_offline_replay_boundaries_and_read_only_determinism(tmp_path):
     assert sc["oob_final_coverage_pct"] == 100.0
     assert sc["oob_continuous_coverage_pct"] == 100.0
     assert sc["tokens_total"] == 120000
+    assert sc["verified_recall"] == 0.0
+
+    # 6. B2->B3 projection evaluates replayed P4 verdicts without mutating run_dir!
+    proj_report = replay_run(run_dir, ground_truth_path=gt_path, project_p4=True)
+    assert _snapshot_tree(run_dir) == before_tree
+    assert proj_report["projected_evaluation"]["available"] is True
+    psc = proj_report["projected_evaluation"]["scorecard"]
+    assert psc["tp_ref"] == 1
+    assert psc["verified_recall"] == 1.0
+    assert psc["vF1"] == 1.0
 
 
 def test_offline_replay_handles_missing_artifacts_and_cli_json(tmp_path, capsys):

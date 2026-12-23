@@ -156,6 +156,8 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         evidence_ref = f"tc-{uuid4().hex}"
         claim = dict(getattr(getattr(run, "_exploit_tool_context", None), "vulnerability", None) or {})
 
+        resolved_cred_meta: list[dict] = []
+
         def archive(result, *, signals=None):
             # Context belongs to the claim. It never overrides execution facts.
             entry = {
@@ -167,6 +169,8 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                 "evidence_ref": evidence_ref, "execution_origin": "runner",
                 "decision_source": decision_source or getattr(run, "decision_policy", "llm"),
             }
+            if resolved_cred_meta:
+                entry["resolved_credential_meta"] = list(resolved_cred_meta)
             if signals:
                 entry["circuit_breaker_signals"] = signals
             if tracker is not None and hasattr(tracker, "record_execution"):
@@ -200,9 +204,13 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             refusal = {"error_kind": "benchmark_memory_disabled", "error": "Persistent benchmark memory is disabled; use the frozen CVE snapshot."}
         elif name == "python_exec":
             refusal = {"error_kind": "unverifiable_execution_scope", "error": "Free Python has no verifiable network/filesystem scope. Use structured tools; isolated execution is required for arbitrary scripts."}
-        from src.agent.phases.verification.artifact_store import resolve_artifact_refs
+        from src.agent.phases.verification.artifact_store import (
+            extract_resolved_credential_meta,
+            resolve_artifact_refs,
+        )
 
         exec_kwargs = resolve_artifact_refs(getattr(run, "run_dir", None), kwargs)
+        resolved_cred_meta = extract_resolved_credential_meta(getattr(run, "run_dir", None), kwargs)
 
         if refusal is not None:
             pass

@@ -263,7 +263,14 @@ def evaluate_proof_gate(
 
     # 5. CVE grounding guard: a CVE claim without observed product/version or exploit marker is rejected.
     #    Under anti-memorization version spoofing (AM-1), a banner/version-only CVE without an active
-    #    exploit proof marker must also be rejected to prevent banner-trap false positives.
+    #    exploit proof marker or typed active proof_class (e.g. ACTIVE_SCANNER_MATCH / DIRECT_EXTRACTED_IMPACT)
+    #    must be rejected to prevent banner-trap false positives while never rejecting real active proofs.
+    from src.agent.proof_types import ProofClass, is_active_proof_class
+
+    raw_proof_class = test_record.get("proof_class")
+    typed_active_proof = is_active_proof_class(raw_proof_class)
+    typed_version_only = str(raw_proof_class or "").strip().lower() == ProofClass.VERSION_IDENTITY.value
+
     claim_blob = " ".join(
         str(finding.get(k) or "") for k in ("cve", "details", "evidence", "title")
     )
@@ -272,7 +279,7 @@ def evaluate_proof_gate(
         has_version = bool(str(finding.get("version") or "").strip()) or _has_product_version(
             str(finding.get("details") or "") + " " + proof_text
         )
-        has_active_marker = bool(_EXPLOIT_PROOF_MARKERS.search(proof_text))
+        has_active_marker = typed_active_proof or bool(_EXPLOIT_PROOF_MARKERS.search(proof_text))
         if not has_version and not has_active_marker:
             return {
                 "passed": False,
@@ -280,7 +287,7 @@ def evaluate_proof_gate(
                 "reason": "ungrounded_cve_missing_version_and_active_proof",
                 "differential": diff_result,
             }
-        if version_spoofed and not has_active_marker:
+        if version_spoofed and (typed_version_only or not has_active_marker):
             return {
                 "passed": False,
                 "verdict": "INCONCLUSIVE",
@@ -289,8 +296,8 @@ def evaluate_proof_gate(
             }
 
     # 6. Fail-closed for differential-required types when neither a comparable pair
-    #    NOR a concrete exploit/secret proof marker exists in evidence or tool outputs.
-    if diff_status == "abstained_no_comparable_pair":
+    #    NOR a concrete exploit/secret proof marker / typed active proof exists.
+    if diff_status == "abstained_no_comparable_pair" and not typed_active_proof:
         combined_evidence = [proof_text]
         for rec in (tool_records or []):
             out = rec.get("output") if rec.get("output") is not None else rec.get("result")

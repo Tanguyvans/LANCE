@@ -91,6 +91,12 @@ def _make_test_entry(
         "cve_ids": vuln.get("cve_ids", []),
     }
     entry["verification_status"] = verification_state(entry)
+    if result.get("proof_class"):
+        entry["proof_class"] = str(result["proof_class"])
+    if isinstance(result.get("failure_codes"), list):
+        entry["failure_codes"] = list(result["failure_codes"])
+    if isinstance(result.get("failure_detail"), dict) and result["failure_detail"]:
+        entry["failure_detail"] = dict(result["failure_detail"])
     if isinstance(result.get("crypto_observations"), list):
         entry["crypto_observations"] = result["crypto_observations"]
     return entry

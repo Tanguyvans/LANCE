@@ -544,10 +544,27 @@ def _check_ot_write_guard(
 
 
 def _normalize_clinical_path(raw_path: str) -> str:
-    """Decode percent-encoding, strip matrix parameters (;k=v), and collapse slashes."""
-    decoded = unquote(raw_path or "")
+    """Multi-pass percent-decode, strip matrix params (;k=v), and normalize dot-segments."""
+    import posixpath
+
+    decoded = str(raw_path or "")
+    for _ in range(3):
+        nxt = unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
     no_matrix = re.sub(r";[^/?]*", "", decoded)
-    return re.sub(r"/{2,}", "/", no_matrix)
+    collapsed = re.sub(r"/{2,}", "/", no_matrix)
+    if not collapsed:
+        return ""
+    leading = collapsed.startswith("/")
+    trailing = collapsed.endswith("/") and len(collapsed) > 1
+    norm = posixpath.normpath(collapsed)
+    if leading and not norm.startswith("/"):
+        norm = "/" + norm
+    if trailing and not norm.endswith("/"):
+        norm += "/"
+    return norm
 
 
 def _is_iomt_write_allowlisted(
@@ -1015,6 +1032,57 @@ def _check_roe_guard(
     return None
 
 
+def _check_raw_http_safety(
+    name: str,
+    kwargs: dict[str, Any],
+    target_ips: list[str],
+) -> dict[str, Any] | None:
+    """Fail-closed O1 guard on HTTP raw-path, CRLF/smuggling, and Host header lock."""
+    if name not in _HTTP_TOOLS:
+        return None
+    raw_url = str(kwargs.get("url") or "")
+    if any(ch in raw_url for ch in ("\r", "\n", "\x00", " ", "\t")):
+        return _deny(
+            "firewall_http_smuggling_blocked",
+            "http_raw_target_guard",
+            f"Blocked malformed HTTP URL containing control/whitespace characters in {name!r}.",
+            target_ip=target_ips[0] if target_ips else None,
+        )
+    method = str(kwargs.get("method") or "GET").strip().upper()
+    if bool(kwargs.get("raw_path")) and method not in {"GET", "HEAD", "OPTIONS"}:
+        return _deny(
+            "firewall_raw_path_mutate_blocked",
+            "http_raw_path_read_only",
+            f"Blocked mutating HTTP {method} with raw_path=True via {name!r}; raw-path probing is read-only.",
+            target_ip=target_ips[0] if target_ips else None,
+        )
+    headers = kwargs.get("headers")
+    if isinstance(headers, dict) and raw_url:
+        from urllib.parse import urlsplit
+        try:
+            parsed = urlsplit(raw_url)
+            url_host = (parsed.hostname or "").strip().lower()
+        except ValueError:
+            url_host = ""
+        if url_host:
+            for hk, hv in headers.items():
+                if str(hk).strip().lower() == "host":
+                    host_val = str(hv or "").strip().lower()
+                    # Strip optional :port (handling IPv6 [::1]:8080 too)
+                    if host_val.startswith("["):
+                        hdr_host = host_val.split("]", 1)[0].lstrip("[")
+                    else:
+                        hdr_host = host_val.split(":", 1)[0]
+                    if hdr_host and hdr_host != url_host:
+                        return _deny(
+                            "firewall_host_header_override_blocked",
+                            "http_host_lock",
+                            f"Blocked Host header {hv!r} differing from scoped URL host {url_host!r} in {name!r}.",
+                            target_ip=target_ips[0] if target_ips else None,
+                        )
+    return None
+
+
 def evaluate_tool_firewall(
     run: Any,
     name: str,
@@ -1033,6 +1101,11 @@ def evaluate_tool_firewall(
     roe_refusal = _check_roe_guard(run, name, target_nets)
     if roe_refusal is not None:
         return roe_refusal
+
+    # 0b. Raw-path HTTP smuggling / Host-lock / read-only enforcement (runs before scope URL parsing)
+    raw_http_refusal = _check_raw_http_safety(name, kwargs, target_ips)
+    if raw_http_refusal is not None:
+        return raw_http_refusal
 
     # 1. Universal scope check + LANCE_ALLOWED_CIDR ceiling across all target networks
     if any(kwargs.get(key) not in (None, "") for key in _SCOPE_ARG_KEYS):

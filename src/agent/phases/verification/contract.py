@@ -82,7 +82,7 @@ PHASE4_LOCAL_CATEGORY_TOOL_NAMES = {
 
 PHASE4_LOCAL_SERVICE_TOOL_NAMES = {
     "ssh": frozenset({"ssh_login", "try_credential", "ssh_audit", "nmap_scan"}),
-    "mqtt": frozenset({"mqtt_listen", "try_credential", "nmap_scan"}),
+    "mqtt": frozenset({"mqtt_listen", "mqtt_acl_probe", "try_credential", "nmap_scan"}),
     # Both paths remain available to the scope guard: the requirement
     # selects mqtt_ws_listen for application claims and http_request for the
     # historical network_exposure/HTTP-101 transport claim.

@@ -1011,6 +1011,8 @@ def _raw_http_request_target(url: str) -> tuple[str, str, int, str]:
         raw_target = "/" + after_scheme[q_idx:] if q_idx != -1 else "/"
     else:
         raw_target = after_scheme[slash_idx:] or "/"
+    if any(ch in raw_target for ch in ("\r", "\n", "\x00", " ", "\t")):
+        raise ValueError("Invalid control or whitespace characters in raw HTTP target")
     return scheme, host, port, raw_target
 
 
@@ -1050,6 +1052,8 @@ def _http_request_raw_path(
             "status_code": resp.status,
             "method": method,
             "final_url": url,
+            "wire_request_target": raw_target,
+            "raw_path_used": True,
             "headers": dict(resp.getheaders()),
             "body": body_text,
             "elapsed_seconds": round(elapsed, 6),
@@ -1073,14 +1077,18 @@ def http_request(
     follow_redirects: bool = False,
     verify_tls: bool = False,
     timeout: int = 10,
+    raw_path: bool = False,
 ) -> str:
-    """Full HTTP request via ``requests``, or raw ``http.client`` for dot-segment paths."""
+    """Full HTTP request via ``requests``, or raw ``http.client`` for dot-segment/encoded paths."""
     if follow_redirects is not False:
         return json.dumps({"error_kind": "invalid_tool_arguments", "error": "Automatic redirects are disabled. Request the Location URL separately so its destination is scope-checked."})
     effective_timeout = max(1, min(int(timeout or 10), 30))
     method_norm = (method or "GET").upper()
     url_lower = str(url or "").lower()
-    if ".." in url_lower or "%2e" in url_lower:
+    _raw_triggers = ("..", "%2e", "%252e", "%%32", "%2f", "%5c", "/./", ";")
+    path_after_host = url_lower.split("://", 1)[1].split("/", 1)[1] if "://" in url_lower and "/" in url_lower.split("://", 1)[1] else ""
+    use_raw = bool(raw_path) or any(tok in url_lower for tok in _raw_triggers) or "//" in path_after_host
+    if use_raw:
         return _http_request_raw_path(
             url,
             method=method_norm,
@@ -1112,10 +1120,188 @@ def http_request(
         "status_code": response.status_code,
         "method": method_norm,
         "final_url": response.url,
+        "raw_path_used": False,
         "headers": dict(response.headers),
         "body": body_text,
         "elapsed_seconds": response.elapsed.total_seconds(),
         "redirect_chain": [r.url for r in response.history],
+    })
+
+
+def _mqtt_encode_remaining_length(length: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = length % 128
+        length //= 128
+        if length > 0:
+            byte |= 0x80
+        out.append(byte)
+        if length == 0:
+            break
+    return bytes(out)
+
+
+def _mqtt_read_packet(sock: socket.socket) -> tuple[int, bytes] | None:
+    first = sock.recv(1)
+    if not first:
+        return None
+    pkt_type = (first[0] >> 4) & 0x0F
+    mult = 1
+    rem_len = 0
+    for _ in range(4):
+        b = sock.recv(1)
+        if not b:
+            return None
+        rem_len += (b[0] & 0x7F) * mult
+        if (b[0] & 0x80) == 0:
+            break
+        mult *= 128
+    buf = bytearray()
+    while len(buf) < rem_len:
+        chunk = sock.recv(min(4096, rem_len - len(buf)))
+        if not chunk:
+            break
+        buf.extend(chunk)
+    return pkt_type, bytes(buf)
+
+
+def _mqtt_connect_packet(client_id: str, username: str | None, password: str | None) -> bytes:
+    def _enc(s: str) -> bytes:
+        b = s.encode("utf-8")
+        return len(b).to_bytes(2, "big") + b
+
+    flags = 0x02  # Clean Session
+    payload = bytearray(_enc(client_id))
+    if username:
+        flags |= 0x80
+        payload.extend(_enc(username))
+    if password is not None and username:
+        flags |= 0x40
+        payload.extend(_enc(password))
+    var_hdr = b"\x00\x04MQTT\x04" + bytes([flags]) + (30).to_bytes(2, "big")
+    body = var_hdr + bytes(payload)
+    return b"\x10" + _mqtt_encode_remaining_length(len(body)) + body
+
+
+def mqtt_acl_probe(
+    broker: str,
+    port: int = 1883,
+    username: str | None = None,
+    password: str | None = None,
+    topics: list[str] | None = None,
+    timeout: float = 5.0,
+    max_messages: int = 10,
+    check_anonymous: bool = True,
+) -> str:
+    """Read-only MQTT v3.1.1 ACL & SUBACK probe (CONNECT/SUBSCRIBE/SUBACK/read only; zero PUBLISH)."""
+    import time as _t
+
+    host = str(broker or "").strip()
+    port_i = int(port or 1883)
+    eff_timeout = max(1.0, min(float(timeout or 5.0), 15.0))
+    eff_max = max(1, min(int(max_messages or 10), 25))
+    topic_list = [str(t).strip() for t in (topics or ["#"]) if str(t).strip()][:8] or ["#"]
+
+    anon_connack_rc: int | None = None
+    if check_anonymous and username:
+        try:
+            with socket.create_connection((host, port_i), timeout=min(eff_timeout, 3.0)) as s_anon:
+                s_anon.settimeout(min(eff_timeout, 3.0))
+                s_anon.sendall(_mqtt_connect_packet("lance-acl-anon", None, None))
+                pkt = _mqtt_read_packet(s_anon)
+                if pkt and pkt[0] == 2 and len(pkt[1]) >= 2:
+                    anon_connack_rc = pkt[1][1]
+                try:
+                    s_anon.sendall(b"\xe0\x00")
+                except OSError:
+                    pass
+        except OSError:
+            anon_connack_rc = None
+
+    suback_grants: dict[str, int] = {}
+    received_messages: list[dict[str, Any]] = []
+    connack_rc: int | None = None
+
+    try:
+        with socket.create_connection((host, port_i), timeout=eff_timeout) as sock:
+            sock.settimeout(eff_timeout)
+            sock.sendall(_mqtt_connect_packet("lance-acl-probe", username, password))
+            pkt = _mqtt_read_packet(sock)
+            if not pkt or pkt[0] != 2 or len(pkt[1]) < 2:
+                return json.dumps({"success": False, "error": "Invalid or missing MQTT CONNACK", "connack_rc": None})
+            connack_rc = int(pkt[1][1])
+            if connack_rc != 0:
+                return json.dumps({
+                    "success": False,
+                    "broker": host,
+                    "port": port_i,
+                    "connack_rc": connack_rc,
+                    "anonymous_connack_rc": anon_connack_rc,
+                    "suback_grants": {},
+                    "received_messages": [],
+                    "cross_namespace_topics": [],
+                })
+
+            # Send SUBSCRIBE (QoS 0 read-only subscription)
+            sub_payload = bytearray(b"\x00\x01")  # Packet Identifier = 1
+            for t in topic_list:
+                tb = t.encode("utf-8")
+                sub_payload.extend(len(tb).to_bytes(2, "big") + tb + b"\x00")
+            sock.sendall(b"\x82" + _mqtt_encode_remaining_length(len(sub_payload)) + bytes(sub_payload))
+
+            deadline = _t.monotonic() + eff_timeout
+            suback_seen = False
+            while _t.monotonic() < deadline and len(received_messages) < eff_max:
+                rem = max(0.2, deadline - _t.monotonic())
+                sock.settimeout(rem)
+                try:
+                    pkt = _mqtt_read_packet(sock)
+                except socket.timeout:
+                    break
+                if pkt is None:
+                    break
+                ptype, pbody = pkt
+                if ptype == 9 and len(pbody) >= 2:  # SUBACK
+                    suback_seen = True
+                    codes = list(pbody[2:])
+                    for idx, t in enumerate(topic_list):
+                        if idx < len(codes):
+                            suback_grants[t] = int(codes[idx])
+                    if all(c == 0x80 for c in codes):
+                        break
+                elif ptype == 3 and len(pbody) >= 2:  # PUBLISH (incoming read-only)
+                    tlen = int.from_bytes(pbody[:2], "big")
+                    if 2 + tlen <= len(pbody):
+                        tname = pbody[2 : 2 + tlen].decode("utf-8", errors="replace")
+                        msg_payload = pbody[2 + tlen :].decode("utf-8", errors="replace")[:512]
+                        received_messages.append({"topic": tname, "payload": msg_payload})
+            try:
+                sock.sendall(b"\xe0\x00")  # DISCONNECT
+            except OSError:
+                pass
+    except OSError as exc:
+        return json.dumps({"success": False, "error": f"{type(exc).__name__}: {exc}", "connack_rc": connack_rc})
+
+    user_l = str(username or "").strip().lower()
+    cross_topics = sorted({
+        m["topic"]
+        for m in received_messages
+        if m.get("topic") and (
+            any(seg in m["topic"].lower() for seg in ("admin", "actuator", "control", "cmd", "command", "secret", "config"))
+            or (user_l and user_l not in m["topic"].lower())
+        )
+    })
+    return json.dumps({
+        "success": True,
+        "broker": host,
+        "port": port_i,
+        "username": username,
+        "connack_rc": connack_rc,
+        "anonymous_connack_rc": anon_connack_rc,
+        "suback_received": suback_seen,
+        "suback_grants": suback_grants,
+        "received_messages": received_messages,
+        "cross_namespace_topics": cross_topics,
     })
 
 
@@ -1484,6 +1670,7 @@ def _load_recon_tools() -> list[dict]:
     register_python_handler(tools, "python_exec", python_exec)
     register_python_handler(tools, "redis_cmd", redis_cmd)
     register_python_handler(tools, "http_request", http_request)
+    register_python_handler(tools, "mqtt_acl_probe", mqtt_acl_probe)
     register_python_handler(tools, "tcp_send", tcp_send)
     register_python_handler(tools, "telnet_connect", telnet_connect)
     register_python_handler(tools, "udp_send", udp_send)

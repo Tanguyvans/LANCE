@@ -430,7 +430,7 @@ class VerificationPhase:
                                 not fp_confirmed
                                 and not fp_conclusive
                                 and not fp_refuted
-                                and vuln_type == "known_cve"
+                                and vuln_type in {"known_cve", "data_exposure", "path_traversal", "code_injection"}
                                 and norm_svc in {"http", "https"}
                                 and valid_cves
                                 and "nuclei_scan" in tools_by_name

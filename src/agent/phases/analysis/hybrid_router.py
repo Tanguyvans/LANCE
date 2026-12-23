@@ -298,6 +298,10 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
     reasons: list[str] = []
 
     has_web = bool((names & WEB_API_SERVICES) or (ports & WEB_API_PORTS))
+    if not has_web and isinstance(scan_data, Mapping):
+        scan_res = scan_data.get("scan_results") if isinstance(scan_data.get("scan_results"), Mapping) else {}
+        if any(k in scan_res and scan_res[k] for k in ("http", "https", "http_discovered")):
+            has_web = True
     web_hardened = False
     if has_web:
         if _web_surface_is_hardened(scan_data, findings_count):
@@ -430,6 +434,12 @@ def is_phase4_fast_path_refuted(
         return False
     vtype = str(vuln.get("type") or vuln.get("vuln_type") or "").strip().lower()
     if vtype not in {"no_auth", "data_exposure", "default_credentials", "insecure_update"}:
+        return False
+
+    # Never refute a finding with a template placeholder endpoint (e.g.
+    # /public/plugins/<plugin_id>/) or explicit valid CVE IDs on a 404 probe.
+    from src.agent.proof_types import has_endpoint_template, valid_cve_ids
+    if has_endpoint_template(str(vuln.get("endpoint") or "")) or valid_cve_ids(vuln):
         return False
 
     # Never refute if the finding lists multiple distinct endpoints (deterministic

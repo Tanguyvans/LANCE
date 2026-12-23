@@ -284,22 +284,33 @@ class ReconPhase:
                     port = int(service.get("port"))
                 except (TypeError, ValueError):
                     continue
-                raw_name = str(
+                raw_original = str(
                     service.get("service") or service.get("name") or "unknown"
                 ).strip().casefold()
-                raw_name = raw_name.rstrip("?").strip()
+                service_uncertain = (
+                    bool(service.get("service_uncertain"))
+                    or raw_original.endswith("?")
+                    or raw_original in {"unknown", "tcpwrapped"}
+                )
+                raw_name = raw_original.rstrip("?").strip()
                 name = runtime.SERVICE_ALIASES.get(raw_name, raw_name)
                 protocol = str(service.get("protocol") or "tcp").casefold()
                 version = str(service.get("version") or "")
                 key = (port, protocol, name)
                 if key in seen_services:
                     # Declared services are the coverage floor, but must not
-                    # discard a version actually observed on the same endpoint.
+                    # discard a version or uncertainty marker observed on the same endpoint.
                     if version.strip():
                         seen_services[key]["version"] = version
+                    if service_uncertain:
+                        seen_services[key]["service_uncertain"] = True
+                    if raw_original and not seen_services[key].get("service_raw"):
+                        seen_services[key]["service_raw"] = raw_original
                     continue
                 normalized = {
                     "name": name,
+                    "service_raw": raw_original,
+                    "service_uncertain": service_uncertain,
                     "port": port,
                     "protocol": protocol,
                     "version": version,

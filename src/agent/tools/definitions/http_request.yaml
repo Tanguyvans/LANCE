@@ -39,3 +39,7 @@ parameters:
     type: "integer"
     description: "Per-request timeout in seconds (default 10, max 30)."
     required: false
+  - name: "raw_path"
+    type: "boolean"
+    description: "Preserve raw URL path verbatim on the wire without dot-segment or percent-encoding normalization (read-only GET/HEAD only)."
+    required: false

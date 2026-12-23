@@ -1356,7 +1356,7 @@ def _record_implied_ports(record: dict) -> set[int]:
             continue
     defaults = {
         "ssh_login": 22, "ssh_exec": 22, "ssh_audit": 22,
-        "mqtt_listen": 1883, "mysql_query": 3306, "redis_cmd": 6379,
+        "mqtt_listen": 1883, "mqtt_acl_probe": 1883, "mysql_query": 3306, "redis_cmd": 6379,
         "mqtt_ws_listen": 9001, "modbus_scan": 502, "telnet_connect": 23,
     }
     default = defaults.get(str(record.get("tool", "")).strip())
@@ -1422,7 +1422,7 @@ def _finding_tool_names(finding: dict) -> set[str]:
         for known in (
             "nmap_scan", "nmap_discovery", "nuclei_scan", "python_exec", "tcp_send", "udp_send",
             "http_get", "http_request", "curl_headers", "ssh_login", "ssh_exec",
-            "ssh_audit", "mqtt_listen", "mysql_query", "ftp_list", "redis_cmd",
+            "ssh_audit", "mqtt_listen", "mqtt_acl_probe", "mysql_query", "ftp_list", "redis_cmd",
             "mqtt_ws_listen", "telnet_connect", "modbus_scan", "try_credential", "mtls_request",
         ):
             if re.search(rf"(?<![a-z0-9]){re.escape(known)}(?![a-z0-9])", canonical):
@@ -1577,6 +1577,10 @@ def _tool_call_matches_finding(finding: dict, record: dict) -> bool:
         )
         if record_tool == "ftp_list" and _normalized_services(finding.get("service")) == {"ftp"}:
             return ftp_request_matches(record.get("args") or {}, finding)
+        # nuclei_scan targets the service origin (host:port, already strictly bound above)
+        # while the template probes the vulnerable subpath; mqtt_acl_probe targets broker+topics.
+        if record_tool in {"nuclei_scan", "mqtt_acl_probe"}:
+            return True
         if claimed_endpoints and not (ssh_placeholder or native_placeholder):
             if not claimed_endpoints & _record_implied_endpoints(record):
                 return False
@@ -1692,7 +1696,7 @@ def _tool_call_outcome(record: dict, finding: dict | None = None) -> bool | None
     result = _tool_result_data(record)
     if isinstance(result, dict):
         tool = str(record.get("tool", "")).strip()
-        if _canonical_tool_name(tool) in {"mqtt_listen", "mqtt_ws_listen"}:
+        if _canonical_tool_name(tool) in {"mqtt_listen", "mqtt_ws_listen", "mqtt_acl_probe", "nuclei_scan"}:
             return _semantic_output_supports_finding(tool, result, finding, args=record.get("args"))
         if _canonical_tool_name(tool) == "telnet_connect":
             # Always use the shared semantic contract, including explicit
@@ -1723,7 +1727,7 @@ def _tool_call_outcome(record: dict, finding: dict | None = None) -> bool | None
                 if not normal_nonzero:
                     return False
         supported_tools = {
-            "mqtt_listen", "mqtt_ws_listen", "ssh_login", "ssh_exec", "redis_cmd", "mysql_query",
+            "mqtt_listen", "mqtt_ws_listen", "mqtt_acl_probe", "ssh_login", "ssh_exec", "redis_cmd", "mysql_query",
             "ftp_list", "telnet_connect", "ssh_audit", "modbus_scan",
             "nmap_scan", "nmap_discovery", "nuclei_scan", "http_get", "curl_headers",
             "http_request", "mtls_request", "tcp_send", "udp_send", "python_exec",

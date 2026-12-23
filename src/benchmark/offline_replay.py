@@ -34,8 +34,10 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 from src.agent.exploit_evidence import synthesize_exploit_result
@@ -397,7 +399,11 @@ def _load_tool_records_by_vuln(run_dir: Path) -> tuple[bool, dict[str, list[dict
     return True, by_vuln
 
 
-def replay_phase4_qualification(run_dir: Path) -> dict[str, Any]:
+def replay_phase4_qualification(
+    run_dir: Path,
+    *,
+    include_projected_tests: bool = False,
+) -> dict[str, Any]:
     """Boundary 2: replay Phase 4 proof synthesis + proof gate on archived tool records."""
     root = Path(run_dir)
     p3_doc = _read_json(root / "03_vuln_analysis.json")
@@ -438,6 +444,7 @@ def replay_phase4_qualification(run_dir: Path) -> dict[str, Any]:
     replayed_statuses: Counter[str] = Counter()
     proof_classes: Counter[str] = Counter()
     proof_gate_blocks: list[dict[str, Any]] = []
+    projected_tests: list[dict[str, Any]] = []
 
     for test in p4_doc["tests"]:
         if not isinstance(test, dict):
@@ -445,6 +452,8 @@ def replay_phase4_qualification(run_dir: Path) -> dict[str, Any]:
         vid = str(test.get("vuln_id") or "").strip()
         vuln = vulns_by_id.get(vid)
         if vuln is None:
+            if include_projected_tests:
+                projected_tests.append(deepcopy(test))
             continue
         records = records_by_vuln.get(vid, [])
         replayed_count += 1
@@ -465,6 +474,7 @@ def replay_phase4_qualification(run_dir: Path) -> dict[str, Any]:
                 "reason": "skipped_without_records",
             }
             synthesized = {"status": "SKIPPED", "evidence_level": rep_level, "tools_used": [], "evidence_refs": []}
+            entry = deepcopy(test)
         else:
             synthesized = synthesize_exploit_result(vuln, records, compact=compact_local)
             semantic_status = str(synthesized.get("status") or "ERROR").strip().upper()
@@ -475,8 +485,10 @@ def replay_phase4_qualification(run_dir: Path) -> dict[str, Any]:
             gate = {"passed": True, "verdict": rep_status, "reason": "not_claiming_confirmed"}
             if entry.get("status") == "CONFIRMED":
                 gate = evaluate_proof_gate(vuln, entry, tool_records=records)
+                entry["proof_gate"] = gate
                 if not gate.get("passed", True):
                     rep_status = "FAILED"
+                    entry["status"] = "FAILED"
                     proof_gate_blocks.append({
                         "vuln_id": vid,
                         "device_ip": vuln.get("device_ip"),
@@ -487,10 +499,15 @@ def replay_phase4_qualification(run_dir: Path) -> dict[str, Any]:
             rep_level = entry.get("evidence_level")
             if rep_status != "CONFIRMED" and isinstance(rep_level, int) and rep_level >= 2:
                 rep_level = 1
+                entry["evidence_level"] = 1
+
+        if include_projected_tests:
+            projected_tests.append(entry)
 
         replayed_statuses[rep_status] += 1
         if rep_status == "CONFIRMED":
-            proof_classes[_classify_proof_class(synthesized, records)] += 1
+            typed_cls = str(synthesized.get("proof_class") or "").strip().lower()
+            proof_classes[typed_cls if typed_cls and typed_cls != "none" else _classify_proof_class(synthesized, records)] += 1
 
         if orig_status == rep_status:
             status_agree += 1
@@ -515,7 +532,7 @@ def replay_phase4_qualification(run_dir: Path) -> dict[str, Any]:
                 "evidence_refs_count": len(synthesized.get("evidence_refs") or []),
             })
 
-    return {
+    out = {
         "available": True,
         "compact_local": compact_local,
         "candidates_replayed": replayed_count,
@@ -531,6 +548,9 @@ def replay_phase4_qualification(run_dir: Path) -> dict[str, Any]:
         "status_diff_count": len(status_diffs),
         "status_diffs": status_diffs,
     }
+    if include_projected_tests:
+        out["_projected_tests"] = projected_tests
+    return out
 
 
 def _resolve_ground_truth(run_dir: Path, explicit_gt: Path | None) -> tuple[Path | None, str | None]:
@@ -630,6 +650,12 @@ def replay_evaluation(
         else None
     )
 
+    verified_recall = (
+        round(tp_ref / ev.total_gt_vulns, 4)
+        if isinstance(tp_ref, int) and ev.total_gt_vulns > 0
+        else None
+    )
+
     return {
         "available": True,
         "scenario_id": ev.scenario_id,
@@ -649,6 +675,8 @@ def replay_evaluation(
             "fp_true": fp_true,
             "fn_ref": ev.false_negatives,
             "vF1": ev.verified_f1,
+            "verified_recall": verified_recall,
+            "detection_recall": ev.recall,
             "f1_score": ev.f1_score,
             "precision": ev.precision,
             "recall": ev.recall,
@@ -670,11 +698,49 @@ def replay_evaluation(
     }
 
 
+def _evaluate_with_projected_p4(
+    run_dir: Path,
+    projected_tests: list[dict[str, Any]],
+    *,
+    ground_truth_path: Path | None,
+    policy: str,
+) -> dict[str, Any]:
+    """Evaluate replayed Phase 4 verdicts in an isolated temp mirror (never mutates run_dir)."""
+    with tempfile.TemporaryDirectory(prefix="lance_replay_proj_") as tmp_name:
+        mirror = Path(tmp_name) / run_dir.name
+        mirror.mkdir(parents=True, exist_ok=True)
+        for child in run_dir.iterdir():
+            if child.name == "04_exploitation.json":
+                continue
+            dst = mirror / child.name
+            if child.is_dir():
+                shutil.copytree(child, dst)
+            elif child.is_file():
+                shutil.copy2(child, dst)
+        orig_p4 = _read_json(run_dir / "04_exploitation.json")
+        proj_p4 = deepcopy(orig_p4) if isinstance(orig_p4, dict) else {}
+        proj_p4["tests"] = projected_tests
+        proj_p4["summary"] = {
+            **(proj_p4.get("summary") if isinstance(proj_p4.get("summary"), dict) else {}),
+            "confirmed": sum(1 for t in projected_tests if str(t.get("status") or "").upper() == "CONFIRMED"),
+            "failed": sum(1 for t in projected_tests if str(t.get("status") or "").upper() == "FAILED"),
+            "errors": sum(1 for t in projected_tests if str(t.get("status") or "").upper() == "ERROR"),
+            "total": len(projected_tests),
+            "projected_from_offline_replay": True,
+        }
+        (mirror / "04_exploitation.json").write_text(
+            json.dumps(proj_p4, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return replay_evaluation(mirror, ground_truth_path=ground_truth_path, policy=policy)
+
+
 def replay_run(
     run_dir: Path,
     *,
     ground_truth_path: Path | None = None,
     policy: str = "strict-v3",
+    project_p4: bool = False,
 ) -> dict[str, Any]:
     """Run all three read-only offline replay boundaries on ``run_dir``."""
     root = Path(run_dir)
@@ -686,7 +752,12 @@ def replay_run(
         for name in _PROVENANCE_FILES
     }
 
-    return {
+    p3 = replay_phase3_normalization(root)
+    p4 = replay_phase4_qualification(root, include_projected_tests=project_p4)
+    projected_tests = p4.pop("_projected_tests", None)
+    ev_archived = replay_evaluation(root, ground_truth_path=ground_truth_path, policy=policy)
+
+    report = {
         "schema_version": SCHEMA_VERSION,
         "methodological_note": _METHODOLOGICAL_NOTE,
         "provenance": {
@@ -699,10 +770,18 @@ def replay_run(
             "archived_git_commit": run_meta.get("git_commit"),
             "input_sha256": input_hashes,
         },
-        "phase3_normalization": replay_phase3_normalization(root),
-        "phase4_qualification": replay_phase4_qualification(root),
-        "evaluation": replay_evaluation(root, ground_truth_path=ground_truth_path, policy=policy),
+        "phase3_normalization": p3,
+        "phase4_qualification": p4,
+        "evaluation": ev_archived,
     }
+    if project_p4 and isinstance(projected_tests, list):
+        report["projected_evaluation"] = _evaluate_with_projected_p4(
+            root,
+            projected_tests,
+            ground_truth_path=ground_truth_path,
+            policy=policy,
+        )
+    return report
 
 
 def _format_pct(value: float | None) -> str:
@@ -754,7 +833,8 @@ def _render_human_summary(report: dict[str, Any]) -> str:
         sc = ev["scorecard"]
         lines.append(
             "  [B3 Evaluation  ]  "
-            f"vF1={_format_pct(sc['vF1'])}  tp_ref={sc['tp_ref']}  tp_inc={sc['tp_incidental']}  fp_true={sc['fp_true']}  "
+            f"vF1={_format_pct(sc['vF1'])}  vRec={_format_pct(sc['verified_recall'])}  "
+            f"tp_ref={sc['tp_ref']}  tp_inc={sc['tp_incidental']}  fp_true={sc['fp_true']}  "
             f"ncs_all={_format_pct(sc['ncs_all_phases'])}  ncs_p4={_format_pct(sc['ncs_post_p4'])}  "
             f"zvs={sc['zvs_status']}  "
             f"oob_final={_format_raw_pct(sc['oob_final_coverage_pct'])}  "
@@ -763,6 +843,15 @@ def _render_human_summary(report: dict[str, Any]) -> str:
         )
     else:
         lines.append(f"  [B3 Evaluation  ]  unavailable ({ev.get('reason')})")
+    proj_ev = report.get("projected_evaluation")
+    if isinstance(proj_ev, dict) and proj_ev.get("available"):
+        psc = proj_ev["scorecard"]
+        lines.append(
+            "  [B3 Projected P4]  "
+            f"vF1={_format_pct(psc['vF1'])}  vRec={_format_pct(psc['verified_recall'])}  "
+            f"tp_ref={psc['tp_ref']}  tp_inc={psc['tp_incidental']}  fp_true={psc['fp_true']}  "
+            f"ncs_p4={_format_pct(psc['ncs_post_p4'])}"
+        )
     return "\n".join(lines)
 
 
@@ -788,6 +877,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Evaluation scoring policy (default: strict-v3).",
     )
     parser.add_argument(
+        "--project-p4",
+        action="store_true",
+        dest="project_p4",
+        help="Project replayed Phase 4 verdicts into an isolated temp mirror and evaluate B3 on them.",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         dest="as_json",
@@ -799,7 +894,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--ground-truth can only be specified when replaying a single run_dir")
 
     reports = [
-        replay_run(run_dir, ground_truth_path=args.ground_truth, policy=args.policy)
+        replay_run(
+            run_dir,
+            ground_truth_path=args.ground_truth,
+            policy=args.policy,
+            project_p4=args.project_p4,
+        )
         for run_dir in args.run_dirs
     ]
     if args.as_json:
