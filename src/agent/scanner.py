@@ -846,6 +846,7 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
             or svc_label in {"unknown", "tcpwrapped"}
             or (
                 not _ot_or_fragile
+                and svc.get("source") == "phase2_recon"
                 and isinstance(svc_port, int)
                 and svc_port > 1024
                 and svc_port not in _non_http_binary_ports
