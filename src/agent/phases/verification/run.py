@@ -407,7 +407,7 @@ class VerificationPhase:
                                         or bool(_p.get("error"))
                                         or any(t in _stderr_l for t in ("connection refused", "timed out", "no route to host", "connection reset", "command not found"))
                                     )
-                                    if _bad_transport or not (_rc == 5 or (_rc == 255 and "permission denied" in _stderr_l) or _p.get("authenticated") is False):
+                                    if _bad_transport or not (_rc == 5 or (_rc == 255 and "permission denied" in _stderr_l)):
                                         ssh_clean_auth_denial_only = False
                                         break
                             effective_fp_err = fp_had_err and not ssh_clean_auth_denial_only
@@ -462,7 +462,7 @@ class VerificationPhase:
                                 ssh_port = int(vuln.get("port") or 22)
                                 ssh_fn = tools_by_name["ssh_login"]["function"]
                                 ssh_penalty_waited = False
-                                ssh_stopped_by_firewall = False
+                                ssh_stop_reason = ""
                                 ssh_tested_pairs: set[tuple[str, str]] = {primary_pair}
                                 all_non_empty = [
                                     (u, p) for u, p in sorted(SSH_WEAK_CREDENTIALS) if p
@@ -507,24 +507,35 @@ class VerificationPhase:
                                     if "permission denied" in out_blob:
                                         ssh_tested_pairs.add((cand_user, cand_pw))
                                     if "firewall_decision" in out_blob:
-                                        ssh_stopped_by_firewall = True
+                                        ssh_stop_reason = "firewall"
                                         break
-                                    if "uid=" in out_blob or any(
+                                    if "uid=" in out_blob:
+                                        ssh_stop_reason = "confirmed"
+                                        break
+                                    if any(
                                         stop_tok in out_blob
                                         for stop_tok in (
-                                            "connection refused",
-                                            "timed out",
-                                            "no route to host",
                                             "connection reset",
                                             "kex_exchange_identification",
                                             "too many authentication failures",
                                         )
                                     ):
+                                        ssh_stop_reason = "throttled"
+                                        break
+                                    if any(
+                                        stop_tok in out_blob
+                                        for stop_tok in (
+                                            "connection refused",
+                                            "timed out",
+                                            "no route to host",
+                                        )
+                                    ):
+                                        ssh_stop_reason = "transport_error"
                                         break
                                 remaining_pairs = [
                                     f"{u}:{p}" for u, p in all_non_empty if (u, p) not in ssh_tested_pairs
                                 ]
-                                if len(ssh_tested_pairs) >= 4 and remaining_pairs and not ssh_stopped_by_firewall:
+                                if len(ssh_tested_pairs) >= 4 and remaining_pairs and ssh_stop_reason == "throttled":
                                     ssh_partial_fast_path_remaining = remaining_pairs
                                 fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
                                 fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)

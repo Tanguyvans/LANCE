@@ -203,8 +203,16 @@ class AnalysisPhase:
                     )
                     json_body = json_body.strip()
                     if is_http_200 and json_body.startswith("{"):
+                        try:
+                            body_obj = json.loads(json_body)
+                        except (ValueError, TypeError):
+                            body_obj = None
+                        raw_ver = body_obj.get("version") if isinstance(body_obj, dict) else None
                         m_prod = re.match(r"([A-Za-z][A-Za-z0-9._-]{2,24})", product_hint)
-                        m_ver = re.search(r'"version"\s*:\s*"(\d+\.\d+(?:\.\d+)?(?:[A-Za-z0-9._+-]*)?)"', json_body)
+                        m_ver = (
+                            re.fullmatch(r"(\d+\.\d+(?:\.\d+)?(?:[A-Za-z0-9._+-]*)?)", str(raw_ver).strip())
+                            if isinstance(raw_ver, str) else None
+                        )
                         if m_prod and m_ver:
                             prod_name = m_prod.group(1)
                             if prod_name.casefold() not in {"http", "https", "tcp", "udp", "unknown", "generic", "service"}:

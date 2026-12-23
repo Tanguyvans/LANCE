@@ -821,9 +821,11 @@ def _check_host_class_policy(
     for ip in target_ips:
         profile = profiles.get(ip)
         # Fail closed when host profiling is active on this run: an IP missing
-        # from host_profiles is treated identically to UNKNOWN_HOST.
-        device_class = profile.get("device_class", UNKNOWN_HOST) if isinstance(profile, dict) else UNKNOWN_HOST
-        if device_class in (IOMT_CLINICAL, OT_PLC_FIELD, IOT_CONSTRAINED, UNKNOWN_HOST):
+        # from host_profiles or carrying an invalid/empty device_class is treated
+        # identically to UNKNOWN_HOST (only explicitly safe classes pass).
+        raw_class = profile.get("device_class") if isinstance(profile, dict) else None
+        device_class = raw_class if isinstance(raw_class, str) and raw_class.strip() else UNKNOWN_HOST
+        if device_class not in ("IT_INFRA_SERVICE", "IOT_GATEWAY_EDGE"):
             return _deny(
                 "firewall_host_policy_denied",
                 f"host_class:{device_class}",

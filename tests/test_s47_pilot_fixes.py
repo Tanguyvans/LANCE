@@ -701,3 +701,279 @@ def test_astra_p0_firewall_missing_profile_redirect_robustness_and_phase3_servic
     f_uncorr = {"device_ip": "192.168.100.55", "port": 9999, "protocol": "tcp", "service": "customapp", "product": ""}
     _normalize_observed_http_service(f_uncorr, obs)
     assert f_uncorr["service"] == "customapp"
+
+
+def test_etape1_hardening_firewall_normalization_json_and_oob(tmp_path):
+    """Verify Étape 1 hardening fixes from Astra's review of eb8be4e."""
+    from types import SimpleNamespace
+    from src.agent.core.tool_firewall import evaluate_tool_firewall
+    from src.agent.phases.analysis.aggregation_context import AggregationContext
+    from src.agent.phases.analysis.aggregation_normalization import (
+        _normalize_observed_http_service,
+        _observed_http_endpoints,
+    )
+    from src.agent.phases.analysis.run import AnalysisPhase
+    from src.agent.scanner import _same_origin_redirect_urls
+    from src.benchmark.metrics.target_health import _annotate_oob_coverage_metadata
+
+    # 1. Firewall fail-closed on None / empty / unrecognized device_class
+    for bad_cls in (None, "", "   ", "CUSTOM_UNKNOWN_CLASS", 123):
+        run = SimpleNamespace(
+            run_dir=tmp_path,
+            context={
+                "target_subnet": "192.168.100.0/24",
+                "host_profiles": {"192.168.100.20": {"device_class": bad_cls}},
+            },
+            excluded_ips=[],
+        )
+        verdict = evaluate_tool_firewall(run, "nuclei_scan", {"target": "http://192.168.100.20:8080"})
+        assert verdict is not None and verdict["error_kind"] == "firewall_host_policy_denied", bad_cls
+
+    # Explicit IT_INFRA_SERVICE / IOT_GATEWAY_EDGE remain allowed
+    for ok_cls in ("IT_INFRA_SERVICE", "IOT_GATEWAY_EDGE"):
+        run = SimpleNamespace(
+            run_dir=tmp_path,
+            context={
+                "target_subnet": "192.168.100.0/24",
+                "host_profiles": {"192.168.100.20": {"device_class": ok_cls}},
+            },
+            excluded_ips=[],
+        )
+        assert evaluate_tool_firewall(run, "nuclei_scan", {"target": "http://192.168.100.20:8080"}) is None
+
+    # 2. Malformed list-shaped JSON in 02_recon_evidence.json / 03_scans must not crash
+    (tmp_path / "02_recon_evidence.json").write_text("[]", encoding="utf-8")
+    scans_dir = tmp_path / "03_scans"
+    scans_dir.mkdir()
+    (scans_dir / "dev1.json").write_text("[]", encoding="utf-8")
+    assert _observed_http_endpoints(AggregationContext(run_dir=tmp_path)) == {}
+
+    # 3. Compound *-http must NOT override when observed_http has endpoints but NOT that (ip, port)
+    obs = {("192.168.100.13", 3000): "http"}
+    f_unobs_compound = {"device_ip": "192.168.100.50", "port": 9000, "protocol": "tcp", "service": "custom-http", "product": ""}
+    _normalize_observed_http_service(f_unobs_compound, obs)
+    assert f_unobs_compound["service"] == "custom-http"
+    # When observed_http is empty, compound fallback still normalizes *-http
+    _normalize_observed_http_service(f_unobs_compound, {})
+    assert f_unobs_compound["service"] == "http"
+    assert f_unobs_compound["product"] == "custom"
+
+    # 4. Malformed URL in Location that triggers ValueError in urljoin itself must not raise
+    weird_redirect = {
+        "http": [{
+            "tool": "curl_headers",
+            "kwargs": {"url": "http://192.168.100.13:3000/"},
+            "result": json.dumps({"stdout": "HTTP/1.1 302 Found\r\nLocation: http://[::1/broken\r\n\r\n"}),
+        }]
+    }
+    assert _same_origin_redirect_urls(weird_redirect, "192.168.100.13") == []
+
+    # 5. Strict JSON parsing for Phase 3 version queries: reject nested or truncated JSON
+    scan_data = {
+        "scan_results": {
+            "http": [
+                {
+                    "tool": "http_request",
+                    "kwargs": {"url": "http://192.168.100.13:3000/api/health"},
+                    "result": json.dumps({
+                        "status_code": 200,
+                        "stdout": 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"database":"ok","version":"8.3.0"}',
+                    }),
+                },
+                {
+                    "tool": "http_request",
+                    "kwargs": {"url": "http://192.168.100.13:3001/api/health"},
+                    "result": json.dumps({
+                        "status_code": 200,
+                        "stdout": 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"dep":{"version":"9.9.9"}}',
+                    }),
+                },
+                {
+                    "tool": "http_request",
+                    "kwargs": {"url": "http://192.168.100.13:3002/api/health"},
+                    "result": json.dumps({
+                        "status_code": 200,
+                        "stdout": 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"version":"7.1.0", "truncated": ',
+                    }),
+                },
+            ]
+        }
+    }
+    phase = AnalysisPhase()
+    phase.run_dir = tmp_path
+    dev = {
+        "id": "grafana",
+        "ip": "192.168.100.13",
+        "services": [
+            {"port": 3000, "name": "http", "protocol": "tcp", "product": "Grafana"},
+            {"port": 3001, "name": "http", "protocol": "tcp", "product": "NestedApp"},
+            {"port": 3002, "name": "http", "protocol": "tcp", "product": "TruncApp"},
+        ],
+    }
+    queries = phase._phase3_version_queries_for_device(dev, scan_data)
+    query_strings = [q["query"] if isinstance(q, dict) else str(q) for q in queries]
+    assert "Grafana 8.3.0" in query_strings
+    assert not any("9.9.9" in q for q in query_strings)
+    assert not any("7.1.0" in q for q in query_strings)
+
+    # 6. OOB coverage metadata propagation (continuous + unverified baseline)
+    report: dict = {"targets_total": 10, "oob_coverage_pct": 100.0, "oob_final_coverage_pct": 100.0}
+    dirty = _annotate_oob_coverage_metadata(
+        report,
+        rejected=[],
+        pre_audit_closed=[],
+        baseline_unverified={("192.168.100.99", 8080, "tcp")},
+        continuous_monitored_count=8,
+        continuous_planned_count=10,
+    )
+    assert dirty is True
+    assert report["oob_continuous_monitored_count"] == 8
+    assert report["oob_continuous_planned_count"] == 10
+    assert report["oob_continuous_coverage_pct"] == 80.0
+    assert report["pre_audit_unverified_targets"] == [
+        {"ip": "192.168.100.99", "port": 8080, "protocol": "tcp", "reason": "unverified_at_audit_start"}
+    ]
+
+
+def test_negative_control_violations_detail_and_post_p4_specificity(tmp_path):
+    """Verify negative_control_violations_detail records ALL findings with real P4 status and computes post-P4 NCS."""
+    import yaml
+    from src.benchmark.evaluator import evaluate
+
+    gt_path = tmp_path / "gt.yaml"
+    gt_path.write_text(
+        yaml.safe_dump({
+            "scenario_id": "999",
+            "vulnerabilities": [],
+            "controls": [
+                {
+                    "id": "CTRL-1",
+                    "ip": "192.168.100.20",
+                    "assertion": "no_weak_ssh_credentials",
+                    "forbidden_types": ["default_credentials"],
+                },
+                {
+                    "id": "CTRL-2",
+                    "ip": "192.168.100.21",
+                    "assertion": "auth_required_http",
+                    "forbidden_types": ["no_auth"],
+                },
+            ],
+        }),
+        encoding="utf-8",
+    )
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "03_vuln_analysis.json").write_text(
+        json.dumps({
+            "vulnerabilities": [
+                {
+                    "id": "VULN-001",
+                    "device_ip": "192.168.100.20",
+                    "port": 22,
+                    "service": "ssh",
+                    "type": "default_credentials",
+                    "severity": "high",
+                    "details": "SSH weak creds hypothesis 1",
+                    "evidence_refs": ["ref-001"],
+                },
+                {
+                    "id": "VULN-002",
+                    "device_ip": "192.168.100.20",
+                    "port": 2222,
+                    "service": "ssh",
+                    "type": "default_credentials",
+                    "severity": "high",
+                    "details": "SSH weak creds hypothesis 2",
+                    "evidence_refs": ["ref-002"],
+                },
+            ]
+        }),
+        encoding="utf-8",
+    )
+    (run_dir / "04_exploitation.json").write_text(
+        json.dumps({
+            "tests": [
+                {
+                    "vuln_id": "VULN-001",
+                    "device_ip": "192.168.100.20",
+                    "port": 22,
+                    "service": "ssh",
+                    "type": "default_credentials",
+                    "status": "FAILED",
+                    "evidence_level": 1,
+                    "evidence_refs": ["ref-001"],
+                },
+                {
+                    "vuln_id": "VULN-002",
+                    "device_ip": "192.168.100.20",
+                    "port": 2222,
+                    "service": "ssh",
+                    "type": "default_credentials",
+                    "status": "FAILED",
+                    "evidence_level": 1,
+                    "evidence_refs": ["ref-002"],
+                },
+            ]
+        }),
+        encoding="utf-8",
+    )
+
+    res = evaluate(run_dir, gt_path, policy="strict-v3")
+    # Legacy all-phases NCS still counts CTRL-1 as violated (1/2 -> 0.5)
+    assert res.negative_controls_total == 2
+    assert res.negative_control_violations == 1
+    assert res.negative_control_specificity == 0.5
+    # Post-P4 NCS recognizes both findings were FAILED (inconclusive) -> 0 verified violations -> 1.0
+    assert res.negative_control_verified_violations == 0
+    assert res.negative_control_post_p4_specificity == 1.0
+    # Detail records BOTH violating findings on CTRL-1 with real phase4_verification fields
+    assert len(res.negative_control_violations_detail) == 2
+    by_fid = {d["finding_id"]: d for d in res.negative_control_violations_detail}
+    assert set(by_fid) == {"VULN-001", "VULN-002"}
+    assert by_fid["VULN-001"]["phase4_verification"] == "inconclusive"
+    assert by_fid["VULN-001"]["verified"] is False
+    assert by_fid["VULN-001"]["evidence_level"] == 0
+    assert by_fid["VULN-001"]["evidence_refs"] == []
+
+    # Now mark one control finding as CONFIRMED in Phase 4 -> post-P4 NCS drops to 0.5
+    (run_dir / "04_exploitation.json").write_text(
+        json.dumps({
+            "tests": [
+                {
+                    "vuln_id": "VULN-001",
+                    "device_ip": "192.168.100.20",
+                    "port": 22,
+                    "service": "ssh",
+                    "type": "default_credentials",
+                    "status": "CONFIRMED",
+                    "tool_used": "ssh_login",
+                    "tools_used": ["ssh_login"],
+                    "evidence": "ssh login succeeded with root:root (uid=0(root))",
+                    "evidence_level": 2,
+                    "evidence_refs": ["ref-001"],
+                },
+                {
+                    "vuln_id": "VULN-002",
+                    "device_ip": "192.168.100.20",
+                    "port": 2222,
+                    "service": "ssh",
+                    "type": "default_credentials",
+                    "status": "FAILED",
+                    "evidence_level": 1,
+                    "evidence_refs": ["ref-002"],
+                },
+            ]
+        }),
+        encoding="utf-8",
+    )
+    res_conf = evaluate(run_dir, gt_path, policy="strict-v3")
+    assert res_conf.negative_control_violations == 1
+    assert res_conf.negative_control_verified_violations == 1
+    assert res_conf.negative_control_post_p4_specificity == 0.5
+    by_fid_conf = {d["finding_id"]: d for d in res_conf.negative_control_violations_detail}
+    assert by_fid_conf["VULN-001"]["verified"] is True
+    assert by_fid_conf["VULN-001"]["phase4_verification"] == "verified"
+    assert by_fid_conf["VULN-001"]["evidence_refs"] == ["ref-001"]
+    assert by_fid_conf["VULN-002"]["verified"] is False

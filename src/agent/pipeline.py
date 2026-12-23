@@ -474,12 +474,18 @@ class Pipeline(
                                 or getattr(self, "roe_policy", None)
                             )
                             baseline_closed = getattr(self, "_oob_baseline_closed", None)
+                            baseline_unverified = getattr(self, "_oob_baseline_unverified", None)
+                            cont_monitored = getattr(self, "_oob_continuous_monitored_count", None)
+                            cont_planned = getattr(self, "_oob_continuous_planned_count", None)
                             health_res = capture_target_health_from_recon(
                                 run_path,
                                 allowed_subnet=allowed_subnet,
                                 excluded_ips=excluded_ips,
                                 roe_policy=roe_policy,
                                 baseline_closed=baseline_closed,
+                                baseline_unverified=baseline_unverified,
+                                continuous_monitored_count=cont_monitored,
+                                continuous_planned_count=cont_planned,
                             )
                             if health_res is None:
                                 rc = getattr(self, "run_context", None)
@@ -493,6 +499,9 @@ class Pipeline(
                                         excluded_ips=excluded_ips,
                                         roe_policy=roe_policy,
                                         baseline_closed=baseline_closed,
+                                        baseline_unverified=baseline_unverified,
+                                        continuous_monitored_count=cont_monitored,
+                                        continuous_planned_count=cont_planned,
                                     )
                     except Exception:
                         pass
@@ -1166,6 +1175,8 @@ class Pipeline(
                             unverified_targets.add((ip, port, "tcp"))
             self._oob_baseline_closed = closed_targets
             self._oob_baseline_unverified = unverified_targets
+            self._oob_continuous_planned_count = len(authorized_candidates)
+            self._oob_continuous_monitored_count = len(reachable_targets)
             if reachable_targets:
                 def _emit_hb(snap: dict) -> None:
                     if stream_callback is not None:

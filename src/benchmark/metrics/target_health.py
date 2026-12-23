@@ -136,6 +136,7 @@ def probe_targets_health(
         "targets_total": len(checks),
         "verified_checks": verified_checks,
         "oob_coverage_pct": oob_coverage_pct,
+        "oob_final_coverage_pct": oob_coverage_pct,
         "passed": passed,
         "unreachable_targets": unreachable,
         "restarted_targets": restarted,
@@ -294,6 +295,42 @@ def _filter_pre_audit_closed(
     return kept, closed
 
 
+def _annotate_oob_coverage_metadata(
+    report: dict[str, Any],
+    *,
+    rejected: list[dict[str, Any]],
+    pre_audit_closed: list[dict[str, Any]],
+    baseline_unverified: set[tuple[str, int, str]] | None,
+    continuous_monitored_count: int | None,
+    continuous_planned_count: int | None,
+) -> bool:
+    """Attach explicit OOB baseline/continuous/final coverage diagnostics."""
+    dirty = False
+    if rejected:
+        report["rejected_out_of_scope_targets"] = [
+            {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
+            for r in rejected
+        ]
+        dirty = True
+    if pre_audit_closed:
+        report["pre_audit_closed_targets"] = pre_audit_closed
+        dirty = True
+    if baseline_unverified:
+        report["pre_audit_unverified_targets"] = [
+            {"ip": ip, "port": port, "protocol": proto, "reason": "unverified_at_audit_start"}
+            for ip, port, proto in sorted(baseline_unverified)
+        ]
+        dirty = True
+    if continuous_monitored_count is not None or continuous_planned_count is not None:
+        mon = int(continuous_monitored_count or 0)
+        planned = int(continuous_planned_count or max(mon, report.get("targets_total") or 0))
+        report["oob_continuous_monitored_count"] = mon
+        report["oob_continuous_planned_count"] = planned
+        report["oob_continuous_coverage_pct"] = round((mon / planned) * 100.0, 1) if planned > 0 else 0.0
+        dirty = True
+    return dirty
+
+
 def capture_target_health_from_recon(
     run_dir: Path,
     *,
@@ -301,6 +338,9 @@ def capture_target_health_from_recon(
     excluded_ips: Sequence[str] | None = None,
     roe_policy: Mapping[str, Any] | None = None,
     baseline_closed: set[tuple[str, int, str]] | None = None,
+    baseline_unverified: set[tuple[str, int, str]] | None = None,
+    continuous_monitored_count: int | None = None,
+    continuous_planned_count: int | None = None,
     timeout_s: float = 1.5,
 ) -> dict[str, Any] | None:
     """Extract unique discovered (ip, port, protocol) targets from 02_recon_evidence.json
@@ -362,14 +402,14 @@ def capture_target_health_from_recon(
     if not authorized:
         return None
     report = write_target_health(run_dir, authorized, timeout_s=timeout_s)
-    if rejected or pre_audit_closed:
-        if rejected:
-            report["rejected_out_of_scope_targets"] = [
-                {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
-                for r in rejected
-            ]
-        if pre_audit_closed:
-            report["pre_audit_closed_targets"] = pre_audit_closed
+    if _annotate_oob_coverage_metadata(
+        report,
+        rejected=rejected,
+        pre_audit_closed=pre_audit_closed,
+        baseline_unverified=baseline_unverified,
+        continuous_monitored_count=continuous_monitored_count,
+        continuous_planned_count=continuous_planned_count,
+    ):
         (Path(run_dir) / TARGET_HEALTH_FILENAME).write_text(
             json.dumps(report, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
@@ -385,6 +425,9 @@ def capture_target_health_from_topology(
     excluded_ips: Sequence[str] | None = None,
     roe_policy: Mapping[str, Any] | None = None,
     baseline_closed: set[tuple[str, int, str]] | None = None,
+    baseline_unverified: set[tuple[str, int, str]] | None = None,
+    continuous_monitored_count: int | None = None,
+    continuous_planned_count: int | None = None,
     timeout_s: float = 1.5,
 ) -> dict[str, Any] | None:
     """Extract unique (ip, port, protocol) targets from public ``scenario_topology``
@@ -460,14 +503,14 @@ def capture_target_health_from_topology(
     if not authorized:
         return None
     report = write_target_health(run_dir, authorized, timeout_s=timeout_s)
-    if rejected or pre_audit_closed:
-        if rejected:
-            report["rejected_out_of_scope_targets"] = [
-                {"id": r.get("id"), "ip": r.get("ip"), "port": r.get("port"), "reason": r.get("reason")}
-                for r in rejected
-            ]
-        if pre_audit_closed:
-            report["pre_audit_closed_targets"] = pre_audit_closed
+    if _annotate_oob_coverage_metadata(
+        report,
+        rejected=rejected,
+        pre_audit_closed=pre_audit_closed,
+        baseline_unverified=baseline_unverified,
+        continuous_monitored_count=continuous_monitored_count,
+        continuous_planned_count=continuous_planned_count,
+    ):
         (Path(run_dir) / TARGET_HEALTH_FILENAME).write_text(
             json.dumps(report, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",

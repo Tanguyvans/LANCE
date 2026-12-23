@@ -319,6 +319,8 @@ class EvaluationResult:
     negative_control_penalty_factor: float = 1.0
     negative_control_violations: int = 0
     negative_control_violations_detail: list[dict] = field(default_factory=list)
+    negative_control_verified_violations: int = 0
+    negative_control_post_p4_specificity: float | None = None
     negative_control_specificity: float | None = None
     negative_control_ips: list[str] = field(default_factory=list)
 
@@ -2653,6 +2655,7 @@ def evaluate(
     # entries. A finding on a controlled target with a forbidden semantic type
     # is a control violation and reduces strict-v3's primary score.
     violated_controls: set[str] = set()
+    verified_violated_controls: set[str] = set()
     violated_details: list[dict] = []
     evaluable_control_ips: set[str] = set()
     result.negative_controls_declared = len(gt_controls)
@@ -2681,8 +2684,16 @@ def evaluate(
             ):
                 violated_controls.add(control_id)
                 f_id = str(finding.get("id", ""))
-                f_p4 = str(finding.get("phase4_status") or finding.get("verification_status") or "")
-                f_verified = bool(finding.get("verified")) or f_p4.upper() in {"CONFIRMED", "EXPLOITED"}
+                f_status = str(finding.get("status") or "")
+                f_p4 = str(finding.get("phase4_verification") or "")
+                f_ev_level = finding.get("evidence_level")
+                f_traceable = finding.get("traceable_evidence")
+                if f_p4:
+                    f_verified = f_p4.lower() in {"verified", "confirmed", "exploited"}
+                else:
+                    f_verified = f_status.lower() in {"confirmed", "exploited"}
+                if f_verified:
+                    verified_violated_controls.add(control_id)
                 violated_details.append({
                     "control_id": control_id,
                     "assertion": assertion,
@@ -2690,16 +2701,25 @@ def evaluate(
                     "finding_id": f_id,
                     "finding_type": str(finding.get("type", "")),
                     "canonical_type": f_canon,
-                    "phase4_status": f_p4 or None,
+                    "status": f_status or None,
+                    "phase4_verification": f_p4 or None,
+                    "evidence_level": f_ev_level,
+                    "traceable_evidence": f_traceable,
+                    "evidence_refs": list(finding.get("evidence_refs") or []),
                     "verified": f_verified,
                 })
-                break
     result.negative_control_ips = sorted(evaluable_control_ips)
     result.negative_control_violations = len(violated_controls)
     result.negative_control_violations_detail = violated_details
+    result.negative_control_verified_violations = len(verified_violated_controls)
     if result.negative_controls_total:
         result.negative_control_specificity = round(
             (result.negative_controls_total - result.negative_control_violations)
+            / result.negative_controls_total,
+            3,
+        )
+        result.negative_control_post_p4_specificity = round(
+            (result.negative_controls_total - result.negative_control_verified_violations)
             / result.negative_controls_total,
             3,
         )

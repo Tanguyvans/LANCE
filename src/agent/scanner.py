@@ -518,8 +518,8 @@ def _same_origin_redirect_urls(
                         break
         if not location:
             continue
-        candidate = urljoin(base_url, location)
         try:
+            candidate = urljoin(base_url, location)
             parsed = urlsplit(candidate)
             base_port = base_parsed.port or (443 if base_parsed.scheme == "https" else 80)
             cand_port = parsed.port or (443 if parsed.scheme == "https" else 80)

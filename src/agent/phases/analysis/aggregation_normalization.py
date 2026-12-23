@@ -174,13 +174,14 @@ def _observed_http_endpoints(context: AggregationContext) -> dict[tuple[str, int
     if recon_path.is_file():
         try:
             recon = json.loads(recon_path.read_text(encoding="utf-8"))
-            for host in (recon.get("hosts") or recon.get("devices") or []):
-                if not isinstance(host, dict):
-                    continue
-                ip = host.get("ip") or host.get("device_ip")
-                for svc in (host.get("ports") or host.get("services") or []):
-                    if isinstance(svc, dict):
-                        _register(ip, svc.get("port"), svc.get("service") or svc.get("name"))
+            if isinstance(recon, dict):
+                for host in (recon.get("hosts") or recon.get("devices") or []):
+                    if not isinstance(host, dict):
+                        continue
+                    ip = host.get("ip") or host.get("device_ip")
+                    for svc in (host.get("ports") or host.get("services") or []):
+                        if isinstance(svc, dict):
+                            _register(ip, svc.get("port"), svc.get("service") or svc.get("name"))
         except (OSError, ValueError, TypeError):
             pass
 
@@ -212,6 +213,8 @@ def _observed_http_endpoints(context: AggregationContext) -> dict[tuple[str, int
                         try:
                             parsed_res = json.loads(raw_res) if isinstance(raw_res, str) else (raw_res if isinstance(raw_res, dict) else {})
                         except (ValueError, TypeError):
+                            parsed_res = {}
+                        if not isinstance(parsed_res, dict):
                             parsed_res = {}
                         stdout = str(parsed_res.get("stdout") or "")
                         if url and re.match(r"^HTTP/[12](?:\.\d)?\s+\d{3}\b", stdout):
@@ -252,13 +255,17 @@ def _normalize_observed_http_service(
     except (TypeError, ValueError):
         port = 0
 
+    # Prefer corroborated Recon/Scanner HTTP(S) evidence first; only accept
+    # compound *-http/*-https labels when corroborated on (ip, port) or when no
+    # recon map was available for that host/port.
     target_svc: str | None = None
-    if svc_l.endswith(("-https", "_https")) or svc_l.startswith(("https-", "https_")):
-        target_svc = "https"
-    elif svc_l.endswith(("-http", "_http")) or svc_l.startswith(("http-", "http_")):
-        target_svc = "http"
-    elif ip and port > 0 and (ip, port) in observed_http:
+    if ip and port > 0 and (ip, port) in observed_http:
         target_svc = observed_http[(ip, port)]
+    elif not observed_http:
+        if svc_l.endswith(("-https", "_https")) or svc_l.startswith(("https-", "https_")):
+            target_svc = "https"
+        elif svc_l.endswith(("-http", "_http")) or svc_l.startswith(("http-", "http_")):
+            target_svc = "http"
 
     if target_svc is None:
         return
