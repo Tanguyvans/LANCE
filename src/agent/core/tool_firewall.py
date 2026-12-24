@@ -1049,11 +1049,12 @@ def _check_raw_http_safety(
             target_ip=target_ips[0] if target_ips else None,
         )
     method = str(kwargs.get("method") or "GET").strip().upper()
-    if bool(kwargs.get("raw_path")) and method not in {"GET", "HEAD", "OPTIONS"}:
+    from src.agent.proof_types import url_uses_raw_path
+    if url_uses_raw_path(raw_url, bool(kwargs.get("raw_path"))) and method not in {"GET", "HEAD", "OPTIONS"}:
         return _deny(
             "firewall_raw_path_mutate_blocked",
             "http_raw_path_read_only",
-            f"Blocked mutating HTTP {method} with raw_path=True via {name!r}; raw-path probing is read-only.",
+            f"Blocked mutating HTTP {method} on raw-path HTTP target via {name!r}; raw-path probing is read-only.",
             target_ip=target_ips[0] if target_ips else None,
         )
     headers = kwargs.get("headers")

@@ -733,7 +733,12 @@ class AgentRunner:
         """
         return self.execution_profile.routed_tools and self._uses_local_moe()
 
-    def _resolve_tools(self, config: runtime.AgentConfig) -> list[dict]:
+    def _resolve_tools(
+        self,
+        config: runtime.AgentConfig,
+        *,
+        decision_source: str | None = None,
+    ) -> list[dict]:
         """Resolve tool references to actual tool definitions.
 
         Supports two resolution modes:
@@ -765,7 +770,15 @@ class AgentRunner:
                     if tool["name"] in forbidden:
                         continue
                     if tool["name"] not in seen_names:
-                        tools.append(self._wrap_tool(tool, phase=config.phase, agent=config.name, config=config))
+                        tools.append(
+                            self._wrap_tool(
+                                tool,
+                                phase=config.phase,
+                                agent=config.name,
+                                decision_source=decision_source,
+                                config=config,
+                            )
+                        )
                         seen_names.add(tool["name"])
                 continue
 
@@ -775,7 +788,15 @@ class AgentRunner:
                     if tool["name"] in forbidden:
                         continue
                     if tool["name"] == ref and ref not in seen_names:
-                        tools.append(self._wrap_tool(tool, phase=config.phase, agent=config.name, config=config))
+                        tools.append(
+                            self._wrap_tool(
+                                tool,
+                                phase=config.phase,
+                                agent=config.name,
+                                decision_source=decision_source,
+                                config=config,
+                            )
+                        )
                         seen_names.add(ref)
                         break
 

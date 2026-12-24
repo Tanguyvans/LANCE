@@ -1084,10 +1084,8 @@ def http_request(
         return json.dumps({"error_kind": "invalid_tool_arguments", "error": "Automatic redirects are disabled. Request the Location URL separately so its destination is scope-checked."})
     effective_timeout = max(1, min(int(timeout or 10), 30))
     method_norm = (method or "GET").upper()
-    url_lower = str(url or "").lower()
-    _raw_triggers = ("..", "%2e", "%252e", "%%32", "%2f", "%5c", "/./", ";")
-    path_after_host = url_lower.split("://", 1)[1].split("/", 1)[1] if "://" in url_lower and "/" in url_lower.split("://", 1)[1] else ""
-    use_raw = bool(raw_path) or any(tok in url_lower for tok in _raw_triggers) or "//" in path_after_host
+    from src.agent.proof_types import url_uses_raw_path
+    use_raw = url_uses_raw_path(url, bool(raw_path))
     if use_raw:
         return _http_request_raw_path(
             url,

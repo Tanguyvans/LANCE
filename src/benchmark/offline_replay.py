@@ -496,6 +496,10 @@ def replay_phase4_qualification(
             if rep_status not in {"CONFIRMED", "FAILED", "ERROR"}:
                 rep_status = "ERROR"
             entry = _make_test_entry(vuln, status=rep_status, result=synthesized)
+            if str(test.get("origin") or "").strip().lower() == "artifact_chain":
+                entry["origin"] = "artifact_chain"
+                if isinstance(test.get("causal_prereqs"), list):
+                    entry["causal_prereqs"] = deepcopy(test["causal_prereqs"])
             gate = {"passed": True, "verdict": rep_status, "reason": "not_claiming_confirmed"}
             if entry.get("status") == "CONFIRMED":
                 gate = evaluate_proof_gate(vuln, entry, tool_records=records)

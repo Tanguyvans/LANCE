@@ -174,6 +174,37 @@ _ACTIVE_PROOF_CLASSES = frozenset({
     ProofClass.DIRECT_EXTRACTED_IMPACT,
 })
 
+_RAW_PATH_TRIGGERS = ("..", "%2e", "%252e", "%%32", "%2f", "%5c", "/./", ";")
+
+
+def url_uses_raw_path(url: str | None, raw_path: bool = False) -> bool:
+    """Single source of truth for whether ``http_request`` uses raw-path transport."""
+    if bool(raw_path):
+        return True
+    url_lower = str(url or "").lower()
+    if any(tok in url_lower for tok in _RAW_PATH_TRIGGERS):
+        return True
+    if "://" in url_lower:
+        after_scheme = url_lower.split("://", 1)[1]
+        if "/" in after_scheme and "//" in after_scheme.split("/", 1)[1]:
+            return True
+    return False
+
+
+def resolve_device_class(device: Mapping[str, Any] | None) -> str:
+    """Resolve canonical device_class from ``device_profile.device_class`` or top-level ``device_class``."""
+    if not isinstance(device, Mapping):
+        return ""
+    profile = device.get("device_profile")
+    if isinstance(profile, Mapping):
+        cls = profile.get("device_class")
+        if isinstance(cls, str) and cls.strip():
+            return cls.strip().upper()
+    top = device.get("device_class")
+    if isinstance(top, str) and top.strip():
+        return top.strip().upper()
+    return ""
+
 
 def is_active_proof_class(proof_class: str | ProofClass | None) -> bool:
     """Return True if proof_class represents an active verification (not version/config only)."""

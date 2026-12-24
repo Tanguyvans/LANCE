@@ -162,6 +162,8 @@ def test_v2_graphdet_redis_harvest_to_mqtt_acl_unlock_and_zero_fp_hardened(tmp_p
     )
 
     def fake_redis(host: str, port: int = 6379, command: str = "PING") -> str:
+        if command.startswith("SCAN 0 COUNT "):
+            return json.dumps({"stdout": "0\nmqtt:broker:cred\nsensor:temp\n", "return_code": 0})
         if command == "KEYS *":
             return json.dumps({"stdout": '1) "mqtt:broker:cred"\n2) "sensor:temp"\n', "return_code": 0})
         if command == "GET mqtt:broker:cred":
@@ -217,6 +219,17 @@ def test_v2_graphdet_redis_harvest_to_mqtt_acl_unlock_and_zero_fp_hardened(tmp_p
     assert cred_arts[0]["username"] == "telemetry"
     assert cred_arts[0]["password"] == "Telem-S36!"
 
+    # Seed observed MQTT auth refusals (rc=5) in tool_calls.jsonl for both .14 and .15
+    with (tmp_path / "tool_calls.jsonl").open("a", encoding="utf-8") as handle:
+        for ip in ("192.168.100.14", "192.168.100.15"):
+            handle.write(json.dumps({
+                "evidence_ref": f"tc-mqtt-refuse-{ip}",
+                "phase": 4,
+                "tool": "mqtt_listen",
+                "args": {"broker": ip, "port": 1883},
+                "result": json.dumps({"return_code": 5, "status": "auth_required"}),
+            }) + "\n")
+
     barriers = collect_auth_barriers(tmp_path, all_vulns)
     assert {(b["device_ip"], b["port"], b["service"]) for b in barriers} == {
         ("192.168.100.14", 1883, "mqtt"),
@@ -232,3 +245,159 @@ def test_v2_graphdet_redis_harvest_to_mqtt_acl_unlock_and_zero_fp_hardened(tmp_p
     assert confirmed[0]["evidence_level"] == 3
     assert confirmed[0]["proof_class"] == "direct_extracted_impact"
     assert confirmed[0]["causal_prereqs"][0]["artifact_ref"] == cred_arts[0]["artifact_ref"]
+
+
+def test_astra_p0_regressions_closed(tmp_path):
+    """Negative regression tests for all 4 P0s reproduced by Astra on bd6f401..244dad0."""
+    from src.agent.core.tool_firewall import evaluate_tool_firewall
+    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.phases.analysis.surface_web import surface_crawl_budgets
+    from src.agent.phases.verification.proof_gate import evaluate_proof_gate
+    from src.benchmark.offline_replay import replay_phase4_qualification
+
+    # P0 #1: Missing/unknown/PLC device_profile.device_class must FAIL CLOSED (0, 0) + no HTTPS app probes
+    assert surface_crawl_budgets(None) == (0, 0)
+    assert surface_crawl_budgets("") == (0, 0)
+    assert surface_crawl_budgets("UNKNOWN_HOST") == (0, 0)
+    assert surface_crawl_budgets("OT_PLC_FIELD") == (0, 0)
+
+    called: list[str] = []
+    def fake_curl(url: str) -> str:
+        called.append(url)
+        return json.dumps({
+            "stdout": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<script src='app.js'></script>",
+            "return_code": 0,
+        })
+    plc_dev = {
+        "id": "plc-1",
+        "ip": "192.168.100.30",
+        "device_profile": {"device_class": "OT_PLC_FIELD"},
+        "services": [{"name": "https", "port": 443, "protocol": "tcp"}],
+    }
+    scan_device(plc_dev, {"curl_headers": fake_curl, "tls_inspect": lambda **kw: "{}"})
+    assert called == [], f"PLC received unexpected HTTP/HTTPS crawl probes: {called}"
+
+    # Missing device_class at root and in device_profile also fails closed (no crawl of app.js)
+    unclassified = {
+        "id": "unclassified",
+        "ip": "192.168.100.31",
+        "services": [{"name": "http", "port": 80, "protocol": "tcp"}],
+    }
+    called.clear()
+    scan_device(unclassified, {"curl_headers": fake_curl})
+    assert not any(u.endswith("app.js") for u in called)
+
+    # P0 #2: MQTT own-namespace message with wildcard SUBACK 0 must NOT confirm (0 FP!)
+    vuln_mqtt = {
+        "id": "VULN-MQTT",
+        "device_ip": "192.168.100.15",
+        "port": 1883,
+        "service": "mqtt",
+        "type": "privilege_escalation",
+    }
+    rec_own_ns = {
+        "evidence_ref": "tc-own-1",
+        "tool": "mqtt_acl_probe",
+        "args": {"broker": "192.168.100.15", "port": 1883, "username": "telemetry", "topics": ["#"]},
+        "result": json.dumps({
+            "success": True,
+            "connack_rc": 0,
+            "anonymous_connack_rc": 5,
+            "suback_grants": {"#": 0},
+            "received_messages": [{"topic": "telemetry/sensor1/temp", "payload": "22.1"}],
+            "cross_namespace_topics": [],
+        }),
+    }
+    v_own = synthesize_exploit_result(vuln_mqtt, [rec_own_ns])
+    assert v_own["status"] == "FAILED"
+
+    # Cross-namespace message WITHOUT verified anonymous refusal (anon_rc=0) must NOT confirm privilege_escalation
+    rec_no_anon_refusal = {
+        "evidence_ref": "tc-own-2",
+        "tool": "mqtt_acl_probe",
+        "args": {"broker": "192.168.100.15", "port": 1883, "username": "telemetry", "topics": ["#"]},
+        "result": json.dumps({
+            "success": True,
+            "connack_rc": 0,
+            "anonymous_connack_rc": 0,
+            "suback_grants": {"#": 0},
+            "received_messages": [{"topic": "actuator/cmd", "payload": "open"}],
+            "cross_namespace_topics": ["actuator/cmd"],
+        }),
+    }
+    assert synthesize_exploit_result(vuln_mqtt, [rec_no_anon_refusal])["status"] == "FAILED"
+
+    # P0 #3: offline_replay preserves origin='artifact_chain' and causal_prereqs when projecting CHAIN-*
+    rdir = tmp_path / "chain_replay"
+    rdir.mkdir()
+    (rdir / "03_vuln_analysis.json").write_text(json.dumps({"vulnerabilities": []}), encoding="utf-8")
+    (rdir / "04_exploitation.json").write_text(json.dumps({
+        "tests": [{
+            "vuln_id": "CHAIN-12345678",
+            "device_id": "mqtt-acl",
+            "device_ip": "192.168.100.14",
+            "port": 1883,
+            "service": "mqtt",
+            "vuln_type": "privilege_escalation",
+            "status": "CONFIRMED",
+            "evidence_level": 3,
+            "origin": "artifact_chain",
+            "causal_prereqs": [{"artifact_ref": "artifact://credential_pair/abc", "source_evidence_ref": "tc-1"}],
+        }]
+    }), encoding="utf-8")
+    (rdir / "tool_calls.jsonl").write_text(json.dumps({
+        "evidence_ref": "tc-chain-1",
+        "vuln_id": "CHAIN-12345678",
+        "tool": "mqtt_acl_probe",
+        "args": {"broker": "192.168.100.14", "port": 1883, "username": "telemetry", "topics": ["#"]},
+        "result": json.dumps({
+            "success": True,
+            "connack_rc": 0,
+            "anonymous_connack_rc": 5,
+            "suback_grants": {"#": 0},
+            "received_messages": [{"topic": "actuator/valve", "payload": "open"}],
+            "cross_namespace_topics": ["actuator/valve"],
+        }),
+    }) + "\n", encoding="utf-8")
+    p4_rep = replay_phase4_qualification(rdir, include_projected_tests=True)
+    proj = p4_rep["_projected_tests"][0]
+    assert proj["status"] == "CONFIRMED"
+    assert proj["origin"] == "artifact_chain"
+    assert proj["causal_prereqs"] == [{"artifact_ref": "artifact://credential_pair/abc", "source_evidence_ref": "tc-1"}]
+
+    # P0 #4: Auto-triggered raw-path URLs (without explicit raw_path=True) also block mutating HTTP POST
+    run = SimpleNamespace(
+        run_dir=tmp_path,
+        context={
+            "target_subnet": "192.168.100.0/24",
+            "host_profiles": {"192.168.100.15": {"device_class": "IT_INFRA_SERVICE"}},
+        },
+        excluded_ips=[],
+    )
+    r_auto_mut = evaluate_tool_firewall(
+        run,
+        "http_request",
+        {"url": "http://192.168.100.15/cgi-bin/.%252e/bin/sh", "method": "POST"},
+    )
+    assert r_auto_mut is not None and r_auto_mut["error_kind"] == "firewall_raw_path_mutate_blocked"
+
+    # P1: proof_gate does NOT exempt loosely inferred unauthenticated_access from differential requirement
+    gate = evaluate_proof_gate(
+        {"type": "path_traversal", "endpoint": "/read"},
+        {
+            "status": "CONFIRMED",
+            "proof_class": "unauthenticated_access",
+            "evidence": "GET /read returned 200 OK with generic text",
+            "evidence_refs": ["tc-1"],
+        },
+    )
+    assert gate["passed"] is False
+    assert gate["reason"] == "no_differential_pair_or_exploit_marker"
+
+    # P1: Redis SCAN parser rejects non-cursor output (falls back cleanly) and skips cursor line
+    from src.agent.phases.verification.artifact_chaining import _parse_redis_scan_keys
+    assert _parse_redis_scan_keys("21.5\n") is None
+    assert _parse_redis_scan_keys("0\not:mqtt:credentials\nsensor:temp\n") == [
+        "ot:mqtt:credentials",
+        "sensor:temp",
+    ]

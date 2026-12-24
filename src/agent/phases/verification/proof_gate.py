@@ -296,8 +296,12 @@ def evaluate_proof_gate(
             }
 
     # 6. Fail-closed for differential-required types when neither a comparable pair
-    #    NOR a concrete exploit/secret proof marker / typed active proof exists.
-    if diff_status == "abstained_no_comparable_pair" and not typed_active_proof:
+    #    NOR a concrete exploit/secret proof marker / direct or active-scanner proof exists.
+    _diff_exempt_proof = str(raw_proof_class or "").strip().lower() in {
+        ProofClass.ACTIVE_SCANNER_MATCH.value,
+        ProofClass.DIRECT_EXTRACTED_IMPACT.value,
+    }
+    if diff_status == "abstained_no_comparable_pair" and not _diff_exempt_proof:
         combined_evidence = [proof_text]
         for rec in (tool_records or []):
             out = rec.get("output") if rec.get("output") is not None else rec.get("result")

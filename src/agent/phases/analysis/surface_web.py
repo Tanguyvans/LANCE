@@ -46,17 +46,20 @@ def surface_mode_enabled() -> bool:
 
 
 def surface_crawl_budgets(device_class: str | None) -> tuple[int, int]:
-    """Return ``(max_js_fetches, max_route_fetches)`` respecting O1 host classes."""
+    """Return ``(max_js_fetches, max_route_fetches)`` fail-closed by O1 host class.
+
+    Missing, empty, unknown, OT, or constrained device classes ALWAYS receive
+    ``(0, 0)`` (passive parsing only, zero extra crawl probes).
+    """
     cls = str(device_class or "").strip().upper()
-    if cls in {"OT_PLC_FIELD", "IOT_CONSTRAINED", "UNKNOWN_HOST"}:
-        return (0, 0)
+    if cls == "IT_INFRA_SERVICE":
+        return (4, 8)
+    if cls == "IOT_GATEWAY_EDGE":
+        return (2, 6)
     if cls == "IOMT_CLINICAL":
         # Read-only bounded GET on already-discovered clinical HTTP/REST UIs
         return (2, 4)
-    if cls == "IOT_GATEWAY_EDGE":
-        return (2, 6)
-    # IT_INFRA_SERVICE or unset (lab default)
-    return (4, 8)
+    return (0, 0)
 
 
 def _split_http_response(entry: Mapping[str, Any]) -> tuple[str, int | None, dict[str, str], str]:

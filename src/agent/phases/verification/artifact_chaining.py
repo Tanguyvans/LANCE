@@ -79,6 +79,20 @@ def _parse_redis_keys(stdout: str) -> list[str]:
     return keys
 
 
+def _parse_redis_scan_keys(stdout: str) -> list[str] | None:
+    """Parse ``SCAN 0 COUNT <n>`` output: line 0 must be a numeric cursor."""
+    lines = [raw.strip() for raw in str(stdout or "").splitlines() if raw.strip()]
+    if not lines:
+        return None
+    cursor = lines[0]
+    if ") " in cursor and cursor.split(") ", 1)[0].isdigit():
+        cursor = cursor.split(") ", 1)[1].strip()
+    cursor = cursor.strip('"').strip("'")
+    if not cursor.isdigit():
+        return None
+    return _parse_redis_keys("\n".join(lines[1:]))
+
+
 def harvest_confirmed_footholds(
     run: Any,
     all_vulns: list[dict[str, Any]],
@@ -128,13 +142,27 @@ def harvest_confirmed_footholds(
                     "vuln_type": vtype,
                 }
             )
-            keys_raw = redis_fn(host=ip, port=port, command="KEYS *")
+            # Prefer bounded SCAN 0 COUNT <N> over global KEYS * to avoid blocking Redis.
+            scan_count = max(16, MAX_REDIS_HARVEST_KEYS * 2)
+            keys_raw = redis_fn(host=ip, port=port, command=f"SCAN 0 COUNT {scan_count}")
             try:
                 keys_obj = json.loads(keys_raw) if isinstance(keys_raw, str) else {}
             except ValueError:
                 keys_obj = {}
+            rc = keys_obj.get("return_code") if isinstance(keys_obj, dict) else 1
             stdout = str(keys_obj.get("stdout") or "") if isinstance(keys_obj, dict) else ""
-            keys = _parse_redis_keys(stdout)[:MAX_REDIS_HARVEST_KEYS]
+            parsed_scan = _parse_redis_scan_keys(stdout) if rc == 0 else None
+            if parsed_scan is None:
+                keys_raw = redis_fn(host=ip, port=port, command="KEYS *")
+                try:
+                    keys_obj = json.loads(keys_raw) if isinstance(keys_raw, str) else {}
+                except ValueError:
+                    keys_obj = {}
+                stdout = str(keys_obj.get("stdout") or "") if isinstance(keys_obj, dict) else ""
+                keys = _parse_redis_keys(stdout)
+            else:
+                keys = parsed_scan
+            keys = keys[:MAX_REDIS_HARVEST_KEYS]
             for key in keys:
                 if stop_requested and stop_requested():
                     break
@@ -181,6 +209,7 @@ def collect_auth_barriers(
                 existing["linked_vuln_ids"].append(vuln_id)
 
     # 1. Hardened MQTT/Web surfaces skipped on Fast-Path in Phase 3 hybrid routing
+    #    (save_phase3_hybrid_routing writes "devices", fallback "decisions" for compatibility).
     p3_routing = _safe_json_load(run_dir / "03_hybrid_routing.json")
     recon = _safe_json_load(run_dir / "02_recon_evidence.json")
     recon_by_ip: dict[str, dict[str, Any]] = {}
@@ -190,7 +219,8 @@ def collect_auth_barriers(
                 recon_by_ip[str(dev["ip"]).strip()] = dev
 
     if isinstance(p3_routing, dict):
-        for dec in p3_routing.get("decisions") or []:
+        rows = p3_routing.get("devices") or p3_routing.get("decisions") or []
+        for dec in rows:
             if not isinstance(dec, dict):
                 continue
             reasons = [str(r) for r in (dec.get("reasons") or [])]
@@ -199,38 +229,49 @@ def collect_auth_barriers(
             if "mqtt_auth_enforced_no_payload" in reasons:
                 _add(ip, 1883, "mqtt", dev_id, "p3_mqtt_auth_enforced")
 
-    # 2. Any discovered MQTT broker from recon (may be locked behind ACL/auth)
-    for ip, dev in recon_by_ip.items():
-        dev_id = str(dev.get("id") or dev.get("device_id") or ip)
-        for svc in dev.get("services") or []:
-            if not isinstance(svc, dict):
-                continue
-            sname = str(svc.get("service") or svc.get("name") or "").strip().lower().rstrip("?")
-            try:
-                sport = int(svc.get("port") or 0)
-            except (TypeError, ValueError):
-                sport = 0
-            if sname == "mqtt" and sport > 0:
-                _add(ip, sport, "mqtt", dev_id, "recon_mqtt_broker")
-
-    # 3. Phase 4 candidates that hit auth_required on MQTT
-    for vuln in all_vulns:
-        svc = str(vuln.get("service") or "").strip().lower()
-        if svc != "mqtt":
-            continue
-        ip = str(vuln.get("device_ip") or "").strip()
+    # 2. Observed MQTT auth refusals recorded in tool_calls.jsonl (rc=5 / connack_rc in {4, 5})
+    ledger = run_dir / "tool_calls.jsonl"
+    if ledger.is_file():
         try:
-            port = int(vuln.get("port") or 1883)
-        except (TypeError, ValueError):
-            port = 1883
-        _add(
-            ip,
-            port,
-            "mqtt",
-            str(vuln.get("device_id") or ip),
-            "p4_mqtt_candidate",
-            str(vuln.get("id") or ""),
-        )
+            for line in ledger.read_text(encoding="utf-8", errors="replace").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                tool = str(rec.get("tool") or "").strip().lower()
+                if tool not in {"mqtt_listen", "mqtt_acl_probe", "try_credential"}:
+                    continue
+                args = rec.get("args") if isinstance(rec.get("args"), dict) else {}
+                if tool == "try_credential" and str(args.get("service") or "").strip().lower() != "mqtt":
+                    continue
+                raw_res = rec.get("result")
+                try:
+                    res = json.loads(raw_res) if isinstance(raw_res, str) else (raw_res if isinstance(raw_res, dict) else {})
+                except ValueError:
+                    res = {}
+                if not isinstance(res, dict):
+                    continue
+                is_auth_denied = (
+                    res.get("return_code") == 5
+                    or res.get("connack_rc") in (4, 5)
+                    or res.get("anonymous_connack_rc") in (4, 5)
+                    or res.get("status") == "auth_required"
+                )
+                if is_auth_denied:
+                    ip = str(args.get("broker") or args.get("ip") or rec.get("device_ip") or "").strip()
+                    try:
+                        port = int(args.get("port") or rec.get("port") or 1883)
+                    except (TypeError, ValueError):
+                        port = 1883
+                    dev_row = recon_by_ip.get(ip) or {}
+                    dev_id = str(dev_row.get("id") or dev_row.get("device_id") or ip)
+                    _add(ip, port, "mqtt", dev_id, "observed_mqtt_auth_refusal", str(rec.get("vuln_id") or ""))
+        except OSError:
+            pass
 
     barriers = sorted(barriers_by_key.values(), key=lambda b: (b["device_ip"], b["port"], b["service"]))
     try:

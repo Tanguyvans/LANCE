@@ -748,6 +748,11 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
                 continue
 
         for tool_name, kwargs_tmpl in SCAN_MATRIX[matrix_key]:
+            if matrix_key == "https" and tool_name == "curl_headers":
+                from src.agent.proof_types import resolve_device_class
+                _https_cls = resolve_device_class(device)
+                if _https_cls not in {"IT_INFRA_SERVICE", "IOT_GATEWAY_EDGE", "IOMT_CLINICAL"}:
+                    continue
             kwargs = _resolve_kwargs(kwargs_tmpl, ip, port)
             if tool_name == "ssh_audit":
                 kwargs["port"] = port
@@ -834,12 +839,13 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
         # HTTP probe; if an HTTP status line is observed, treat it as an HTTP surface.
         svc_label = str(svc.get("service_raw") or svc.get("name", "")).strip().lower()
         svc_port = svc.get("port")
-        device_cls = str(device.get("device_class") or "").strip().upper()
+        from src.agent.proof_types import resolve_device_class
+        device_cls = resolve_device_class(device)
         _non_http_binary_ports = {
             21, 22, 23, 25, 53, 102, 110, 143, 161, 389, 502, 636, 1883,
             2404, 2575, 3306, 4242, 4840, 5432, 6379, 8883, 20000, 44818, 47808,
         }
-        _ot_or_fragile = device_cls in {"OT_PLC_FIELD", "IOMT_CLINICAL", "IOT_CONSTRAINED"}
+        _ot_or_fragile = device_cls in {"OT_PLC_FIELD", "IOMT_CLINICAL", "IOT_CONSTRAINED", "UNKNOWN_HOST"}
         _is_uncertain_or_high_tcp = (
             bool(svc.get("service_uncertain"))
             or svc_label.endswith("?")
@@ -909,7 +915,8 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
         surface_mode_enabled,
     )
     if surface_mode_enabled() and "curl_headers" in tools_map:
-        max_js, max_routes = surface_crawl_budgets(device.get("device_class"))
+        from src.agent.proof_types import resolve_device_class
+        max_js, max_routes = surface_crawl_budgets(resolve_device_class(device))
         if max_js > 0 or max_routes > 0:
             pass1 = extract_web_surface(results, ip)
             for js_url in pass1.get("followup_js_urls", [])[:max_js]:

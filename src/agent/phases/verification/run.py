@@ -218,8 +218,15 @@ class VerificationPhase:
             getattr(self, "decision_policy", "llm"),
             hybrid_routing=bool(getattr(self, "hybrid_routing", False)),
         )
+        def _resolve_rules_tools(cfg):
+            try:
+                return self._resolve_tools(cfg, decision_source="rules")
+            except TypeError:
+                return self._resolve_tools(cfg)
+
         shared_wave_artifacts: list[dict] = []
-        tools_by_name = {t["name"]: t for t in tools if isinstance(t, dict) and t.get("name")}
+        rules_tools = _resolve_rules_tools(config)
+        tools_by_name = {t["name"]: t for t in rules_tools if isinstance(t, dict) and t.get("name")}
         hybrid_p4_lock = threading.Lock()
         hybrid_p4_decisions: list[dict] = []
         wave1_vuln_ids: set[str] = set()
@@ -1012,7 +1019,7 @@ class VerificationPhase:
             # never double-wrap them (double-wrapping logs resolved secrets in the inner wrapper).
             harvest_wrapped = {
                 t["name"]: t
-                for t in self._resolve_tools(config)
+                for t in _resolve_rules_tools(config)
                 if isinstance(t, dict) and t.get("name") in {"redis_cmd", "mqtt_acl_probe"}
             }
             harvest_confirmed_footholds(
