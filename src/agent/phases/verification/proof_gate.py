@@ -296,12 +296,12 @@ def evaluate_proof_gate(
             }
 
     # 5b. Semantic proof-to-claim compatibility guard (O2):
-    #     An authorization/config-only probe (e.g. mqtt_acl_probe, mqtt_listen, ssh_audit)
-    #     cannot confirm a specific CVE exploit claim, and an evidence line that explicitly
-    #     disclaims write capability cannot confirm an explicit write vulnerability claim.
+    #     An MQTT topic ACL/listen probe cannot confirm a specific CVE exploit claim
+    #     (e.g. memory leak, DoS, RCE), and an evidence line that explicitly disclaims
+    #     write capability cannot confirm an explicit write vulnerability claim.
     tool_used_norm = str(test_record.get("tool_used") or "").strip().lower()
     has_cve_claim = vtype == "known_cve" or bool(_CVE_RE.search(claim_blob)) or bool(finding.get("cve_ids")) or bool(test_record.get("cve_ids"))
-    if has_cve_claim and tool_used_norm in {"mqtt_acl_probe", "mqtt_listen", "ssh_audit"}:
+    if has_cve_claim and tool_used_norm in {"mqtt_acl_probe", "mqtt_listen"}:
         return {
             "passed": False,
             "verdict": "INCONCLUSIVE",
