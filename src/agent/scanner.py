@@ -845,13 +845,15 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
             21, 22, 23, 25, 53, 102, 110, 143, 161, 389, 502, 636, 1883,
             2404, 2575, 3306, 4242, 4840, 5432, 6379, 8883, 20000, 44818, 47808,
         }
-        _ot_or_fragile = device_cls in {"OT_PLC_FIELD", "IOMT_CLINICAL", "IOT_CONSTRAINED", "UNKNOWN_HOST"}
+        _http_probe_allowed = device_cls in {
+            "IT_INFRA_SERVICE", "IOT_GATEWAY_EDGE", "IOMT_CLINICAL",
+        }
         _is_uncertain_or_high_tcp = (
             bool(svc.get("service_uncertain"))
             or svc_label.endswith("?")
             or svc_label in {"unknown", "tcpwrapped"}
             or (
-                not _ot_or_fragile
+                _http_probe_allowed
                 and svc.get("source") == "phase2_recon"
                 and isinstance(svc_port, int)
                 and svc_port > 1024
@@ -860,7 +862,7 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
         )
         if (
             not resolved
-            and not _ot_or_fragile
+            and _http_probe_allowed
             and str(svc.get("protocol") or "tcp").casefold() == "tcp"
             and type(svc_port) is int
             and svc_port > 0

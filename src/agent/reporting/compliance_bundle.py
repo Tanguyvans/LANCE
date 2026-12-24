@@ -276,12 +276,18 @@ def verify_netmon_attestations(
         raw_source = receipt.get("capture_source")
         capture_source = str(raw_source).strip() if isinstance(raw_source, str) and raw_source.strip() else "unknown"
 
+        # Trust root precedence (fail-closed): an explicit caller/env/run trusted public key
+        # ALWAYS overrides any embedded entry['public_key_pem'] so a forged entry cannot
+        # substitute its own self-signed keypair.
         entry_pub = entry.get("public_key_pem")
-        pub_bytes = (
-            (entry_pub.encode("utf-8") if isinstance(entry_pub, str) else bytes(entry_pub))
-            if entry_pub
-            else default_pub_pem
-        )
+        if default_pub_pem is not None:
+            pub_bytes = default_pub_pem
+        elif public_key_pem is not None:
+            pub_bytes = None
+        elif entry_pub:
+            pub_bytes = entry_pub.encode("utf-8") if isinstance(entry_pub, str) else bytes(entry_pub)
+        else:
+            pub_bytes = None
         if not pub_bytes:
             failed += 1
             results.append({

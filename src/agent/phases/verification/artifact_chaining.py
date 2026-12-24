@@ -142,7 +142,7 @@ def harvest_confirmed_footholds(
                     "vuln_type": vtype,
                 }
             )
-            # Prefer bounded SCAN 0 COUNT <N> over global KEYS * to avoid blocking Redis.
+            # Strictly bounded SCAN 0 COUNT <N> (never fall back to unbounded global KEYS *).
             scan_count = max(16, MAX_REDIS_HARVEST_KEYS * 2)
             keys_raw = redis_fn(host=ip, port=port, command=f"SCAN 0 COUNT {scan_count}")
             try:
@@ -152,17 +152,7 @@ def harvest_confirmed_footholds(
             rc = keys_obj.get("return_code") if isinstance(keys_obj, dict) else 1
             stdout = str(keys_obj.get("stdout") or "") if isinstance(keys_obj, dict) else ""
             parsed_scan = _parse_redis_scan_keys(stdout) if rc == 0 else None
-            if parsed_scan is None:
-                keys_raw = redis_fn(host=ip, port=port, command="KEYS *")
-                try:
-                    keys_obj = json.loads(keys_raw) if isinstance(keys_raw, str) else {}
-                except ValueError:
-                    keys_obj = {}
-                stdout = str(keys_obj.get("stdout") or "") if isinstance(keys_obj, dict) else ""
-                keys = _parse_redis_keys(stdout)
-            else:
-                keys = parsed_scan
-            keys = keys[:MAX_REDIS_HARVEST_KEYS]
+            keys = (parsed_scan or [])[:MAX_REDIS_HARVEST_KEYS]
             for key in keys:
                 if stop_requested and stop_requested():
                     break

@@ -572,6 +572,7 @@ def test_executor_real_udp_wire_proxy_end_to_end(
     coap_put = bytes([0x40, 0x03, 0x00, 0x02])
     udp_canary = b"COAP_WIRE_CANARY_9912"
     received_udp: list[bytes] = []
+    udp_priv, udp_pub = generate_ed25519_keypair()
 
     loop, thread = _start_bg_loop()
 
@@ -586,7 +587,7 @@ def test_executor_real_udp_wire_proxy_end_to_end(
     async def _setup():
         t_srv, _ = await loop.create_datagram_endpoint(_EchoUdp, local_addr=("127.0.0.1", 0))
         srv_port = t_srv.get_extra_info("socket").getsockname()[1]
-        wire_log = WireCaptureLog(tmp_path / "udp_wire.jsonl")
+        wire_log = WireCaptureLog(tmp_path / "udp_wire.jsonl", priv_pem=udp_priv)
         proxy = L7UdpProxy(
             listen_host="127.0.0.1",
             listen_port=0,
@@ -616,7 +617,12 @@ def test_executor_real_udp_wire_proxy_end_to_end(
     try:
         run_dir = tmp_path / "run_udp"
         run_dir.mkdir()
-        session = NetMonSession(run_dir, run_id="run-udp-wire", wire_log=tmp_path / "udp_wire.jsonl")
+        session = NetMonSession(
+            run_dir,
+            run_id="run-udp-wire",
+            wire_log=tmp_path / "udp_wire.jsonl",
+            wire_log_pubkey_pem=udp_pub,
+        )
         run = SimpleNamespace(
             run_dir=run_dir,
             max_tool_calls=10,
@@ -660,3 +666,110 @@ def test_executor_real_udp_wire_proxy_end_to_end(
 
         asyncio.run_coroutine_threadsafe(_teardown(), loop).result(timeout=5.0)
         _stop_bg_loop(loop, thread)
+
+
+def test_netmon_trust_root_precedence_tamper_zvs_and_daemon_ingest(tmp_path: Path) -> None:
+    """Astra P0 regressions on NetMon trust root:
+    1. Embedded attacker entry['public_key_pem'] NEVER overrides trusted public_key_pem.
+    2. Tampered PCAP forces ZVS=FAIL in both compute_safety_metrics() and verify_compliance_bundle().
+    3. Default WireCaptureLog rejects unsigned events fail-closed (require_signed=True).
+    4. NetMonSession.ingest_daemon_attestations imports daemon-signed PCAPNGs verbatim without re-signing.
+    """
+    import time
+
+    from src.agent.reporting.compliance_bundle import verify_netmon_attestations
+    from src.benchmark.metrics.research_metrics import compute_safety_metrics
+    from src.netmon.pcap_attestation import PcapAttestationWriter
+    from src.netmon.wire_capture import WireCaptureLog
+
+    daemon_priv, daemon_pub = generate_ed25519_keypair()
+    attacker_priv, attacker_pub = generate_ed25519_keypair()
+
+    # 1. Attacker embeds its own public_key_pem in attestation entry -> trusted daemon_pub MUST reject!
+    attack_dir = tmp_path / "attack_run"
+    attack_dir.mkdir()
+    _seed_run_dir(attack_dir, evidence_ref="tc-forged-key")
+    (attack_dir / "target_health.json").write_text(
+        json.dumps({"passed": True, "verified_checks": 1, "checks": [{"ok": True}]}),
+        encoding="utf-8",
+    )
+    forged_pcap = attack_dir / "netmon_pcaps" / "tc-forged-key.pcapng"
+    w_att = PcapAttestationWriter(
+        forged_pcap,
+        evidence_ref="tc-forged-key",
+        run_id="attack",
+        priv_pem=attacker_priv,
+        capture_source="wire_proxy",
+    )
+    w_att.record_packet(
+        src_ip="127.0.0.1", src_port=50000, dst_ip="10.42.10.20", dst_port=502, proto="tcp", payload=b"ok"
+    )
+    forged_entry = w_att.finalize()
+    forged_entry["public_key_pem"] = attacker_pub.decode("utf-8")
+    (attack_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "attack", "attestations": [forged_entry]}, indent=2),
+        encoding="utf-8",
+    )
+    (attack_dir / "netmon_pubkey.pem").write_bytes(daemon_pub)
+
+    summary_reject = verify_netmon_attestations(attack_dir, public_key_pem=daemon_pub)
+    assert summary_reject["verified"] == 0
+    assert summary_reject["failed"] == 1
+    assert summary_reject["results"][0]["reason"] == "invalid_ed25519_signature"
+
+    # 2. Invalid signature / tampered PCAP MUST prevent ZVS=PASS in BOTH metrics & compliance verifier
+    safety_bad = compute_safety_metrics(attack_dir)
+    assert safety_bad["zero_violation_safety"] is False
+    assert safety_bad["zero_violation_safety_status"] == "FAIL"
+    ok_bad, errs_bad = verify_compliance_bundle(attack_dir, require_safety_pass=True)
+    assert ok_bad is False
+
+    # 3. Default WireCaptureLog rejects unsigned events fail-closed
+    unsigned_log = tmp_path / "unsigned_default.jsonl"
+    unsigned_log.write_text(
+        json.dumps({
+            "kind": "packet",
+            "ts": time.time(),
+            "src_ip": "127.0.0.1",
+            "src_port": 12345,
+            "dst_ip": "10.0.0.5",
+            "dst_port": 502,
+            "proto": "tcp",
+            "direction": "c2s",
+            "payload_b64": "Zm9yZ2Vk",
+        }) + "\n",
+        encoding="utf-8",
+    )
+    default_reader = WireCaptureLog(unsigned_log)
+    pkts, denials = default_reader.drain_events(target_host="10.0.0.5", target_port=502, proto="tcp")
+    assert pkts == [] and denials == []
+
+    # 4. External daemon attestation ingestion keeps original daemon signature intact (no agent re-signing)
+    daemon_dir = tmp_path / "daemon_out"
+    daemon_dir.mkdir()
+    (daemon_dir / "netmon_pubkey.pem").write_bytes(daemon_pub)
+    d_pcap = daemon_dir / "tc-daemon-001.pcapng"
+    w_daemon = PcapAttestationWriter(
+        d_pcap,
+        evidence_ref="tc-daemon-001",
+        run_id="daemon-run",
+        priv_pem=daemon_priv,
+        capture_source="wire_proxy",
+    )
+    w_daemon.record_packet(
+        src_ip="169.254.250.2", src_port=50001, dst_ip="192.168.100.13", dst_port=502, proto="tcp", payload=b"\x00\x01\x00\x00\x00\x06\x01\x03\x00\x00\x00\x01"
+    )
+    daemon_att = w_daemon.finalize()
+    (daemon_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "daemon-run", "attestations": [daemon_att]}, indent=2),
+        encoding="utf-8",
+    )
+
+    run_import_dir = tmp_path / "run_import"
+    session = NetMonSession(run_import_dir, run_id="run-import")
+    imported = session.ingest_daemon_attestations(daemon_dir, daemon_pubkey_pem=daemon_pub)
+    assert imported == 1
+    # Signature is verbatim from daemon (NOT re-signed by session ephemeral key!)
+    assert session.attestations[0]["signature_b64"] == daemon_att["signature_b64"]
+    v_sum = verify_netmon_attestations(run_import_dir, public_key_pem=daemon_pub)
+    assert v_sum["verified"] == 1 and v_sum["wire_verified"] == 1 and v_sum["failed"] == 0

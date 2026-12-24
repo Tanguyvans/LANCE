@@ -401,3 +401,95 @@ def test_astra_p0_regressions_closed(tmp_path):
         "ot:mqtt:credentials",
         "sensor:temp",
     ]
+
+
+def test_astra_round2_o2_semantic_and_rules_parity_regressions(tmp_path):
+    """Negative regression tests for Astra round-2 P0/P1 findings:
+    1. O2: mqtt_acl_probe MUST NOT confirm a known_cve / memory leak claim (CVE-2021-34431).
+    2. O2: proof_gate rejects write-capability claims backed only by read-only / ID evidence.
+    3. O1: scanner uncertain-service HTTP probe fails closed when device_class is absent.
+    4. P1: rules deterministic empty-service discovery populates services for rules parity (S33).
+    """
+    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.phases.analysis.scan import _discover_empty_device_services
+    from src.agent.phases.verification.proof_gate import evaluate_proof_gate
+    from src.agent.scanner import scan_device
+
+    # 1. mqtt_acl_probe cannot confirm CVE-2021-34431 (known_cve)
+    cve_vuln = {
+        "id": "VULN-012",
+        "device_ip": "192.168.100.11",
+        "port": 1883,
+        "service": "mqtt",
+        "type": "known_cve",
+        "cve_ids": ["CVE-2021-34431"],
+        "description": "Mosquitto broker memory leak via crafted CONNECT message (CVE-2021-34431)",
+    }
+    acl_rec = {
+        "evidence_ref": "tc-acl-cve",
+        "tool": "mqtt_acl_probe",
+        "args": {"broker": "192.168.100.11", "port": 1883, "username": "test", "topics": ["#"]},
+        "result": json.dumps({
+            "success": True,
+            "connack_rc": 0,
+            "anonymous_connack_rc": 5,
+            "suback_grants": {"#": 0},
+            "received_messages": [{"topic": "smartcity/admin/credentials", "payload": "secret"}],
+            "cross_namespace_topics": ["smartcity/admin/credentials"],
+        }),
+    }
+    verdict = synthesize_exploit_result(cve_vuln, [acl_rec], compact=False)
+    assert verdict["status"] != "EXPLOITED"
+
+    gate_cve = evaluate_proof_gate(
+        cve_vuln,
+        {
+            "status": "CONFIRMED",
+            "tool_used": "mqtt_acl_probe",
+            "proof_class": "direct_extracted_impact",
+            "evidence": "mqtt_acl_probe received cross-namespace messages",
+            "evidence_refs": ["tc-acl-cve"],
+        },
+    )
+    assert gate_cve["passed"] is False
+    assert gate_cve["reason"] == "proof_claim_mismatch:authz_or_config_probe_cannot_confirm_cve"
+
+    # 2. proof_gate rejects explicit write claim backed by identification-only disclaimer
+    gate_write = evaluate_proof_gate(
+        {"id": "F25-OT-MODBUS-WRITE", "type": "unauthorized_write", "service": "modbus"},
+        {
+            "status": "CONFIRMED",
+            "tool_used": "nmap_scan",
+            "evidence": "nmap_scan received unauthenticated Modbus device identification; not register read/write or machine compromise",
+            "evidence_refs": ["tc-modbus-id"],
+        },
+    )
+    assert gate_write["passed"] is False
+    assert gate_write["reason"] == "proof_claim_mismatch:read_or_id_cannot_confirm_write"
+
+    # 3. Scanner uncertain-service HTTP probe fails closed when device_class is absent
+    probed = []
+    scan_device(
+        {"id": "unclassified", "ip": "192.168.100.55", "services": [{"name": "fs-agent?", "port": 8042, "protocol": "tcp"}]},
+        {"curl_headers": lambda url: (probed.append(url), json.dumps({"stdout": "HTTP/1.1 200 OK\r\n\r\n"}))[1]},
+    )
+    assert probed == []
+
+    # 4. Rules empty-service deterministic port discovery populates services (S33 parity)
+    ctx = SimpleNamespace(run_dir=tmp_path, decision_policy="rules")
+    devices = [
+        {"id": "s33-router", "ip": "192.168.100.1", "services": [{"name": "ssh", "port": 22, "protocol": "tcp"}]},
+        {"id": "s33-ot-modbus", "ip": "192.168.100.13", "services": []},
+    ]
+    nmap_calls = []
+
+    def _fake_nmap(target: str, ports: str = "", skip_discovery: bool = True):
+        nmap_calls.append(target)
+        return json.dumps({"stdout": "22/tcp open ssh\n502/tcp open mbap?\n", "return_code": 0})
+
+    _discover_empty_device_services(ctx, devices, [{"name": "nmap_scan", "function": _fake_nmap}])
+    assert nmap_calls == ["192.168.100.13"]
+    assert [(s["port"], s["name"], s["service_uncertain"]) for s in devices[1]["services"]] == [
+        (22, "ssh", False),
+        (502, "mbap", True),
+    ]

@@ -541,6 +541,7 @@ def test_scanner_resolves_uncertain_http_port_and_follows_same_origin_redirect_a
     device = {
         "id": "pacs",
         "ip": "192.168.100.11",
+        "device_profile": {"device_class": "IT_INFRA_SERVICE"},
         "services": [{"name": "fs-agent?", "port": 8042, "protocol": "tcp"}],
     }
     res = scan_device(device, {"curl_headers": _fake_curl})

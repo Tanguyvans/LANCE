@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import socket
 import threading
 from pathlib import Path
@@ -12,7 +13,11 @@ from typing import Any, Mapping, Sequence
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from src.netmon.pcap_attestation import PcapAttestationWriter, generate_ed25519_keypair
+from src.netmon.pcap_attestation import (
+    PcapAttestationWriter,
+    generate_ed25519_keypair,
+    verify_pcap_attestation,
+)
 from src.netmon.wire_capture import WireCaptureLog, resolve_wire_log_path
 
 _SAFE_REF_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -69,7 +74,7 @@ class NetMonSession:
         enabled: bool | None = None,
         wire_log: WireCaptureLog | Path | str | None = None,
         wire_log_pubkey_pem: bytes | None = None,
-        require_signed_wire_log: bool = False,
+        require_signed_wire_log: bool = True,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -105,9 +110,14 @@ class NetMonSession:
         wire_log: WireCaptureLog | Path | str,
         *,
         pub_pem: bytes | None = None,
-        require_signed: bool = False,
+        require_signed: bool = True,
     ) -> WireCaptureLog:
-        """Attach an out-of-process L7 proxy wire-capture log to this session."""
+        """Attach an out-of-process L7 proxy wire-capture log to this session.
+
+        Defaults to ``require_signed=True`` (fail-closed): unsigned events or logs
+        without a trusted public key are rejected so forged lines can never be
+        promoted to ``wire_proxy``.
+        """
         if isinstance(wire_log, WireCaptureLog):
             self._wire_log = wire_log
             return wire_log
@@ -123,10 +133,81 @@ class NetMonSession:
         log_obj = WireCaptureLog(
             wire_log,
             pub_pem=resolved_pub,
-            require_signed=require_signed or (resolved_pub is not None),
+            require_signed=bool(require_signed),
         )
         self._wire_log = log_obj
         return log_obj
+
+    def ingest_daemon_attestations(
+        self,
+        daemon_dir: Path | str,
+        *,
+        daemon_pubkey_pem: bytes | None = None,
+    ) -> int:
+        """Import verbatim out-of-process daemon-signed PCAPNG attestations WITHOUT re-signing.
+
+        Verifies every attestation against ``daemon_pubkey_pem`` (or
+        ``daemon_dir/netmon_pubkey.pem``) before copying its PCAPNG and recording the
+        original daemon signature intact. Updates ``run_dir/netmon_pubkey.pem`` to the
+        external daemon public key so offline compliance verification checks the external
+        trust root directly.
+        """
+        src_dir = Path(daemon_dir)
+        att_file = src_dir / "netmon_attestations.json"
+        if not att_file.is_file():
+            return 0
+        pub_bytes = daemon_pubkey_pem
+        if pub_bytes is None and (src_dir / "netmon_pubkey.pem").is_file():
+            pub_bytes = (src_dir / "netmon_pubkey.pem").read_bytes()
+        if not pub_bytes:
+            return 0
+        try:
+            loaded = json.loads(att_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 0
+        entries = loaded.get("attestations") if isinstance(loaded, dict) else loaded
+        if not isinstance(entries, list):
+            return 0
+
+        self.pcap_dir.mkdir(parents=True, exist_ok=True)
+        imported = 0
+        with self._lock:
+            existing_refs = {
+                a.get("receipt", {}).get("evidence_ref")
+                for a in self._attestations
+                if isinstance(a, dict) and isinstance(a.get("receipt"), dict)
+            }
+            for entry in entries:
+                if not isinstance(entry, Mapping):
+                    continue
+                att = dict(entry.get("attestation") if isinstance(entry.get("attestation"), Mapping) else entry)
+                receipt = att.get("receipt") if isinstance(att.get("receipt"), Mapping) else None
+                if not isinstance(receipt, Mapping):
+                    continue
+                pcap_name = str(receipt.get("pcap_file") or "").strip()
+                if not pcap_name or "/" in pcap_name or "\\" in pcap_name or ".." in pcap_name:
+                    continue
+                src_pcap = None
+                for cand in (src_dir / pcap_name, src_dir / "netmon_pcaps" / pcap_name):
+                    if cand.is_file():
+                        src_pcap = cand
+                        break
+                if src_pcap is None:
+                    continue
+                ok, _ = verify_pcap_attestation(att, src_pcap, pub_bytes)
+                if not ok:
+                    continue
+                shutil.copy2(src_pcap, self.pcap_dir / pcap_name)
+                ev_ref = receipt.get("evidence_ref")
+                if ev_ref not in existing_refs:
+                    self._attestations.append(att)
+                    existing_refs.add(ev_ref)
+                    imported += 1
+            if imported > 0:
+                self._pub_pem = pub_bytes
+                self.pubkey_path.write_bytes(pub_bytes)
+                self._persist_attestations_locked()
+        return imported
 
     def snapshot_wire_offset(self) -> int:
         """Return the current wire-log line cursor prior to executing a tool call."""

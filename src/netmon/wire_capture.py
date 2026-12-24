@@ -40,7 +40,7 @@ class WireCaptureLog:
         *,
         priv_pem: bytes | None = None,
         pub_pem: bytes | None = None,
-        require_signed: bool = False,
+        require_signed: bool = True,
     ) -> None:
         self.path = Path(path)
         self._lock = threading.Lock()

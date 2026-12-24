@@ -1,6 +1,7 @@
 """Deterministic scanning and supplemental evidence for phase 3."""
 import json
 import logging
+import re
 
 from src.agent.core import runtime
 from src.agent.core.executor import EvidenceWriteError
@@ -10,6 +11,69 @@ from src.agent.phases.analysis.context import AnalysisContext, ScanResult
 from src.agent.phases.analysis.supplemental import supplement_scans
 
 log = logging.getLogger(__name__)
+
+_RULES_DISCOVERY_PORTS = (
+    "21,22,23,53,80,104,443,502,1502,1880,1883,2575,3000,4242,4840,"
+    "5020,6379,8000,8042,8080,8081,8443,8883,9000,9001,11112"
+)
+_OPEN_PORT_LINE_RE = re.compile(r"^(\d+)/(tcp|udp)\s+open\s+([^\s]+)", re.MULTILINE)
+
+
+def _discover_empty_device_services(
+    context: AnalysisContext,
+    devices: list[dict],
+    tools: list[dict],
+) -> None:
+    """Populate open TCP services deterministically when Phase 2 recon did not run.
+
+    Ensures fair P2/P3 surface comparability for ``decision_policy == "rules"`` on
+    scenarios whose public topology leaves ``services: []`` (0 LLM tokens).
+    """
+    if (context.run_dir / "02_recon_evidence.json").is_file():
+        return
+    if context.decision_policy != "rules":
+        return
+    nmap_tool = next((t for t in tools if isinstance(t, dict) and t.get("name") == "nmap_scan"), None)
+    if nmap_tool is None or not callable(nmap_tool.get("function")):
+        return
+    nmap_fn = nmap_tool["function"]
+    for device in devices:
+        if not isinstance(device, dict):
+            continue
+        if device.get("services"):
+            continue
+        ip = str(device.get("ip") or "").strip()
+        if not ip:
+            continue
+        try:
+            raw = nmap_fn(target=ip, ports=_RULES_DISCOVERY_PORTS, skip_discovery=True)
+            parsed = json.loads(raw) if isinstance(raw, str) else (raw if isinstance(raw, dict) else {})
+            stdout = str(parsed.get("stdout") or "") if isinstance(parsed, dict) else ""
+        except Exception as exc:
+            log.debug("Deterministic rules port discovery failed for %s: %s", ip, exc)
+            continue
+        discovered_svcs: list[dict] = []
+        seen: set[tuple[int, str]] = set()
+        for m in _OPEN_PORT_LINE_RE.finditer(stdout):
+            port = int(m.group(1))
+            proto = m.group(2).lower()
+            raw_name = m.group(3).strip()
+            uncertain = raw_name.endswith("?")
+            clean_name = raw_name.rstrip("?") or "unknown"
+            if (port, proto) in seen:
+                continue
+            seen.add((port, proto))
+            svc_entry = {
+                "name": clean_name,
+                "service_raw": raw_name,
+                "service_uncertain": uncertain,
+                "port": port,
+                "protocol": proto,
+                "source": "phase3_rules_discovery",
+            }
+            discovered_svcs.append(svc_entry)
+        if discovered_svcs:
+            device["services"] = discovered_svcs
 
 
 @graph_bound
@@ -73,6 +137,7 @@ def scan_phase(context: AnalysisContext) -> ScanResult:
     recon_policy = runtime.tool_policy_for_phase(context.tool_policy, "recon")
     if recon_policy is not None:
         scanner_kwargs["allowed_tool_names"] = recon_policy
+    _discover_empty_device_services(context, devices, tools)
     errors = []
     try:
         observations = runtime.run_scanner(

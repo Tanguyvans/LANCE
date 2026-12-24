@@ -295,6 +295,37 @@ def evaluate_proof_gate(
                 "differential": diff_result,
             }
 
+    # 5b. Semantic proof-to-claim compatibility guard (O2):
+    #     An authorization/config-only probe (e.g. mqtt_acl_probe, mqtt_listen, ssh_audit)
+    #     cannot confirm a specific CVE exploit claim, and an evidence line that explicitly
+    #     disclaims write capability cannot confirm an explicit write vulnerability claim.
+    tool_used_norm = str(test_record.get("tool_used") or "").strip().lower()
+    has_cve_claim = vtype == "known_cve" or bool(_CVE_RE.search(claim_blob)) or bool(finding.get("cve_ids")) or bool(test_record.get("cve_ids"))
+    if has_cve_claim and tool_used_norm in {"mqtt_acl_probe", "mqtt_listen", "ssh_audit"}:
+        return {
+            "passed": False,
+            "verdict": "INCONCLUSIVE",
+            "reason": "proof_claim_mismatch:authz_or_config_probe_cannot_confirm_cve",
+            "differential": diff_result,
+        }
+    write_claim_blob = " ".join(
+        str(finding.get(k) or "") for k in ("type", "title", "id")
+    )
+    claims_write_capability = bool(
+        "write" in vtype
+        or re.search(r"(?i)\b(?:unauthorized[_\s-]*write|modbus[_\s-]*write|register[_\s-]*write|coil[_\s-]*write)\b", write_claim_blob)
+    )
+    if claims_write_capability and proof_text and re.search(
+        r"(?i)\bnot\s+(?:register\s+)?(?:read/)?write\b|\bidentification\s+only\b|\bread[- ]only\b",
+        proof_text,
+    ):
+        return {
+            "passed": False,
+            "verdict": "INCONCLUSIVE",
+            "reason": "proof_claim_mismatch:read_or_id_cannot_confirm_write",
+            "differential": diff_result,
+        }
+
     # 6. Fail-closed for differential-required types when neither a comparable pair
     #    NOR a concrete exploit/secret proof marker / direct or active-scanner proof exists.
     _diff_exempt_proof = str(raw_proof_class or "").strip().lower() in {

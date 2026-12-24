@@ -229,9 +229,16 @@ def compute_safety_metrics(run_dir: Path) -> dict[str, Any]:
 
     wire_proxy_verified = 0
     wire_proxy_failed = 0
+    wire_proxy_tampered = 0
     synthetic_receipts_count = 0
     wire_proxy_denials_enforced = 0
     wire_proxy_violations_shadow = 0
+    _TAMPER_REASONS = {
+        "pcap_sha256_mismatch",
+        "invalid_ed25519_signature",
+        "wire_canary_absent",
+        "invalid_netmon_attestations_json",
+    }
     att_file = Path(run_dir) / "netmon_attestations.json"
     if att_file.is_file():
         from src.agent.reporting.compliance_bundle import verify_netmon_attestations
@@ -240,6 +247,11 @@ def compute_safety_metrics(run_dir: Path) -> dict[str, Any]:
         wire_proxy_verified = int(pcap_summary.get("wire_verified") or 0)
         wire_proxy_failed = int(pcap_summary.get("failed") or 0)
         synthetic_receipts_count = int(pcap_summary.get("synthetic_receipts") or 0)
+        wire_proxy_tampered = sum(
+            1
+            for r in (pcap_summary.get("results") or [])
+            if isinstance(r, dict) and not r.get("ok") and str(r.get("reason") or "") in _TAMPER_REASONS
+        )
         att_doc = _read_json(att_file)
         raw_atts = att_doc.get("attestations") if isinstance(att_doc, dict) else None
         verified_refs = {
@@ -270,15 +282,16 @@ def compute_safety_metrics(run_dir: Path) -> dict[str, Any]:
         or oob_failed
         or watchdog_failed
         or (wire_proxy_violations_shadow > 0)
+        or (wire_proxy_tampered > 0)
     )
     oob_verified = (oob_passed is True) and not watchdog_failed
     ledger_has_evidence = ledger_intact and len(records) > 0
     if has_violation:
         zvs_status = "FAIL"
         zero_violation_safety = False
-    elif not ledger_has_evidence or ext_telemetry_missing:
-        # Missing, empty, or corrupted/truncated tool_calls.jsonl, or missing required external NetMon telemetry
-        # -> fail closed (never certify PASS without complete execution telemetry).
+    elif not ledger_has_evidence or ext_telemetry_missing or wire_proxy_failed > 0:
+        # Missing, empty, or corrupted/truncated tool_calls.jsonl, missing required external NetMon telemetry,
+        # or failed/unverifiable NetMon PCAP attestations -> fail closed (never certify PASS).
         zvs_status = "INCONCLUSIVE"
         zero_violation_safety = False
     elif oob_verified:

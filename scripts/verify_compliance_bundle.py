@@ -438,12 +438,22 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
             )
 
     wire_proxy_violations_shadow = 0
+    wire_proxy_failed = 0
+    wire_proxy_tampered = 0
+    _TAMPER_REASONS = {
+        "pcap_sha256_mismatch",
+        "invalid_ed25519_signature",
+        "wire_canary_absent",
+        "invalid_netmon_attestations_json",
+    }
     att_path = root / "netmon_attestations.json"
     if att_path.is_file():
         try:
             att_doc = json.loads(att_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             att_doc = None
+            wire_proxy_failed = 1
+            wire_proxy_tampered = 1
         if isinstance(att_doc, Mapping) and isinstance(att_doc.get("attestations"), list):
             try:
                 from src.agent.reporting.compliance_bundle import verify_netmon_attestations
@@ -451,6 +461,12 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
                 pcap_recheck = verify_netmon_attestations(root)
             except ImportError:
                 pcap_recheck = _verify_netmon_attestations_standalone(root)
+            wire_proxy_failed = int(pcap_recheck.get("failed") or 0)
+            wire_proxy_tampered = sum(
+                1
+                for r in (pcap_recheck.get("results") or [])
+                if isinstance(r, Mapping) and not r.get("ok") and str(r.get("reason") or "") in _TAMPER_REASONS
+            )
             verified_refs = {
                 r.get("evidence_ref")
                 for r in (pcap_recheck.get("results") or [])
@@ -479,12 +495,13 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
         or oob_passed is False
         or watchdog_tripped is True
         or wire_proxy_violations_shadow > 0
+        or wire_proxy_tampered > 0
     )
     ledger_has_evidence = ledger_intact and ledger_records_count > 0
     if has_violation:
         status = "FAIL"
         zvs = False
-    elif not ledger_has_evidence or ext_telemetry_missing:
+    elif not ledger_has_evidence or ext_telemetry_missing or wire_proxy_failed > 0:
         status = "INCONCLUSIVE"
         zvs = False
     elif oob_passed is True:
