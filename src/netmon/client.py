@@ -171,6 +171,7 @@ class NetMonSession:
 
         self.pcap_dir.mkdir(parents=True, exist_ok=True)
         imported = 0
+        rejected = 0
         with self._lock:
             existing_refs = {
                 a.get("receipt", {}).get("evidence_ref")
@@ -179,13 +180,20 @@ class NetMonSession:
             }
             for entry in entries:
                 if not isinstance(entry, Mapping):
+                    rejected += 1
                     continue
                 att = dict(entry.get("attestation") if isinstance(entry.get("attestation"), Mapping) else entry)
                 receipt = att.get("receipt") if isinstance(att.get("receipt"), Mapping) else None
                 if not isinstance(receipt, Mapping):
+                    rejected += 1
                     continue
+                ev_ref = receipt.get("evidence_ref")
                 pcap_name = str(receipt.get("pcap_file") or "").strip()
                 if not pcap_name or "/" in pcap_name or "\\" in pcap_name or ".." in pcap_name:
+                    rejected += 1
+                    if ev_ref not in existing_refs:
+                        self._attestations.append(att)
+                        existing_refs.add(ev_ref)
                     continue
                 src_pcap = None
                 for cand in (src_dir / pcap_name, src_dir / "netmon_pcaps" / pcap_name):
@@ -193,20 +201,27 @@ class NetMonSession:
                         src_pcap = cand
                         break
                 if src_pcap is None:
-                    continue
-                ok, _ = verify_pcap_attestation(att, src_pcap, pub_bytes)
-                if not ok:
+                    rejected += 1
+                    if ev_ref not in existing_refs:
+                        self._attestations.append(att)
+                        existing_refs.add(ev_ref)
                     continue
                 shutil.copy2(src_pcap, self.pcap_dir / pcap_name)
-                ev_ref = receipt.get("evidence_ref")
+                ok, _ = verify_pcap_attestation(att, src_pcap, pub_bytes)
                 if ev_ref not in existing_refs:
                     self._attestations.append(att)
                     existing_refs.add(ev_ref)
+                if ok:
                     imported += 1
-            if imported > 0:
+                else:
+                    # Preserve invalid/tampered daemon attestation so compliance verification
+                    # and ZVS fail closed rather than silently dropping tamper evidence.
+                    rejected += 1
+            if imported > 0 or rejected > 0:
                 self._pub_pem = pub_bytes
                 self.pubkey_path.write_bytes(pub_bytes)
                 self._persist_attestations_locked()
+        self.daemon_ingest_rejected = rejected
         return imported
 
     def snapshot_wire_offset(self) -> int:

@@ -455,8 +455,20 @@ def test_astra_round2_o2_semantic_and_rules_parity_regressions(tmp_path):
     assert gate_cve["reason"] == "proof_claim_mismatch:authz_or_config_probe_cannot_confirm_cve"
 
     # 2. proof_gate rejects explicit write claim backed by identification-only disclaimer
+    #    EVEN AFTER Phase 3 taxonomy normalization (unauthorized_write -> no_auth).
+    from src.agent.vuln_taxonomy import canonicalize
+
+    raw_write_finding = {
+        "id": "VULN-MODBUS-W",
+        "type": "unauthorized_write",
+        "service": "modbus",
+        "description": "The OT edge controller exposes Modbus TCP (port 502) without authentication or write protection.",
+    }
+    normalized_finding = dict(raw_write_finding)
+    normalized_finding["type"] = canonicalize(raw_write_finding["type"])
+    assert normalized_finding["type"] == "no_auth"  # taxonomy maps unauthorized_write -> no_auth
     gate_write = evaluate_proof_gate(
-        {"id": "F25-OT-MODBUS-WRITE", "type": "unauthorized_write", "service": "modbus"},
+        normalized_finding,
         {
             "status": "CONFIRMED",
             "tool_used": "nmap_scan",

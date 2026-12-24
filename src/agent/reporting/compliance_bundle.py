@@ -167,15 +167,15 @@ def _resolve_netmon_public_key(
     explicit_pub_pem: bytes | str | None = None,
     file_pub_pem: bytes | str | None = None,
 ) -> bytes | None:
-    """Resolve optional Ed25519 public key PEM bytes for netmon PCAP attestations."""
-    candidate = explicit_pub_pem or file_pub_pem
-    if not candidate:
-        pubkey_file = root / "netmon_pubkey.pem"
-        if pubkey_file.is_file():
-            try:
-                candidate = pubkey_file.read_bytes()
-            except OSError:
-                candidate = None
+    """Resolve Ed25519 public key PEM bytes with strict external-first trust precedence.
+
+    Precedence (highest to lowest):
+      1. ``explicit_pub_pem`` passed by the caller / verifier.
+      2. External environment trust root (``LANCE_NETMON_PUBLIC_KEY`` / ``LANCE_NETMON_PUBLIC_KEY_FILE``).
+      3. Run-directory ``netmon_pubkey.pem``.
+      4. JSON-embedded ``file_pub_pem`` (lowest priority fallback only when 1–3 are absent).
+    """
+    candidate: bytes | str | None = explicit_pub_pem
     if not candidate:
         env_key = (os.environ.get("LANCE_NETMON_PUBLIC_KEY") or "").strip().replace("\\n", "\n")
         if env_key:
@@ -187,6 +187,15 @@ def _resolve_netmon_public_key(
                     candidate = Path(env_file).read_bytes()
                 except OSError:
                     candidate = None
+    if not candidate:
+        pubkey_file = root / "netmon_pubkey.pem"
+        if pubkey_file.is_file():
+            try:
+                candidate = pubkey_file.read_bytes()
+            except OSError:
+                candidate = None
+    if not candidate:
+        candidate = file_pub_pem
     if not candidate:
         return None
     return candidate.encode("utf-8") if isinstance(candidate, str) else bytes(candidate)

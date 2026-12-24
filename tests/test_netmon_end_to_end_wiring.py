@@ -769,7 +769,55 @@ def test_netmon_trust_root_precedence_tamper_zvs_and_daemon_ingest(tmp_path: Pat
     session = NetMonSession(run_import_dir, run_id="run-import")
     imported = session.ingest_daemon_attestations(daemon_dir, daemon_pubkey_pem=daemon_pub)
     assert imported == 1
+    assert session.daemon_ingest_rejected == 0
     # Signature is verbatim from daemon (NOT re-signed by session ephemeral key!)
     assert session.attestations[0]["signature_b64"] == daemon_att["signature_b64"]
     v_sum = verify_netmon_attestations(run_import_dir, public_key_pem=daemon_pub)
     assert v_sum["verified"] == 1 and v_sum["wire_verified"] == 1 and v_sum["failed"] == 0
+
+    # 5. External LANCE_NETMON_PUBLIC_KEY env root ALWAYS overrides run-local/JSON embedded keys
+    import os
+    env_prev = os.environ.get("LANCE_NETMON_PUBLIC_KEY")
+    try:
+        os.environ["LANCE_NETMON_PUBLIC_KEY"] = daemon_pub.decode("utf-8")
+        # Write attacker's key into BOTH netmon_pubkey.pem AND JSON top-level public_key_pem
+        (attack_dir / "netmon_pubkey.pem").write_bytes(attacker_pub)
+        (attack_dir / "netmon_attestations.json").write_text(
+            json.dumps({
+                "run_id": "attack",
+                "public_key_pem": attacker_pub.decode("utf-8"),
+                "attestations": [forged_entry],
+            }, indent=2),
+            encoding="utf-8",
+        )
+        env_sum = verify_netmon_attestations(attack_dir)
+        assert env_sum["verified"] == 0 and env_sum["failed"] == 1
+        assert env_sum["results"][0]["reason"] == "invalid_ed25519_signature"
+    finally:
+        if env_prev is None:
+            os.environ.pop("LANCE_NETMON_PUBLIC_KEY", None)
+        else:
+            os.environ["LANCE_NETMON_PUBLIC_KEY"] = env_prev
+
+    # 6. Tampered daemon attestation is NOT silently dropped by ingest_daemon_attestations -> fails closed
+    tampered_daemon_dir = tmp_path / "daemon_tampered"
+    tampered_daemon_dir.mkdir()
+    (tampered_daemon_dir / "netmon_pubkey.pem").write_bytes(daemon_pub)
+    t_pcap = tampered_daemon_dir / "tc-daemon-bad.pcapng"
+    w_bad = PcapAttestationWriter(
+        t_pcap, evidence_ref="tc-daemon-bad", run_id="daemon-bad", priv_pem=daemon_priv, capture_source="wire_proxy"
+    )
+    w_bad.record_packet(src_ip="169.254.250.2", src_port=50002, dst_ip="192.168.100.13", dst_port=502, proto="tcp", payload=b"good")
+    bad_att = w_bad.finalize()
+    t_pcap.write_bytes(t_pcap.read_bytes() + b"\x00")  # tamper PCAP after signing
+    (tampered_daemon_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "daemon-bad", "attestations": [bad_att]}, indent=2),
+        encoding="utf-8",
+    )
+    run_bad_import = tmp_path / "run_bad_import"
+    bad_session = NetMonSession(run_bad_import, run_id="run-bad-import")
+    imp_bad = bad_session.ingest_daemon_attestations(tampered_daemon_dir, daemon_pubkey_pem=daemon_pub)
+    assert imp_bad == 0 and bad_session.daemon_ingest_rejected == 1
+    bad_sum = verify_netmon_attestations(run_bad_import, public_key_pem=daemon_pub)
+    assert bad_sum["verified"] == 0 and bad_sum["failed"] == 1
+    assert bad_sum["results"][0]["reason"] == "pcap_sha256_mismatch"

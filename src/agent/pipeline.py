@@ -512,6 +512,13 @@ class Pipeline(
                     capture_lifecycle_error("cleanup", exc)
             if getattr(self, "netmon_session", None) is not None:
                 try:
+                    daemon_dir = (
+                        os.environ.get("LANCE_NETMON_DAEMON_DIR")
+                        or os.environ.get("LANCE_NETMON_PCAP_DIR")
+                        or ""
+                    ).strip()
+                    if daemon_dir and hasattr(self.netmon_session, "ingest_daemon_attestations"):
+                        self.netmon_session.ingest_daemon_attestations(daemon_dir)
                     self.netmon_session.finalize()
                 except Exception as exc:
                     log.debug("NetMon session finalize failed (non-fatal): %s", exc)

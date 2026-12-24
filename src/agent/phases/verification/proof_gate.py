@@ -309,11 +309,14 @@ def evaluate_proof_gate(
             "differential": diff_result,
         }
     write_claim_blob = " ".join(
-        str(finding.get(k) or "") for k in ("type", "title", "id")
+        str(finding.get(k) or "") for k in ("type", "title", "id", "description", "details")
     )
     claims_write_capability = bool(
         "write" in vtype
-        or re.search(r"(?i)\b(?:unauthorized[_\s-]*write|modbus[_\s-]*write|register[_\s-]*write|coil[_\s-]*write)\b", write_claim_blob)
+        or re.search(
+            r"(?i)\b(?:unauthorized[_\s-]*write|unauthenticated[_\s-]*write|modbus[_\s-]*write|register[_\s-]*write|coil[_\s-]*write|write\s+protection|allow(?:s|ing)?\s+(?:arbitrary\s+)?writes?)\b",
+            write_claim_blob,
+        )
     )
     if claims_write_capability and proof_text and re.search(
         r"(?i)\bnot\s+(?:register\s+)?(?:read/)?write\b|\bidentification\s+only\b|\bread[- ]only\b",
