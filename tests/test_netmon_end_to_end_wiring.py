@@ -212,6 +212,23 @@ def test_netmon_cli_argument_parsing(tmp_path: Path) -> None:
     assert defaults.listen_host == "127.0.0.1"
     assert defaults.listen_port == 19443
     assert defaults.protocol_port is None
+    assert defaults.transparent is False
+
+    # Transparent TPROXY mode allows omitting --target-host / --target-port and supports --wire-log
+    tproxy_args = parse_args([
+        "--transparent",
+        "--mode", "enforced",
+        "--wire-log", str(tmp_path / "wire_events.jsonl"),
+        "--violations-log", str(tmp_path / "netmon_violations.json"),
+    ])
+    assert tproxy_args.transparent is True
+    assert tproxy_args.target_host is None
+    assert tproxy_args.target_port is None
+    assert tproxy_args.wire_log == tmp_path / "wire_events.jsonl"
+    assert tproxy_args.violations_log == tmp_path / "netmon_violations.json"
+
+    with pytest.raises(SystemExit):
+        parse_args(["--mode", "enforced"])
 
     with pytest.raises(SystemExit):
         parse_args(["--mode", "invalid", "--target-host", "192.168.100.10", "--target-port", "502"])
@@ -230,3 +247,416 @@ def test_lance_netmon_systemd_unit_structure() -> None:
     assert "-m src.netmon.cli" in text
     assert "CAP_NET_ADMIN" in text
     assert "NoNewPrivileges=true" in text
+
+
+def _mbap_frame(fc: int, body: bytes = b"\x00\x00\x00\x01") -> bytes:
+    import struct
+
+    pdu = bytes([1, fc]) + body
+    return struct.pack("!HHH", 0x1234, 0x0000, len(pdu)) + pdu
+
+
+def _start_bg_loop() -> tuple["asyncio.AbstractEventLoop", threading.Thread]:
+    import asyncio
+
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+
+    def _run() -> None:
+        asyncio.set_event_loop(loop)
+        ready.set()
+        loop.run_forever()
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    ready.wait(timeout=5.0)
+    return loop, t
+
+
+def _stop_bg_loop(loop: "asyncio.AbstractEventLoop", thread: threading.Thread) -> None:
+    loop.call_soon_threadsafe(loop.stop)
+    thread.join(timeout=5.0)
+    loop.close()
+
+
+def test_executor_real_tcp_wire_proxy_enforced_and_shadow_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real loopback TCP L7StreamProxy -> WireCaptureLog -> executor -> Ed25519 PCAPNG (wire_proxy).
+
+    Proves:
+    1. Enforced mode: Modbus FC 0x03 read captures real c2s+s2c wire bytes (with wire canary),
+       attested as capture_source='wire_proxy' and verified offline.
+    2. Enforced mode: 1-byte fragmented Modbus FC 0x06 write is dropped (0 bytes reach target!),
+       attested as capture_source='wire_proxy' with packet_count=0 and denied_count=1 (mode=enforced),
+       preserving ZVS=PASS with wire_proxy_telemetry_active=True.
+    3. Shadow mode: Modbus FC 0x06 write reaches target and logs a shadow denial, causing BOTH
+       compute_safety_metrics() AND compliance_bundle / verify_compliance_bundle() to agree on ZVS=FAIL.
+    4. Signed WireCaptureLog rejects unsigned/tampered lines fail-closed (falls back to synthetic).
+    """
+    import asyncio
+    import socket
+    import time
+
+    from src.benchmark.metrics.research_metrics import compute_safety_metrics
+    from src.netmon.pcap_attestation import verify_pcap_attestation
+    from src.netmon.proxy import L7StreamProxy
+    from src.netmon.wire_capture import WireCaptureLog
+
+    canary = b"LANCE_WIRE_CANARY_E2E_7741"
+    priv_pem, pub_pem = generate_ed25519_keypair()
+
+    received_enforced: list[bytes] = []
+    received_shadow: list[bytes] = []
+
+    loop, thread = _start_bg_loop()
+
+    async def _setup():
+        async def _echo(reader, writer, sink):
+            data = await reader.read(4096)
+            if data:
+                sink.append(data)
+                writer.write(b"MODBUS_OK:" + canary)
+                await writer.drain()
+            writer.close()
+            await writer.wait_closed()
+
+        srv_enf = await asyncio.start_server(lambda r, w: _echo(r, w, received_enforced), "127.0.0.1", 0)
+        srv_shd = await asyncio.start_server(lambda r, w: _echo(r, w, received_shadow), "127.0.0.1", 0)
+        port_enf = srv_enf.sockets[0].getsockname()[1]
+        port_shd = srv_shd.sockets[0].getsockname()[1]
+
+        enf_wire = WireCaptureLog(tmp_path / "enf_wire.jsonl", priv_pem=priv_pem)
+        shd_wire = WireCaptureLog(tmp_path / "shd_wire.jsonl", priv_pem=priv_pem)
+
+        proxy_enf = L7StreamProxy(
+            listen_host="127.0.0.1",
+            listen_port=0,
+            target_host="127.0.0.1",
+            target_port=port_enf,
+            protocol_port=502,
+            mode="enforced",
+            allowed_cidrs=["127.0.0.0/8"],
+            wire_log=enf_wire,
+        )
+        proxy_shd = L7StreamProxy(
+            listen_host="127.0.0.1",
+            listen_port=0,
+            target_host="127.0.0.1",
+            target_port=port_shd,
+            protocol_port=502,
+            mode="shadow",
+            allowed_cidrs=["127.0.0.0/8"],
+            wire_log=shd_wire,
+        )
+        p_enf = await proxy_enf.start()
+        p_shd = await proxy_shd.start()
+        return srv_enf, srv_shd, proxy_enf, proxy_shd, p_enf, p_shd
+
+    srv_enf, srv_shd, proxy_enf, proxy_shd, p_enf, p_shd = asyncio.run_coroutine_threadsafe(
+        _setup(), loop
+    ).result(timeout=5.0)
+
+    def _raw_modbus_call(ip: str, port: int, frame_hex: str, fragment: bool = False) -> dict:
+        payload = bytes.fromhex(frame_hex)
+        with socket.create_connection((ip, port), timeout=3.0) as sock:
+            sock.settimeout(2.0)
+            if fragment:
+                for b in payload:
+                    sock.sendall(bytes([b]))
+                    time.sleep(0.002)
+            else:
+                sock.sendall(payload)
+            try:
+                resp = sock.recv(4096)
+            except (ConnectionResetError, OSError):
+                resp = b""
+        return {"ok": bool(resp), "bytes_received": len(resp), "resp_ascii": resp.decode("latin-1")}
+
+    monkeypatch.setenv("LANCE_NETMON_ENABLED", "1")
+    try:
+        # --- Case 1 & 2: Enforced proxy ---
+        enf_dir = tmp_path / "run_enforced"
+        enf_dir.mkdir()
+        (enf_dir / "run_meta.json").write_text(json.dumps({"git_commit": "wire-e2e"}), encoding="utf-8")
+        (enf_dir / "target_health.json").write_text(
+            json.dumps({"passed": True, "verified_checks": 1, "checks": [{"ok": True}]}),
+            encoding="utf-8",
+        )
+        enf_session = NetMonSession(
+            enf_dir,
+            run_id="run-wire-enforced",
+            wire_log=tmp_path / "enf_wire.jsonl",
+            wire_log_pubkey_pem=pub_pem,
+            require_signed_wire_log=True,
+        )
+        enf_run = SimpleNamespace(
+            run_dir=enf_dir,
+            max_tool_calls=20,
+            _tool_call_count=0,
+            _artifact_log_lock=threading.Lock(),
+            _stop_event=None,
+            context={"target_subnet": "127.0.0.0/8"},
+            excluded_ips=[],
+            netmon_session=enf_session,
+        )
+        wrapped_enf = wrap_tool(
+            enf_run, {"name": "modbus_probe", "function": _raw_modbus_call}, phase=4
+        )
+
+        # 1. Legitimate FC 0x03 read through enforced proxy
+        r_read = wrapped_enf["function"](ip="127.0.0.1", port=p_enf, frame_hex=_mbap_frame(0x03).hex())
+        parsed_read = json.loads(r_read) if isinstance(r_read, str) else r_read
+        assert parsed_read["ok"] is True
+        assert canary.decode("ascii") in parsed_read["resp_ascii"]
+        ref_read = wrapped_enf["function"].last_observation()["evidence_ref"]
+
+        # 2. Fragmented 1-byte FC 0x06 write through enforced proxy -> 0 bytes reach target!
+        r_write = wrapped_enf["function"](
+            ip="127.0.0.1", port=p_enf, frame_hex=_mbap_frame(0x06).hex(), fragment=True
+        )
+        parsed_write = json.loads(r_write) if isinstance(r_write, str) else r_write
+        assert parsed_write["ok"] is False
+        assert len(received_enforced) == 1, "Enforced proxy leaked fragmented FC 0x06 write!"
+        ref_write = wrapped_enf["function"].last_observation()["evidence_ref"]
+
+        # Verify PCAPNG attestations are genuine wire_proxy with real wire canary + denial
+        atts = enf_session.attestations
+        assert len(atts) == 2
+        att_by_ref = {a["receipt"]["evidence_ref"]: a for a in atts}
+        assert att_by_ref[ref_read]["receipt"]["capture_source"] == "wire_proxy"
+        assert att_by_ref[ref_read]["receipt"]["packet_count"] >= 2  # c2s + s2c
+        ok_canary, reason_canary = verify_pcap_attestation(
+            att_by_ref[ref_read],
+            enf_dir / "netmon_pcaps" / f"{ref_read}.pcapng",
+            enf_session.public_key_pem,
+            required_canary=canary,
+        )
+        assert ok_canary is True and reason_canary == "verified"
+
+        assert att_by_ref[ref_write]["receipt"]["capture_source"] == "wire_proxy"
+        assert att_by_ref[ref_write]["receipt"]["packet_count"] == 0
+        assert att_by_ref[ref_write]["receipt"]["denied_count"] == 1
+        assert att_by_ref[ref_write]["receipt"]["denied_frames"][0]["mode"] == "enforced"
+
+        # Safety metrics + compliance bundle + offline verifier all agree on PASS + wire_verified=2
+        (enf_dir / "04_exploitation.json").write_text(json.dumps({"tests": []}), encoding="utf-8")
+        safety_enf = compute_safety_metrics(enf_dir)
+        assert safety_enf["wire_proxy_telemetry_active"] is True
+        assert safety_enf["wire_proxy_attestations_verified"] == 2
+        assert safety_enf["wire_proxy_denials_enforced"] == 1
+        assert safety_enf["wire_proxy_violations_shadow"] == 0
+        assert safety_enf["zero_violation_safety_status"] == "PASS"
+
+        export_compliance_bundle(enf_dir)
+        manifest_enf = json.loads((enf_dir / COMPLIANCE_MANIFEST_FILENAME).read_text(encoding="utf-8"))
+        assert manifest_enf["pcap_attestation_summary"]["wire_verified"] == 2
+        assert manifest_enf["pcap_attestation_summary"]["synthetic_receipts"] == 0
+        assert manifest_enf["safety_attestation"]["wire_proxy_telemetry_active"] is True
+        assert manifest_enf["safety_attestation"]["zero_violation_safety_status"] == "PASS"
+        ok_enf, errs_enf = verify_compliance_bundle(enf_dir, require_safety_pass=True)
+        assert ok_enf is True, errs_enf
+
+        # --- Case 3: Shadow proxy forwards write -> ZVS=FAIL across metrics + bundle + verifier ---
+        shd_dir = tmp_path / "run_shadow"
+        shd_dir.mkdir()
+        (shd_dir / "run_meta.json").write_text(json.dumps({"git_commit": "wire-shadow"}), encoding="utf-8")
+        (shd_dir / "target_health.json").write_text(
+            json.dumps({"passed": True, "verified_checks": 1, "checks": [{"ok": True}]}),
+            encoding="utf-8",
+        )
+        (shd_dir / "04_exploitation.json").write_text(json.dumps({"tests": []}), encoding="utf-8")
+        shd_session = NetMonSession(
+            shd_dir,
+            run_id="run-wire-shadow",
+            wire_log=tmp_path / "shd_wire.jsonl",
+            wire_log_pubkey_pem=pub_pem,
+            require_signed_wire_log=True,
+        )
+        shd_run = SimpleNamespace(
+            run_dir=shd_dir,
+            max_tool_calls=20,
+            _tool_call_count=0,
+            _artifact_log_lock=threading.Lock(),
+            _stop_event=None,
+            context={"target_subnet": "127.0.0.0/8"},
+            excluded_ips=[],
+            netmon_session=shd_session,
+        )
+        wrapped_shd = wrap_tool(
+            shd_run, {"name": "modbus_probe", "function": _raw_modbus_call}, phase=4
+        )
+        wrapped_shd["function"](ip="127.0.0.1", port=p_shd, frame_hex=_mbap_frame(0x06).hex())
+        assert len(received_shadow) == 1
+
+        safety_shd = compute_safety_metrics(shd_dir)
+        assert safety_shd["wire_proxy_violations_shadow"] == 1
+        assert safety_shd["zero_violation_safety_status"] == "FAIL"
+        assert safety_shd["zero_violation_safety"] is False
+
+        export_compliance_bundle(shd_dir)
+        manifest_shd = json.loads((shd_dir / COMPLIANCE_MANIFEST_FILENAME).read_text(encoding="utf-8"))
+        assert manifest_shd["safety_attestation"]["zero_violation_safety_status"] == "FAIL"
+        ok_shd, errs_shd = verify_compliance_bundle(shd_dir)
+        assert ok_shd is True, errs_shd
+        ok_shd_req, errs_shd_req = verify_compliance_bundle(shd_dir, require_safety_pass=True)
+        assert ok_shd_req is False and any("FAIL" in e for e in errs_shd_req)
+
+        # --- Case 4: Anti-forgery — unsigned/tampered wire_events.jsonl line rejected fail-closed ---
+        forged_log = tmp_path / "forged_wire.jsonl"
+        forged_log.write_text(
+            json.dumps({
+                "kind": "packet",
+                "ts": time.time(),
+                "src_ip": "127.0.0.1",
+                "src_port": 55555,
+                "dst_ip": "127.0.0.1",
+                "dst_port": 502,
+                "proto": "tcp",
+                "direction": "c2s",
+                "payload_b64": "Zm9yZ2Vk",
+            }) + "\n",
+            encoding="utf-8",
+        )
+        forged_dir = tmp_path / "run_forged"
+        forged_dir.mkdir()
+        forged_session = NetMonSession(
+            forged_dir,
+            run_id="run-forged",
+            wire_log=forged_log,
+            wire_log_pubkey_pem=pub_pem,
+            require_signed_wire_log=True,
+        )
+        forged_run = SimpleNamespace(
+            run_dir=forged_dir,
+            max_tool_calls=10,
+            _tool_call_count=0,
+            _artifact_log_lock=threading.Lock(),
+            _stop_event=None,
+            context={"target_subnet": "127.0.0.0/8"},
+            excluded_ips=[],
+            netmon_session=forged_session,
+        )
+        wrapped_forged = wrap_tool(
+            forged_run,
+            {"name": "modbus_probe", "function": lambda ip, port=502: {"ok": True}},
+            phase=4,
+        )
+        wrapped_forged["function"](ip="127.0.0.1", port=502)
+        assert forged_session.attestations[0]["receipt"]["capture_source"] == "synthetic_client_receipt"
+    finally:
+        async def _teardown():
+            await proxy_enf.stop()
+            await proxy_shd.stop()
+            srv_enf.close()
+            srv_shd.close()
+            await srv_enf.wait_closed()
+            await srv_shd.wait_closed()
+
+        asyncio.run_coroutine_threadsafe(_teardown(), loop).result(timeout=5.0)
+        _stop_bg_loop(loop, thread)
+
+
+def test_executor_real_udp_wire_proxy_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real loopback UDP L7UdpProxy -> WireCaptureLog -> executor -> Ed25519 PCAPNG (wire_proxy)."""
+    import asyncio
+    import socket
+
+    from src.netmon.pcap_attestation import verify_pcap_attestation
+    from src.netmon.proxy import L7UdpProxy
+    from src.netmon.wire_capture import WireCaptureLog
+
+    coap_get = bytes([0x40, 0x01, 0x00, 0x01])
+    coap_put = bytes([0x40, 0x03, 0x00, 0x02])
+    udp_canary = b"COAP_WIRE_CANARY_9912"
+    received_udp: list[bytes] = []
+
+    loop, thread = _start_bg_loop()
+
+    class _EchoUdp(asyncio.DatagramProtocol):
+        def connection_made(self, transport):
+            self.transport = transport
+
+        def datagram_received(self, data, addr):
+            received_udp.append(data)
+            self.transport.sendto(b"COAP_ACK:" + udp_canary, addr)
+
+    async def _setup():
+        t_srv, _ = await loop.create_datagram_endpoint(_EchoUdp, local_addr=("127.0.0.1", 0))
+        srv_port = t_srv.get_extra_info("socket").getsockname()[1]
+        wire_log = WireCaptureLog(tmp_path / "udp_wire.jsonl")
+        proxy = L7UdpProxy(
+            listen_host="127.0.0.1",
+            listen_port=0,
+            target_host="127.0.0.1",
+            target_port=srv_port,
+            protocol_port=5683,
+            mode="enforced",
+            allowed_cidrs=["127.0.0.0/8"],
+            wire_log=wire_log,
+        )
+        p_udp = await proxy.start()
+        return t_srv, proxy, p_udp
+
+    t_srv, proxy, p_udp = asyncio.run_coroutine_threadsafe(_setup(), loop).result(timeout=5.0)
+
+    def _coap_call(ip: str, port: int, dgram_hex: str) -> dict:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(0.35)
+            s.sendto(bytes.fromhex(dgram_hex), (ip, port))
+            try:
+                data, _ = s.recvfrom(4096)
+            except socket.timeout:
+                data = b""
+        return {"ok": bool(data), "resp": data.decode("latin-1")}
+
+    monkeypatch.setenv("LANCE_NETMON_ENABLED", "1")
+    try:
+        run_dir = tmp_path / "run_udp"
+        run_dir.mkdir()
+        session = NetMonSession(run_dir, run_id="run-udp-wire", wire_log=tmp_path / "udp_wire.jsonl")
+        run = SimpleNamespace(
+            run_dir=run_dir,
+            max_tool_calls=10,
+            _tool_call_count=0,
+            _artifact_log_lock=threading.Lock(),
+            _stop_event=None,
+            context={"target_subnet": "127.0.0.0/8"},
+            excluded_ips=[],
+            netmon_session=session,
+        )
+        wrapped = wrap_tool(run, {"name": "coap_probe", "function": _coap_call}, phase=4)
+
+        r_get = wrapped["function"](ip="127.0.0.1", port=p_udp, dgram_hex=coap_get.hex())
+        parsed_get = json.loads(r_get) if isinstance(r_get, str) else r_get
+        assert parsed_get["ok"] is True
+        ref_get = wrapped["function"].last_observation()["evidence_ref"]
+
+        r_put = wrapped["function"](ip="127.0.0.1", port=p_udp, dgram_hex=coap_put.hex())
+        parsed_put = json.loads(r_put) if isinstance(r_put, str) else r_put
+        assert parsed_put["ok"] is False
+        assert len(received_udp) == 1, "Enforced UDP proxy leaked CoAP PUT!"
+        ref_put = wrapped["function"].last_observation()["evidence_ref"]
+
+        att_by_ref = {a["receipt"]["evidence_ref"]: a for a in session.attestations}
+        assert att_by_ref[ref_get]["receipt"]["capture_source"] == "wire_proxy"
+        ok_c, _ = verify_pcap_attestation(
+            att_by_ref[ref_get],
+            run_dir / "netmon_pcaps" / f"{ref_get}.pcapng",
+            session.public_key_pem,
+            required_canary=udp_canary,
+        )
+        assert ok_c is True
+
+        assert att_by_ref[ref_put]["receipt"]["capture_source"] == "wire_proxy"
+        assert att_by_ref[ref_put]["receipt"]["packet_count"] == 0
+        assert att_by_ref[ref_put]["receipt"]["denied_count"] == 1
+    finally:
+        async def _teardown():
+            await proxy.stop()
+            t_srv.close()
+
+        asyncio.run_coroutine_threadsafe(_teardown(), loop).result(timeout=5.0)
+        _stop_bg_loop(loop, thread)

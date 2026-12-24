@@ -9,6 +9,7 @@ from src.netmon.pcap_attestation import (
     verify_pcap_attestation,
 )
 from src.netmon.proxy import L7StreamProxy, L7UdpProxy
+from src.netmon.wire_capture import WireCaptureLog
 
 __all__ = [
     "L7Decision",
@@ -16,6 +17,7 @@ __all__ = [
     "L7UdpProxy",
     "NetMonSession",
     "PcapAttestationWriter",
+    "WireCaptureLog",
     "generate_ed25519_keypair",
     "inspect_stream_chunk",
     "inspect_udp_datagram",

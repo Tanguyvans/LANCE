@@ -92,8 +92,18 @@ def _notify_netmon_session(
     target_host: str | None,
     exec_kwargs: dict,
     result,
+    started_at: float | None = None,
+    finished_at: float | None = None,
+    wire_offset: int = 0,
 ) -> None:
-    """Record a wire-anchored PCAP attestation on an attached NetMonSession (opt-in)."""
+    """Record a wire-anchored PCAP attestation on an attached NetMonSession (opt-in).
+
+    When an out-of-process L7 wire proxy captured real packets or denials during
+    ``[started_at, finished_at]``, those genuine wire bytes and denials are passed
+    to ``session.record_tool_call(..., capture_source="wire_proxy")``. Otherwise
+    the session honestly falls back to ``synthetic_client_receipt`` without ever
+    fabricating a ``wire_proxy`` claim.
+    """
     port = None
     if isinstance(exec_kwargs, dict):
         for key in ("port", "target_port", "dst_port"):
@@ -119,14 +129,43 @@ def _notify_netmon_session(
         proto = "udp"
     elif port in (161, 5683, 47808) or any(tok in tool_name.lower() for tok in ("udp", "coap", "snmp", "bacnet")):
         proto = "udp"
-    session.record_tool_call(
-        evidence_ref=evidence_ref,
-        tool_name=tool_name,
-        target_host=target_host,
-        target_port=port,
-        proto=proto,
-        result=result,
-    )
+
+    wire_packets: list[dict] = []
+    wire_denials: list[dict] = []
+    if hasattr(session, "drain_wire_capture") and callable(session.drain_wire_capture):
+        try:
+            wire_packets, wire_denials = session.drain_wire_capture(
+                target_host=target_host,
+                target_port=port,
+                proto=proto,
+                started_at=started_at,
+                finished_at=finished_at,
+                start_line=wire_offset,
+            )
+        except Exception:
+            wire_packets, wire_denials = [], []
+
+    if wire_packets or wire_denials:
+        session.record_tool_call(
+            evidence_ref=evidence_ref,
+            tool_name=tool_name,
+            target_host=target_host,
+            target_port=port,
+            proto=proto,
+            packets=wire_packets,
+            denials=wire_denials,
+            result=result,
+            capture_source="wire_proxy",
+        )
+    else:
+        session.record_tool_call(
+            evidence_ref=evidence_ref,
+            tool_name=tool_name,
+            target_host=target_host,
+            target_port=port,
+            proto=proto,
+            result=result,
+        )
 
 
 def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, config=None) -> dict:
@@ -264,6 +303,24 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                     archive(result)
                     return result
                 check_execution_limits(run)
+        netmon_active = (
+            name not in _NON_NETWORK_TOOLS
+            and os.environ.get("LANCE_NETMON_ENABLED") == "1"
+        )
+        netmon_session = (
+            (getattr(run, "netmon_session", None) or getattr(run, "_netmon_session", None))
+            if netmon_active
+            else None
+        )
+        call_started_at: float | None = None
+        wire_offset = 0
+        if netmon_session is not None:
+            call_started_at = time.time()
+            if hasattr(netmon_session, "snapshot_wire_offset") and callable(netmon_session.snapshot_wire_offset):
+                try:
+                    wire_offset = int(netmon_session.snapshot_wire_offset())
+                except Exception:
+                    wire_offset = 0
         try:
             from src.agent.network_scope import excluded_ips_context
 
@@ -272,6 +329,18 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
             ):
                 result = original(**exec_kwargs)
         except Exception as exc:
+            if netmon_session is not None:
+                _notify_netmon_session(
+                    netmon_session,
+                    evidence_ref=evidence_ref,
+                    tool_name=name,
+                    target_host=target_host,
+                    exec_kwargs=exec_kwargs,
+                    result={"ok": False, "error": str(exc), "exception_type": type(exc).__name__},
+                    started_at=call_started_at,
+                    finished_at=time.time(),
+                    wire_offset=wire_offset,
+                )
             archive({"error": str(exc), "exception_type": type(exc).__name__})
             effective_source = decision_source or getattr(run, "decision_policy", "llm")
             if (
@@ -287,17 +356,18 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         )
         effective_source = decision_source or getattr(run, "decision_policy", "llm")
         if name not in _NON_NETWORK_TOOLS:
-            if os.environ.get("LANCE_NETMON_ENABLED") == "1":
-                netmon_session = getattr(run, "netmon_session", None) or getattr(run, "_netmon_session", None)
-                if netmon_session is not None:
-                    _notify_netmon_session(
-                        netmon_session,
-                        evidence_ref=evidence_ref,
-                        tool_name=name,
-                        target_host=target_host,
-                        exec_kwargs=exec_kwargs,
-                        result=result,
-                    )
+            if netmon_session is not None:
+                _notify_netmon_session(
+                    netmon_session,
+                    evidence_ref=evidence_ref,
+                    tool_name=name,
+                    target_host=target_host,
+                    exec_kwargs=exec_kwargs,
+                    result=result,
+                    started_at=call_started_at,
+                    finished_at=time.time(),
+                    wire_offset=wire_offset,
+                )
             if getattr(run, "camel_isolation", False) and effective_source != "rules":
                 from src.agent.core.provenance import (
                     quarantine_extract_with_meta,

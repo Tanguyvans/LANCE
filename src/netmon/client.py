@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from src.netmon.pcap_attestation import PcapAttestationWriter, generate_ed25519_keypair
+from src.netmon.wire_capture import WireCaptureLog, resolve_wire_log_path
 
 _SAFE_REF_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -66,6 +67,9 @@ class NetMonSession:
         key_path: Path | str | None = None,
         netns: str | None = None,
         enabled: bool | None = None,
+        wire_log: WireCaptureLog | Path | str | None = None,
+        wire_log_pubkey_pem: bytes | None = None,
+        require_signed_wire_log: bool = False,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -84,6 +88,81 @@ class NetMonSession:
         self._priv_pem, self._pub_pem = _load_or_generate_keypair(key_path)
         self.pubkey_path.write_bytes(self._pub_pem)
         self._attestations: list[dict[str, Any]] = self._load_existing_attestations()
+        self._wire_log: WireCaptureLog | None = None
+        if isinstance(wire_log, WireCaptureLog):
+            self._wire_log = wire_log
+        else:
+            resolved_wire = resolve_wire_log_path(wire_log)
+            if resolved_wire is not None:
+                self.attach_wire_log(
+                    resolved_wire,
+                    pub_pem=wire_log_pubkey_pem,
+                    require_signed=require_signed_wire_log,
+                )
+
+    def attach_wire_log(
+        self,
+        wire_log: WireCaptureLog | Path | str,
+        *,
+        pub_pem: bytes | None = None,
+        require_signed: bool = False,
+    ) -> WireCaptureLog:
+        """Attach an out-of-process L7 proxy wire-capture log to this session."""
+        if isinstance(wire_log, WireCaptureLog):
+            self._wire_log = wire_log
+            return wire_log
+        resolved_pub = pub_pem
+        if resolved_pub is None:
+            env_pub = (os.environ.get("LANCE_NETMON_PUBLIC_KEY") or "").strip().replace("\\n", "\n")
+            if env_pub:
+                resolved_pub = env_pub.encode("utf-8")
+            else:
+                env_pub_file = (os.environ.get("LANCE_NETMON_PUBLIC_KEY_FILE") or "").strip()
+                if env_pub_file and Path(env_pub_file).is_file():
+                    resolved_pub = Path(env_pub_file).read_bytes()
+        log_obj = WireCaptureLog(
+            wire_log,
+            pub_pem=resolved_pub,
+            require_signed=require_signed or (resolved_pub is not None),
+        )
+        self._wire_log = log_obj
+        return log_obj
+
+    def snapshot_wire_offset(self) -> int:
+        """Return the current wire-log line cursor prior to executing a tool call."""
+        if self._wire_log is None:
+            resolved = resolve_wire_log_path(None)
+            if resolved is not None:
+                self.attach_wire_log(resolved)
+        if self._wire_log is None:
+            return 0
+        return self._wire_log.snapshot_offset()
+
+    def drain_wire_capture(
+        self,
+        *,
+        target_host: str | None,
+        target_port: int | None = None,
+        proto: str | None = None,
+        started_at: float | None = None,
+        finished_at: float | None = None,
+        start_line: int = 0,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Drain real proxy-captured wire packets and denials for a completed tool call."""
+        if self._wire_log is None:
+            resolved = resolve_wire_log_path(None)
+            if resolved is not None:
+                self.attach_wire_log(resolved)
+        if self._wire_log is None:
+            return [], []
+        return self._wire_log.drain_events(
+            target_host=target_host,
+            target_port=target_port,
+            proto=proto,
+            started_at=started_at,
+            finished_at=finished_at,
+            start_line=start_line,
+        )
 
     @property
     def public_key_pem(self) -> bytes:
@@ -147,11 +226,15 @@ class NetMonSession:
         """Write a signed PCAPNG attestation for a tool call and update netmon_attestations.json."""
         self.pcap_dir.mkdir(parents=True, exist_ok=True)
         pcap_path = self.pcap_dir / f"{_safe_pcap_stem(evidence_ref)}.pcapng"
-        resolved_source = (
-            str(capture_source)
-            if capture_source is not None
-            else ("wire_proxy" if packets else "synthetic_client_receipt")
-        )
+        has_wire_packets = bool(packets)
+        has_wire_denials = bool(denials)
+        if capture_source is not None:
+            resolved_source = str(capture_source)
+            # Fail-closed: never emit an evidence-free wire_proxy receipt
+            if resolved_source == "wire_proxy" and not (has_wire_packets or has_wire_denials):
+                resolved_source = "synthetic_client_receipt"
+        else:
+            resolved_source = "wire_proxy" if has_wire_packets else "synthetic_client_receipt"
         writer = PcapAttestationWriter(
             pcap_path,
             evidence_ref=evidence_ref,
@@ -166,8 +249,8 @@ class NetMonSession:
         norm_src_port = int(src_port or 0) & 0xFFFF
         norm_proto = "udp" if str(proto or "tcp").lower() == "udp" else "tcp"
 
-        if packets:
-            for pkt in packets:
+        if has_wire_packets:
+            for pkt in packets or ():
                 raw_payload = pkt.get("payload", b"")
                 if isinstance(raw_payload, str):
                     raw_payload = raw_payload.encode("utf-8")
@@ -179,6 +262,10 @@ class NetMonSession:
                     proto=str(pkt.get("proto") or norm_proto),
                     payload=bytes(raw_payload),
                 )
+        elif resolved_source == "wire_proxy" and has_wire_denials:
+            # Enforced proxy dropped forbidden frame before forwarding any bytes:
+            # keep packet_count=0 (never synthesize a fake packet) and record the denial.
+            pass
         else:
             if payload is not None:
                 wire_payload = bytes(payload)
@@ -211,6 +298,7 @@ class NetMonSession:
                 protocol=str(denial.get("protocol") or norm_proto),
                 reason=str(denial.get("reason") or "denied"),
                 opcode=denial.get("opcode"),
+                mode=denial.get("mode"),
             )
 
         attestation = writer.finalize()

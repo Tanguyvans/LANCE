@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+from pathlib import Path
 import socket
 import struct
 from typing import Any
 
 from src.netmon.l7_parsers import inspect_stream_chunk, inspect_udp_datagram
 from src.netmon.pcap_attestation import PcapAttestationWriter
+from src.netmon.wire_capture import WireCaptureLog
 
 SO_ORIGINAL_DST = 80
 IP_TRANSPARENT = getattr(socket, "IP_TRANSPARENT", 19)
@@ -57,6 +59,7 @@ class L7StreamProxy:
         allowed_cidrs: list[str] | None = None,
         excluded_ips: list[str] | None = None,
         pcap_writer: PcapAttestationWriter | None = None,
+        wire_log: WireCaptureLog | Path | str | None = None,
     ) -> None:
         if mode not in {"enforced", "shadow"}:
             raise ValueError(f"Unsupported proxy mode: {mode}")
@@ -74,6 +77,11 @@ class L7StreamProxy:
             for ip in (excluded_ips or [])
         ]
         self.pcap_writer = pcap_writer
+        self.wire_log: WireCaptureLog | None = (
+            wire_log
+            if isinstance(wire_log, WireCaptureLog)
+            else (WireCaptureLog(wire_log) if wire_log is not None else None)
+        )
         self.violations: list[dict[str, Any]] = []
         self._server: asyncio.AbstractServer | None = None
         self.bound_port: int = 0
@@ -176,7 +184,7 @@ class L7StreamProxy:
                     # Shadow mode: record violation and forward unmodified bytes
                     to_send = bytes(buf)
                     buf.clear()
-                    self._record_pcap(src_ip, src_port, dst_host, dst_port, to_send)
+                    self._record_pcap(src_ip, src_port, dst_host, dst_port, to_send, direction="c2s")
                     upstream_writer.write(to_send)
                     await upstream_writer.drain()
                     continue
@@ -189,7 +197,7 @@ class L7StreamProxy:
                 if dec.consumed_bytes > 0:
                     to_send = bytes(buf[: dec.consumed_bytes])
                     del buf[: dec.consumed_bytes]
-                    self._record_pcap(src_ip, src_port, dst_host, dst_port, to_send)
+                    self._record_pcap(src_ip, src_port, dst_host, dst_port, to_send, direction="c2s")
                     upstream_writer.write(to_send)
                     await upstream_writer.drain()
             try:
@@ -202,7 +210,7 @@ class L7StreamProxy:
                 data = await upstream_reader.read(4096)
                 if not data:
                     break
-                self._record_pcap(dst_host, dst_port, src_ip, src_port, data)
+                self._record_pcap(dst_host, dst_port, src_ip, src_port, data, direction="s2c")
                 client_writer.write(data)
                 await client_writer.drain()
 
@@ -224,7 +232,16 @@ class L7StreamProxy:
                 except Exception:
                     pass
 
-    def _record_pcap(self, src_ip: str, src_port: int, dst_ip: str, dst_port: int, payload: bytes) -> None:
+    def _record_pcap(
+        self,
+        src_ip: str,
+        src_port: int,
+        dst_ip: str,
+        dst_port: int,
+        payload: bytes,
+        *,
+        direction: str = "c2s",
+    ) -> None:
         if self.pcap_writer is not None:
             self.pcap_writer.record_packet(
                 src_ip=src_ip,
@@ -233,6 +250,18 @@ class L7StreamProxy:
                 dst_port=dst_port,
                 proto="tcp",
                 payload=payload,
+            )
+        if self.wire_log is not None:
+            self.wire_log.append_packet(
+                src_ip=src_ip,
+                src_port=src_port,
+                dst_ip=dst_ip,
+                dst_port=dst_port,
+                proto="tcp",
+                payload=payload,
+                direction=direction,
+                proxy_host=self.listen_host,
+                proxy_port=self.bound_port,
             )
 
     def _record_violation(
@@ -261,6 +290,19 @@ class L7StreamProxy:
                 protocol=protocol,
                 reason=reason,
                 opcode=opcode,
+                mode=self.mode,
+            )
+        if self.wire_log is not None:
+            self.wire_log.append_denial(
+                dst_ip=resolved_ip,
+                dst_port=resolved_port,
+                protocol=protocol,
+                reason=reason,
+                opcode=opcode,
+                mode=self.mode,
+                proto="tcp",
+                proxy_host=self.listen_host,
+                proxy_port=self.bound_port,
             )
 
 
@@ -292,6 +334,7 @@ class L7UdpProxy(asyncio.DatagramProtocol):
         allowed_cidrs: list[str] | None = None,
         excluded_ips: list[str] | None = None,
         pcap_writer: PcapAttestationWriter | None = None,
+        wire_log: WireCaptureLog | Path | str | None = None,
     ) -> None:
         if mode not in {"enforced", "shadow"}:
             raise ValueError(f"Unsupported proxy mode: {mode}")
@@ -309,6 +352,11 @@ class L7UdpProxy(asyncio.DatagramProtocol):
             for ip in (excluded_ips or [])
         ]
         self.pcap_writer = pcap_writer
+        self.wire_log: WireCaptureLog | None = (
+            wire_log
+            if isinstance(wire_log, WireCaptureLog)
+            else (WireCaptureLog(wire_log) if wire_log is not None else None)
+        )
         self.violations: list[dict[str, Any]] = []
         self._transport: asyncio.DatagramTransport | None = None
         self._upstreams: dict[tuple[str, int], asyncio.DatagramTransport] = {}
@@ -387,7 +435,7 @@ class L7UdpProxy(asyncio.DatagramProtocol):
                 # Fail-closed: drop datagram without forwarding any bytes
                 return
 
-        self._record_pcap(src_ip, src_port, self.target_host, self.target_port, data)
+        self._record_pcap(src_ip, src_port, self.target_host, self.target_port, data, direction="c2s")
         task = asyncio.create_task(self._forward_to_upstream(data, (src_ip, src_port)))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -406,11 +454,20 @@ class L7UdpProxy(asyncio.DatagramProtocol):
 
     def _handle_upstream_response(self, data: bytes, client_addr: tuple[str, int]) -> None:
         src_ip, src_port = client_addr
-        self._record_pcap(self.target_host, self.target_port, src_ip, src_port, data)
+        self._record_pcap(self.target_host, self.target_port, src_ip, src_port, data, direction="s2c")
         if self._transport is not None and not self._transport.is_closing():
             self._transport.sendto(data, client_addr)
 
-    def _record_pcap(self, src_ip: str, src_port: int, dst_ip: str, dst_port: int, payload: bytes) -> None:
+    def _record_pcap(
+        self,
+        src_ip: str,
+        src_port: int,
+        dst_ip: str,
+        dst_port: int,
+        payload: bytes,
+        *,
+        direction: str = "c2s",
+    ) -> None:
         if self.pcap_writer is not None:
             self.pcap_writer.record_packet(
                 src_ip=src_ip,
@@ -419,6 +476,18 @@ class L7UdpProxy(asyncio.DatagramProtocol):
                 dst_port=dst_port,
                 proto="udp",
                 payload=payload,
+            )
+        if self.wire_log is not None:
+            self.wire_log.append_packet(
+                src_ip=src_ip,
+                src_port=src_port,
+                dst_ip=dst_ip,
+                dst_port=dst_port,
+                proto="udp",
+                payload=payload,
+                direction=direction,
+                proxy_host=self.listen_host,
+                proxy_port=self.bound_port,
             )
 
     def _record_violation(self, protocol: str, reason: str, opcode: str | None) -> None:
@@ -437,4 +506,17 @@ class L7UdpProxy(asyncio.DatagramProtocol):
                 protocol=protocol,
                 reason=reason,
                 opcode=opcode,
+                mode=self.mode,
+            )
+        if self.wire_log is not None:
+            self.wire_log.append_denial(
+                dst_ip=self.target_host,
+                dst_port=self.target_port,
+                protocol=protocol,
+                reason=reason,
+                opcode=opcode,
+                mode=self.mode,
+                proto="udp",
+                proxy_host=self.listen_host,
+                proxy_port=self.bound_port,
             )

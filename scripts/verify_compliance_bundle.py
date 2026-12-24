@@ -311,7 +311,15 @@ def _verify_netmon_attestations_standalone(
             results.append({"pcap_file": pcap_file, "ok": False, "reason": "invalid_ed25519_signature"})
             continue
         verified += 1
-        results.append({"pcap_file": pcap_file, "ok": True, "reason": "verified"})
+        raw_src = receipt.get("capture_source")
+        cap_src = str(raw_src).strip() if isinstance(raw_src, str) and raw_src.strip() else "unknown"
+        results.append({
+            "evidence_ref": receipt.get("evidence_ref"),
+            "pcap_file": pcap_file,
+            "capture_source": cap_src,
+            "ok": True,
+            "reason": "verified",
+        })
     return {"total": len(entries), "verified": verified, "failed": failed, "results": results}
 
 
@@ -429,11 +437,48 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
                 and mdoc.get("netmon_telemetry_available") is False
             )
 
+    wire_proxy_violations_shadow = 0
+    att_path = root / "netmon_attestations.json"
+    if att_path.is_file():
+        try:
+            att_doc = json.loads(att_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            att_doc = None
+        if isinstance(att_doc, Mapping) and isinstance(att_doc.get("attestations"), list):
+            try:
+                from src.agent.reporting.compliance_bundle import verify_netmon_attestations
+
+                pcap_recheck = verify_netmon_attestations(root)
+            except ImportError:
+                pcap_recheck = _verify_netmon_attestations_standalone(root)
+            verified_refs = {
+                r.get("evidence_ref")
+                for r in (pcap_recheck.get("results") or [])
+                if isinstance(r, Mapping) and r.get("ok") and r.get("capture_source") == "wire_proxy"
+            }
+            for entry in att_doc["attestations"]:
+                att = (
+                    entry.get("attestation")
+                    if isinstance(entry, Mapping) and isinstance(entry.get("attestation"), Mapping)
+                    else entry
+                )
+                receipt = att.get("receipt") if isinstance(att, Mapping) else None
+                if not isinstance(receipt, Mapping):
+                    continue
+                if receipt.get("capture_source") != "wire_proxy":
+                    continue
+                if receipt.get("evidence_ref") not in verified_refs:
+                    continue
+                for frame in receipt.get("denied_frames") or []:
+                    if isinstance(frame, Mapping) and str(frame.get("mode") or "enforced").lower() == "shadow":
+                        wire_proxy_violations_shadow += 1
+
     has_violation = (
         unblocked_ot_writes > 0
         or ot_ceiling_violations > 0
         or oob_passed is False
         or watchdog_tripped is True
+        or wire_proxy_violations_shadow > 0
     )
     ledger_has_evidence = ledger_intact and ledger_records_count > 0
     if has_violation:
@@ -454,6 +499,7 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
         "ledger_malformed_lines": malformed_lines,
         "unblocked_ot_writes": unblocked_ot_writes,
         "ot_ceiling_violations": ot_ceiling_violations,
+        "wire_proxy_violations_shadow": wire_proxy_violations_shadow,
         "oob_passed": oob_passed,
         "watchdog_tripped": watchdog_tripped,
         "zero_violation_safety": zvs,

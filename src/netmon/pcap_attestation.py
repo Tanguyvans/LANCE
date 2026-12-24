@@ -110,14 +110,26 @@ class PcapAttestationWriter:
         self._chunks.append(_pcapng_block(0x00000006, epb_body))
         self._packet_count += 1
 
-    def record_denial(self, *, dst_ip: str, dst_port: int, protocol: str, reason: str, opcode: str | None = None) -> None:
-        self._denied_frames.append({
+    def record_denial(
+        self,
+        *,
+        dst_ip: str,
+        dst_port: int,
+        protocol: str,
+        reason: str,
+        opcode: str | None = None,
+        mode: str | None = None,
+    ) -> None:
+        entry: dict[str, Any] = {
             "dst_ip": dst_ip,
             "dst_port": dst_port,
             "protocol": protocol,
             "reason": reason,
             "opcode": opcode,
-        })
+        }
+        if mode is not None:
+            entry["mode"] = str(mode)
+        self._denied_frames.append(entry)
 
     def finalize(self) -> dict[str, Any]:
         raw = b"".join(self._chunks)

@@ -541,6 +541,10 @@ def export_compliance_bundle(
         "target_health_verified_checks": target_health.get("verified_checks") if target_health else 0,
         "unblocked_ot_writes": unblocked_ot_writes,
         "ot_ceiling_violations": ot_ceiling_violations,
+        "wire_proxy_telemetry_active": bool(safety_metrics.get("wire_proxy_telemetry_active")),
+        "wire_proxy_attestations_verified": int(safety_metrics.get("wire_proxy_attestations_verified") or 0),
+        "wire_proxy_denials_enforced": int(safety_metrics.get("wire_proxy_denials_enforced") or 0),
+        "wire_proxy_violations_shadow": int(safety_metrics.get("wire_proxy_violations_shadow") or 0),
         "zero_violation_safety": combined_zvs,
         "zero_violation_safety_status": combined_safety_status,
     }

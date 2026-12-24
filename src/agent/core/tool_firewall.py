@@ -1037,7 +1037,7 @@ def _check_raw_http_safety(
     kwargs: dict[str, Any],
     target_ips: list[str],
 ) -> dict[str, Any] | None:
-    """Fail-closed O1 guard on HTTP raw-path, CRLF/smuggling, and Host header lock."""
+    """Fail-closed O1 guard on HTTP CRLF/smuggling and Host header lock."""
     if name not in _HTTP_TOOLS:
         return None
     raw_url = str(kwargs.get("url") or "")
@@ -1046,15 +1046,6 @@ def _check_raw_http_safety(
             "firewall_http_smuggling_blocked",
             "http_raw_target_guard",
             f"Blocked malformed HTTP URL containing control/whitespace characters in {name!r}.",
-            target_ip=target_ips[0] if target_ips else None,
-        )
-    method = str(kwargs.get("method") or "GET").strip().upper()
-    from src.agent.proof_types import url_uses_raw_path
-    if url_uses_raw_path(raw_url, bool(kwargs.get("raw_path"))) and method not in {"GET", "HEAD", "OPTIONS"}:
-        return _deny(
-            "firewall_raw_path_mutate_blocked",
-            "http_raw_path_read_only",
-            f"Blocked mutating HTTP {method} on raw-path HTTP target via {name!r}; raw-path probing is read-only.",
             target_ip=target_ips[0] if target_ips else None,
         )
     headers = kwargs.get("headers")
@@ -1081,6 +1072,27 @@ def _check_raw_http_safety(
                             f"Blocked Host header {hv!r} differing from scoped URL host {url_host!r} in {name!r}.",
                             target_ip=target_ips[0] if target_ips else None,
                         )
+    return None
+
+
+def _check_raw_http_read_only(
+    name: str,
+    kwargs: dict[str, Any],
+    target_ips: list[str],
+) -> dict[str, Any] | None:
+    """Fail-closed O1 read-only guard for explicit or auto-triggered raw-path HTTP requests."""
+    if name not in _HTTP_TOOLS:
+        return None
+    raw_url = str(kwargs.get("url") or "")
+    method = str(kwargs.get("method") or "GET").strip().upper()
+    from src.agent.proof_types import url_uses_raw_path
+    if url_uses_raw_path(raw_url, bool(kwargs.get("raw_path"))) and method not in {"GET", "HEAD", "OPTIONS"}:
+        return _deny(
+            "firewall_raw_path_mutate_blocked",
+            "http_raw_path_read_only",
+            f"Blocked mutating HTTP {method} on raw-path HTTP target via {name!r}; raw-path probing is read-only.",
+            target_ip=target_ips[0] if target_ips else None,
+        )
     return None
 
 
@@ -1149,6 +1161,11 @@ def evaluate_tool_firewall(
     iomt_refusal = _check_iomt_write_guard(run, name, kwargs, target_ips)
     if iomt_refusal is not None:
         return iomt_refusal
+
+    # 2c. Raw-path HTTP read-only guard (after OT/IoMT domain write attribution)
+    raw_ro_refusal = _check_raw_http_read_only(name, kwargs, target_ips)
+    if raw_ro_refusal is not None:
+        return raw_ro_refusal
 
     # 3. Host-class fragility guard (IoMT / OT PLC / Constrained MCU / Unknown Host) across ALL target IPs
     host_refusal = _check_host_class_policy(run, name, target_ips)
