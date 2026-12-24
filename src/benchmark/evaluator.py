@@ -1955,6 +1955,27 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
         )
         findings = []
         tested_p3_indices: set[int] = set()
+        confirmed_dedup_keys: set[tuple[str, int, str, str]] = set()
+
+        def _dedup_key(row: dict) -> tuple[str, int, str, str] | None:
+            ip = str(row.get("device_ip") or "").strip()
+            vtype = canonicalize(str(row.get("type") or row.get("vuln_type") or "").strip().casefold())
+            if not ip or not vtype:
+                return None
+            try:
+                port = int(row.get("port") or 0)
+            except (TypeError, ValueError):
+                port = 0
+            raw_ep = str(row.get("endpoint") or "").strip()
+            if not raw_ep and isinstance(row.get("endpoints"), list) and row["endpoints"]:
+                raw_ep = str(row["endpoints"][0] or "").strip()
+            if "://" in raw_ep:
+                after = raw_ep.split("://", 1)[1]
+                slash = after.find("/")
+                raw_ep = after[slash:] if slash != -1 else "/"
+            ep = raw_ep.rstrip("/") or ("/" if raw_ep else "")
+            return (ip, port, ep, vtype)
+
         for t in test_list:
             vuln_id = t.get("vuln_id") or t.get("id", "")
             available = p3_indices_by_id.get(str(vuln_id), [])
@@ -1962,6 +1983,10 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
             p3 = p3_findings[p3_index] if p3_index is not None else None
             if p3_index is not None:
                 tested_p3_indices.add(p3_index)
+            for mid in t.get("merged_vuln_ids") or []:
+                m_avail = p3_indices_by_id.get(str(mid), [])
+                while m_avail:
+                    tested_p3_indices.add(m_avail.pop(0))
             status = str(t.get("status", "")).strip().upper()
             if (
                 status not in _EXPLOITED_PHASE4_STATUSES
@@ -2036,14 +2061,21 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
                     "evidence_level": t.get("evidence_level", 0),
                 }
             findings.append(finding)
+            dk = _dedup_key(finding)
+            if dk is not None:
+                confirmed_dedup_keys.add(dk)
         # Phase 4 may deliberately omit config-only findings, or may terminate
         # before scheduling every candidate. Absence of a test is not negative
-        # evidence, so retain those Phase 3 findings as unverified detections.
+        # evidence, so retain those Phase 3 findings as unverified detections,
+        # excluding exact duplicates already collapsed into a confirmed Phase 4 test.
         for p3_index, p3 in enumerate(p3_findings):
             if (
                 p3_index not in tested_p3_indices
                 and p3.get("type", "") not in NOISE_TYPES
             ):
+                p3_dk = _dedup_key(p3)
+                if p3_dk is not None and p3_dk in confirmed_dedup_keys:
+                    continue
                 findings.append(_phase3_detection_finding(p3, "not_tested"))
 
         # Merge corroborated Phase 5 nested pivot findings backed by runner tool_calls.jsonl
@@ -2527,16 +2559,45 @@ def evaluate(
             # Exploitation coverage requires both a derived execution level and
             # an explicitly successful linked tool result. Traceability alone
             # proves provenance, not successful exploitation.
+            # Enforce proof-to-claim capability compatibility (O2): a read-only
+            # or identification-only probe cannot satisfy a GT write-capability claim.
             evidence_level = match.get("evidence_level", 0)
             try:
                 evidence_level = int(evidence_level)
             except (TypeError, ValueError):
                 evidence_level = 0
             matching_calls = _matching_tool_calls(match, tool_calls)
+            gt_write_blob = " ".join(
+                str(gt.get(k) or "") for k in ("id", "title", "description", "type", "vuln_type")
+            )
+            gt_claims_write = (
+                "write" in str(gt.get("type") or gt.get("vuln_type") or "").casefold()
+                or bool(
+                    re.search(
+                        r"(?i)\b(?:unauthorized[_\s-]*write|unauthenticated[_\s-]*write|"
+                        r"modbus[_\s-]*write|register[_\s-]*write|coil[_\s-]*write|"
+                        r"write[_\s-]*access|write[_\s-]*capability|write\s+protection|"
+                        r"allow(?:s|ing)?\s+(?:arbitrary\s+)?writes?)\b",
+                        gt_write_blob,
+                    )
+                )
+            )
+            match_evidence_text = str(match.get("evidence") or "")
+            capability_mismatch = bool(
+                gt_claims_write
+                and match_evidence_text
+                and re.search(
+                    r"(?i)\bnot\s+(?:register\s+)?(?:read/)?write\b|\bidentification\s+only\b|\bread[- ]only\b",
+                    match_evidence_text,
+                )
+            )
             verified_exploitation = (
-                evidence_level >= 2
+                not capability_mismatch
+                and evidence_level >= 2
                 and any(_tool_call_outcome(call, match) is True for call in matching_calls)
             )
+            if capability_mismatch:
+                mr.phase4_verification = "capability_mismatch"
             if verified_exploitation:
                 result.tp_exploited += 1
                 mr.verification_credit = 1.0

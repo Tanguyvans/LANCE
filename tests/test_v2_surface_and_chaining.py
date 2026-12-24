@@ -630,3 +630,206 @@ def test_ablation_a_host_profile_propagation_surface_and_protocol_proofs(tmp_pat
     pairs = {(a.get("username"), a.get("password")) for a in arts if a.get("kind") == "credential_pair"}
     assert ("bridge", "br1dg3_s3cret") in pairs
     assert ("sensor", "sensor123") in pairs
+
+
+def test_micro_p0_and_option2_chaining_surface_mysql_fallbacks(tmp_path, monkeypatch):
+    """Verify Micro-P0 + Option 2 general recall mechanisms:
+    1. Evaluator rejects verified_exploitation credit when GT claims write capability
+       but matched evidence explicitly disclaims write ('not register read/write').
+    2. Public landing page mentioning 'Node-RED' without functional editor markers fails closed.
+    3. split_verification_waves defers same-(device_ip, service) data_exposure to Wave 1 when
+       a default_credentials task targets the same service.
+    4. artifact_store extracts structured prefixed JSON credential pairs (e.g. mqtt_user/mqtt_password).
+    5. rules._verify_candidate falls back from absent mysql_query to nmap_scan mysql-empty-password.
+    6. try_credential(service='mysql', password='') falls back cleanly when mysql CLI is missing.
+    7. run_deterministic_barrier_unlock deduplicates tested_edges across multi-wave calls.
+    """
+    from unittest.mock import patch
+
+    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.phases.verification.artifact_chaining import run_deterministic_barrier_unlock
+    from src.agent.phases.verification.artifact_store import (
+        collect_wave0_artifacts,
+        split_verification_waves,
+    )
+    from src.agent.phases.verification.rules import _verify_candidate
+    from src.agent.tools import recon_tools
+    from src.benchmark.evaluator import evaluate
+
+    # 1. Evaluator O2 write-capability mismatch (Modbus identification cannot verify write GT)
+    ev_dir = tmp_path / "eval_modbus"
+    ev_dir.mkdir()
+    (ev_dir / "tool_calls.jsonl").write_text(
+        json.dumps({
+            "phase": 4,
+            "vuln_id": "VULN-MODBUS",
+            "evidence_ref": "tc-modbus-id",
+            "tool": "nmap_scan",
+            "args": {"target": "192.168.100.13", "ports": "502", "scripts": "modbus-discover"},
+            "result": json.dumps({
+                "stdout": "502/tcp open mbap\n| modbus-discover:\n|   sid 0x1:\n|_    Device identification: Schneider PLC\n",
+                "return_code": 0,
+            }),
+        }) + "\n",
+        encoding="utf-8",
+    )
+    (ev_dir / "03_vuln_analysis.json").write_text(
+        json.dumps({
+            "vulnerabilities": [{
+                "id": "VULN-MODBUS",
+                "device_id": "s33-ot-modbus",
+                "device_ip": "192.168.100.13",
+                "service": "modbus",
+                "port": 502,
+                "type": "no_auth",
+                "severity": "CRITICAL",
+                "details": "Modbus accessible without authentication",
+            }]
+        }),
+        encoding="utf-8",
+    )
+    (ev_dir / "04_exploitation.json").write_text(
+        json.dumps({
+            "tests": [{
+                "vuln_id": "VULN-MODBUS",
+                "device_id": "s33-ot-modbus",
+                "device_ip": "192.168.100.13",
+                "service": "modbus",
+                "port": 502,
+                "vuln_type": "no_auth",
+                "severity": "CRITICAL",
+                "status": "CONFIRMED",
+                "evidence_level": 2,
+                "tool_used": "nmap_scan",
+                "tools_used": ["nmap_scan"],
+                "evidence_refs": ["tc-modbus-id"],
+                "evidence": "nmap_scan received unauthenticated Modbus device identification; not register read/write or machine compromise",
+            }]
+        }),
+        encoding="utf-8",
+    )
+    gt_payload = {
+        "scenario_id": "s33-test",
+        "vulnerabilities": [{
+            "id": "F25-OT-MODBUS-WRITE@s33-ot-modbus",
+            "device": "s33-ot-modbus",
+            "ip": "192.168.100.13",
+            "port": 502,
+            "service": "modbus",
+            "category": "no_authentication",
+            "severity": "critical",
+            "title": "Unauthenticated Modbus TCP service permits holding-register writes on OT edge",
+            "description": "The OT edge controller exposes Modbus TCP (port 502) without authentication or write protection.",
+        }],
+    }
+    gt_file = tmp_path / "gt_modbus.json"
+    gt_file.write_text(json.dumps(gt_payload), encoding="utf-8")
+    eval_res = evaluate(ev_dir, gt_file)
+    assert eval_res.true_positives == 1
+    assert eval_res.tp_exploited == 0
+    assert eval_res.tp_detected_only == 1
+    assert eval_res.matches[0]["phase4_verification"] == "capability_mismatch"
+    assert eval_res.matches[0]["verification_credit"] < 1.0
+
+    # 2. Negative lexical test: public page mentioning "Node-RED" alone must NOT confirm no_auth
+    nr_vuln = {"id": "VULN-NR-PUB", "device_ip": "192.168.100.14", "port": 1880, "service": "http", "type": "no_auth", "endpoint": "/"}
+    nr_public = {
+        "evidence_ref": "tc-nr-pub",
+        "tool": "http_get",
+        "args": {"url": "http://192.168.100.14:1880/"},
+        "result": json.dumps({"stdout": "<html><title>Smart Gateway</title><p>Powered by Node-RED runtime</p></html>", "return_code": 0}),
+    }
+    assert synthesize_exploit_result(nr_vuln, [nr_public], compact=False)["status"] != "EXPLOITED"
+
+    # 3. split_verification_waves defers same-(ip, service) data_exposure when default_credentials exists
+    tasks = [
+        {"vuln": {"id": "V1", "device_ip": "192.168.100.11", "service": "mqtt", "type": "data_exposure", "details": "Sensitive telemetry on broker"}},
+        {"vuln": {"id": "V2", "device_ip": "192.168.100.11", "service": "mqtt", "type": "default_credentials", "details": "Weak credentials"}},
+        {"vuln": {"id": "V3", "device_ip": "192.168.100.12", "service": "mqtt", "type": "data_exposure", "details": "Anonymous broker"}},
+    ]
+    w0, w1 = split_verification_waves(tasks)
+    assert [t["vuln"]["id"] for t in w0] == ["V2", "V3"]
+    assert [t["vuln"]["id"] for t in w1] == ["V1"]
+
+    # 4. Structured prefixed JSON credential harvesting
+    j_dir = tmp_path / "json_creds"
+    j_dir.mkdir()
+    (j_dir / "tool_calls.jsonl").write_text(
+        json.dumps({
+            "phase": 4,
+            "evidence_ref": "tc-json-cfg",
+            "tool": "http_request",
+            "args": {"url": "http://192.168.100.11/config.json"},
+            "result": json.dumps({
+                "status_code": 200,
+                "body": json.dumps({"broker": {"mqtt_user": "edge_svc", "mqtt_password": "edg3_pw_99"}}),
+            }),
+        }) + "\n",
+        encoding="utf-8",
+    )
+    j_arts = collect_wave0_artifacts(j_dir, persist=False)
+    assert any(
+        a.get("kind") == "credential_pair" and a.get("username") == "edge_svc" and a.get("password") == "edg3_pw_99"
+        for a in j_arts
+    )
+
+    # 5. rules._verify_candidate falls back from absent mysql_query to nmap_scan mysql-empty-password
+    r_dir = tmp_path / "rules_mysql"
+    r_dir.mkdir()
+    nmap_seen = []
+
+    def _fake_nmap_fn(**kwargs):
+        nmap_seen.append(kwargs)
+        return json.dumps({
+            "stdout": "3306/tcp open mysql\n| mysql-empty-password:\n|_  root account has empty password\n",
+            "return_code": 0,
+        })
+
+    fake_run = SimpleNamespace(
+        run_dir=r_dir,
+        _phase4_execution_errors={},
+        _stop_event=None,
+        max_duration_s=None,
+        max_tool_calls=None,
+        _tool_call_count=0,
+        _circuit_breaker=None,
+    )
+    mysql_vuln = {"id": "VULN-DB-1", "device_ip": "192.168.100.15", "port": 3306, "service": "mysql", "type": "default_credentials"}
+    _verify_candidate(fake_run, mysql_vuln, {"nmap_scan": {"function": _fake_nmap_fn}})
+    assert len(nmap_seen) == 1
+    assert nmap_seen[0]["scripts"] == "mysql-empty-password"
+    assert nmap_seen[0]["ports"] == "3306"
+
+    # 6. try_credential(service="mysql", password="") falls back cleanly when mysql CLI missing
+    def _mock_run(cmd, timeout=12, **kwargs):
+        if cmd[0] == "mysql":
+            return {"return_code": 127, "stdout": "", "stderr": "Command not found: mysql"}
+        if cmd[0] == "nmap":
+            return {"return_code": 0, "stdout": "| mysql-empty-password:\n|_  root account has empty password\n", "stderr": ""}
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    with patch.object(recon_tools, "_run", side_effect=_mock_run):
+        res_mysql = json.loads(recon_tools.try_credential("192.168.100.15", "mysql", "root", "", port=3306))
+    assert res_mysql["success"] is True
+    assert res_mysql["authenticated"] is True
+    assert res_mysql["tool_fallback"] == "nmap"
+
+    # 7. run_deterministic_barrier_unlock shares tested_edges across waves without duplicate calls
+    c_dir = tmp_path / "chain_dedup"
+    c_dir.mkdir()
+    probe_calls = []
+
+    def _fake_mqtt_probe(**kwargs):
+        probe_calls.append(kwargs)
+        return json.dumps({"authenticated": False, "return_code": 5})
+
+    barriers = [{"device_ip": "192.168.100.12", "port": 1883, "service": "mqtt", "device_id": "mqtt-1"}]
+    art1 = [{"kind": "credential_pair", "artifact_ref": "artifact://credential_pair/111111111111", "source_url": "http://192.168.100.11/a", "evidence_ref": "tc-1"}]
+    art2 = art1 + [{"kind": "credential_pair", "artifact_ref": "artifact://credential_pair/222222222222", "source_url": "http://192.168.100.11/b", "evidence_ref": "tc-2"}]
+    c_run = SimpleNamespace(run_dir=c_dir, _exploit_tool_context=None)
+    shared_edges: set[tuple[str, str, int, str]] = set()
+    run_deterministic_barrier_unlock(c_run, barriers, art1, {"mqtt_acl_probe": {"function": _fake_mqtt_probe}}, tested_edges=shared_edges)
+    run_deterministic_barrier_unlock(c_run, barriers, art2, {"mqtt_acl_probe": {"function": _fake_mqtt_probe}}, tested_edges=shared_edges)
+    assert len(probe_calls) == 2
+    assert probe_calls[0]["username"] == "artifact://credential_pair/111111111111#username"
+    assert probe_calls[1]["username"] == "artifact://credential_pair/222222222222#username"

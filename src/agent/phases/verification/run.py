@@ -94,6 +94,15 @@ def _deduplicate_phase4_tests(tests: list[dict]) -> list[dict]:
                 + list(loser.get("tools_used") or [])
             )
         )
+        merged["merged_vuln_ids"] = list(
+            dict.fromkeys(
+                [str(winner.get("vuln_id") or "")]
+                + [str(v) for v in (winner.get("merged_vuln_ids") or [])]
+                + [str(loser.get("vuln_id") or "")]
+                + [str(v) for v in (loser.get("merged_vuln_ids") or [])]
+            )
+        )
+        merged["merged_vuln_ids"] = [v for v in merged["merged_vuln_ids"] if v]
         deduped[pos] = merged
 
     return deduped
@@ -277,6 +286,43 @@ class VerificationPhase:
             with hybrid_p4_lock:
                 hybrid_p4_decisions.append(entry)
 
+        web_surface_cache: dict[tuple[str, str], str] = {}
+        web_surface_lock = threading.Lock()
+
+        def _phase4_web_surface_note(dev_id: str, dev_ip: str) -> str:
+            """Load a compact V2-Surface digest from Phase 3 scan artifacts (0 extra probes)."""
+            from src.agent.phases.analysis.surface_web import (
+                extract_web_surface,
+                format_web_surface_digest,
+                surface_mode_enabled,
+            )
+            if not surface_mode_enabled() or not dev_id or not dev_ip:
+                return ""
+            cache_key = (dev_id, dev_ip)
+            with web_surface_lock:
+                if cache_key in web_surface_cache:
+                    return web_surface_cache[cache_key]
+            note = ""
+            scan_path = self.run_dir / "03_scans" / f"{dev_id}.json"
+            if scan_path.is_file():
+                try:
+                    raw_scan = json.loads(scan_path.read_text(encoding="utf-8"))
+                    if isinstance(raw_scan, dict):
+                        scan_results = (
+                            raw_scan.get("scan_results")
+                            if isinstance(raw_scan.get("scan_results"), dict)
+                            else raw_scan
+                        )
+                        digest = extract_web_surface(scan_results, str(dev_ip))
+                        rendered = format_web_surface_digest(digest, max_chars=900)
+                        if rendered:
+                            note = "\n\n" + rendered
+                except (OSError, ValueError):
+                    note = ""
+            with web_surface_lock:
+                web_surface_cache[cache_key] = note
+            return note
+
         def _run_single_exploit(task: dict):
             vuln = task["vuln"]
             category = task["category"]
@@ -316,7 +362,13 @@ class VerificationPhase:
             variables["port"] = str(port) if port else "0"
             variables["vuln_details"] = details
             shared_note = format_shared_artifacts_note(shared_wave_artifacts) if shared_wave_artifacts else ""
-            variables["vuln_evidence"] = evidence[:500] + shared_note
+            surface_note = (
+                _phase4_web_surface_note(str(device_id), str(device_ip))
+                if service_key in {"http", "https", "web"}
+                and str(vuln_type).strip().casefold() in {"broken_access_control", "path_traversal", "data_exposure", "no_auth"}
+                else ""
+            )
+            variables["vuln_evidence"] = evidence[:500] + surface_note + shared_note
             variables["exploit_instructions"] = instructions
             variables["required_verification"] = json.dumps(requirement, ensure_ascii=False)
             variables["expected_deliverable"] = deliverable_file
@@ -1008,12 +1060,26 @@ class VerificationPhase:
         # + deterministic AuthBarrier unlock (e.g. mqtt_acl_probe with harvested credentials)
         # at 0 LLM tokens, strictly O1-firewall-mediated and O2-proof-gated.
         self._chain_verified_tests = []
+        chain_tested_edges: set[tuple[str, str, int, str]] = set()
+        chain_seen_ids: set[str] = set()
+        harvest_wrapped: dict[str, dict] = {}
+        barriers: list[dict] = []
         from src.agent.phases.verification.artifact_chaining import (
             chaining_mode_enabled,
             collect_auth_barriers,
             harvest_confirmed_footholds,
             run_deterministic_barrier_unlock,
         )
+
+        def _append_chain_entries(entries: list[dict]) -> None:
+            for item in entries:
+                cid = str(item.get("vuln_id") or "")
+                if cid and cid in chain_seen_ids:
+                    continue
+                if cid:
+                    chain_seen_ids.add(cid)
+                self._chain_verified_tests.append(item)
+
         if chaining_mode_enabled() and not _stop_requested():
             # _resolve_tools(config) already returns wrap_tool()-wrapped tool dicts;
             # never double-wrap them (double-wrapping logs resolved secrets in the inner wrapper).
@@ -1030,12 +1096,15 @@ class VerificationPhase:
             )
             _refresh_shared_artifacts()
             barriers = collect_auth_barriers(self.run_dir, all_vulns)
-            self._chain_verified_tests = run_deterministic_barrier_unlock(
-                self,
-                barriers,
-                list(shared_wave_artifacts),
-                harvest_wrapped,
-                stop_requested=_stop_requested,
+            _append_chain_entries(
+                run_deterministic_barrier_unlock(
+                    self,
+                    barriers,
+                    list(shared_wave_artifacts),
+                    harvest_wrapped,
+                    stop_requested=_stop_requested,
+                    tested_edges=chain_tested_edges,
+                )
             )
 
         def _task_is_confirmed(task: dict) -> bool:
@@ -1064,6 +1133,19 @@ class VerificationPhase:
             waves_executed += 1
             _execute_wave(remaining_dependent)
             new_artifacts = _refresh_shared_artifacts()
+            if new_artifacts > 0 and chaining_mode_enabled() and not _stop_requested():
+                barriers = collect_auth_barriers(self.run_dir, all_vulns)
+                if barriers and harvest_wrapped:
+                    _append_chain_entries(
+                        run_deterministic_barrier_unlock(
+                            self,
+                            barriers,
+                            list(shared_wave_artifacts),
+                            harvest_wrapped,
+                            stop_requested=_stop_requested,
+                            tested_edges=chain_tested_edges,
+                        )
+                    )
             remaining_dependent = [t for t in remaining_dependent if not _task_is_confirmed(t)]
             if new_artifacts == 0:
                 # Fixed point reached: no new runner-verified artifacts produced

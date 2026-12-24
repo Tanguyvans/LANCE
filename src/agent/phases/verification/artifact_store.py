@@ -128,15 +128,93 @@ def is_wave1_dependent_task(task: Mapping) -> bool:
 
 
 def split_verification_waves(tasks: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Partition Phase 4 tasks into Wave 0 (producers/independent) and Wave 1+ (dependent)."""
+    """Partition Phase 4 tasks into Wave 0 (producers/independent) and Wave 1+ (dependent).
+
+    Any ``data_exposure`` / ``broken_access_control`` / ``privilege_escalation`` task
+    targeting the same ``(device_ip, service)`` as a ``default_credentials`` producer
+    is deferred to Wave 1 so it receives verified credential handles harvested in Wave 0.
+    """
+    cred_producer_targets: set[tuple[str, str]] = set()
+    for task in tasks:
+        vuln = task.get("vuln") if isinstance(task, Mapping) else None
+        if not isinstance(vuln, Mapping):
+            continue
+        vtype = str(vuln.get("type") or "").strip().lower()
+        if vtype == "default_credentials":
+            ip = str(vuln.get("device_ip") or "").strip()
+            svc = str(vuln.get("service") or "").strip().lower()
+            if ip and svc:
+                cred_producer_targets.add((ip, svc))
+
     wave0: list[dict] = []
     wave1: list[dict] = []
     for task in tasks:
         if is_wave1_dependent_task(task):
             wave1.append(task)
-        else:
-            wave0.append(task)
+            continue
+        vuln = task.get("vuln") if isinstance(task, Mapping) else None
+        if isinstance(vuln, Mapping) and cred_producer_targets:
+            vtype = str(vuln.get("type") or "").strip().lower()
+            ip = str(vuln.get("device_ip") or "").strip()
+            svc = str(vuln.get("service") or "").strip().lower()
+            if (
+                vtype in {"data_exposure", "broken_access_control", "privilege_escalation"}
+                and (ip, svc) in cred_producer_targets
+            ):
+                wave1.append(task)
+                continue
+        wave0.append(task)
     return wave0, wave1
+
+
+def _walk_json_credentials(
+    obj: Any,
+    *,
+    depth: int = 0,
+    out: list[tuple[str, str]] | None = None,
+) -> list[tuple[str, str]]:
+    """Recursively collect structured ``(username, password)`` pairs from parsed JSON objects.
+
+    Supports both plain keys (``user``/``username`` + ``pass``/``password``/``passwd``/``secret``)
+    and matching prefixed keys (e.g. ``mqtt_user`` + ``mqtt_password``, ``db_username`` + ``db_pass``).
+    """
+    pairs = out if out is not None else []
+    if depth > 4:
+        return pairs
+    if isinstance(obj, Mapping):
+        str_items: dict[str, str] = {}
+        for k, v in obj.items():
+            if isinstance(v, str) and v.strip():
+                str_items[str(k or "").strip().casefold()] = v.strip()
+            elif isinstance(v, (Mapping, list)):
+                _walk_json_credentials(v, depth=depth + 1, out=pairs)
+        for k_low, u_val in str_items.items():
+            p_val = ""
+            if k_low in {"user", "username", "login"}:
+                for pk in ("password", "pass", "passwd", "secret"):
+                    if pk in str_items:
+                        p_val = str_items[pk]
+                        break
+            elif k_low.endswith(("_user", "_username")):
+                prefix = k_low.rsplit("_", 1)[0]
+                for suf in ("_password", "_pass", "_passwd", "_secret"):
+                    if f"{prefix}{suf}" in str_items:
+                        p_val = str_items[f"{prefix}{suf}"]
+                        break
+            if (
+                u_val and p_val
+                and len(u_val) <= 64 and len(p_val) <= 128
+                and not any(ch.isspace() for ch in u_val)
+                and not any(ch.isspace() for ch in p_val)
+                and u_val.casefold() not in _SECRET_VALUE_NOISE
+                and p_val.casefold() not in _SECRET_VALUE_NOISE
+            ):
+                pairs.append((u_val, p_val))
+    elif isinstance(obj, list):
+        for item in obj[:64]:
+            if isinstance(item, (Mapping, list)):
+                _walk_json_credentials(item, depth=depth + 1, out=pairs)
+    return pairs
 
 
 def _walk_json_secrets(
@@ -294,7 +372,7 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                 })
         return found
 
-    # 1. Recursive JSON secret/token & PEM extraction
+    # 1. Recursive JSON secret/token, credential pair & PEM extraction
     json_pems: list[tuple[str, str]] = []
     if text.strip().startswith(("{", "[")):
         try:
@@ -309,6 +387,18 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                     "evidence_ref": ev_ref,
                     "value": val,
                     "excerpt": f"{key_name}={val[:100]}",
+                })
+            for u_val, p_val in _walk_json_credentials(inner):
+                pair = f"{u_val}:{p_val}"
+                found.append({
+                    "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                    "kind": "credential_pair",
+                    "source_url": url,
+                    "evidence_ref": ev_ref,
+                    "value": pair,
+                    "username": u_val,
+                    "password": p_val,
+                    "excerpt": f"{u_val}:<redacted>",
                 })
         except ValueError:
             pass

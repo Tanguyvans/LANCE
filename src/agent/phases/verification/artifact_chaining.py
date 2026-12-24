@@ -281,6 +281,7 @@ def run_deterministic_barrier_unlock(
     tools_by_name: Mapping[str, dict[str, Any]],
     *,
     stop_requested: Callable[[], bool] | None = None,
+    tested_edges: set[tuple[str, str, int, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Pair harvested credential handles with compatible AuthBarriers (0 LLM tokens, strict O2)."""
     if not barriers or not artifacts or "mqtt_acl_probe" not in tools_by_name:
@@ -297,7 +298,8 @@ def run_deterministic_barrier_unlock(
     if not cred_artifacts:
         return []
 
-    tested_edges: set[tuple[str, str, int, str]] = set()
+    if tested_edges is None:
+        tested_edges = set()
     confirmed_entries: list[dict[str, Any]] = []
     checks_run = 0
 

@@ -821,3 +821,70 @@ def test_netmon_trust_root_precedence_tamper_zvs_and_daemon_ingest(tmp_path: Pat
     bad_sum = verify_netmon_attestations(run_bad_import, public_key_pem=daemon_pub)
     assert bad_sum["verified"] == 0 and bad_sum["failed"] == 1
     assert bad_sum["results"][0]["reason"] == "pcap_sha256_mismatch"
+
+
+def test_netmon_fail_closed_unreadable_env_key_file_and_corrupt_daemon_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Micro-P0 fail-closed NetMon regressions:
+    1. When LANCE_NETMON_PUBLIC_KEY_FILE is set to a missing/unreadable file,
+       _resolve_netmon_public_key returns None and verify_netmon_attestations fails closed
+       even when local netmon_pubkey.pem and embedded entry['public_key_pem'] are present.
+    2. When daemon_dir/netmon_attestations.json exists with malformed JSON,
+       ingest_daemon_attestations records daemon_ingest_rejected >= 1 and persists a
+       failure entry so verify_netmon_attestations fails closed.
+    """
+    from src.agent.reporting.compliance_bundle import (
+        _resolve_netmon_public_key,
+        verify_netmon_attestations,
+    )
+    from src.netmon.pcap_attestation import PcapAttestationWriter
+
+    priv, pub = generate_ed25519_keypair()
+
+    # 1. Explicit LANCE_NETMON_PUBLIC_KEY_FILE pointing to missing file MUST fail closed
+    run_dir = tmp_path / "run_missing_env_keyfile"
+    run_dir.mkdir()
+    _seed_run_dir(run_dir, evidence_ref="tc-env-keyfile")
+    pcap = run_dir / "netmon_pcaps" / "tc-env-keyfile.pcapng"
+    w = PcapAttestationWriter(
+        pcap,
+        evidence_ref="tc-env-keyfile",
+        run_id="env-keyfile",
+        priv_pem=priv,
+        capture_source="wire_proxy",
+    )
+    w.record_packet(
+        src_ip="127.0.0.1", src_port=50000, dst_ip="10.42.10.20", dst_port=502, proto="tcp", payload=b"ok"
+    )
+    att = w.finalize()
+    att["public_key_pem"] = pub.decode("utf-8")
+    (run_dir / "netmon_pubkey.pem").write_bytes(pub)
+    (run_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "env-keyfile", "public_key_pem": pub.decode("utf-8"), "attestations": [att]}),
+        encoding="utf-8",
+    )
+
+    monkeypatch.delenv("LANCE_NETMON_PUBLIC_KEY", raising=False)
+    monkeypatch.setenv("LANCE_NETMON_PUBLIC_KEY_FILE", str(tmp_path / "nonexistent_trust_root.pem"))
+    assert _resolve_netmon_public_key(run_dir, file_pub_pem=pub) is None
+    v_missing = verify_netmon_attestations(run_dir)
+    assert v_missing["verified"] == 0
+    assert v_missing["failed"] == 1
+    assert v_missing["results"][0]["reason"] == "missing_netmon_public_key"
+
+    # 2. Malformed daemon_dir/netmon_attestations.json fails closed instead of silent 0
+    monkeypatch.delenv("LANCE_NETMON_PUBLIC_KEY_FILE", raising=False)
+    corrupt_daemon_dir = tmp_path / "daemon_corrupt"
+    corrupt_daemon_dir.mkdir()
+    (corrupt_daemon_dir / "netmon_pubkey.pem").write_bytes(pub)
+    (corrupt_daemon_dir / "netmon_attestations.json").write_text("{corrupt json", encoding="utf-8")
+
+    ingest_dir = tmp_path / "run_corrupt_ingest"
+    session = NetMonSession(ingest_dir, run_id="corrupt-ingest")
+    imported = session.ingest_daemon_attestations(corrupt_daemon_dir, daemon_pubkey_pem=pub)
+    assert imported == 0
+    assert session.daemon_ingest_rejected >= 1
+    v_corrupt = verify_netmon_attestations(ingest_dir, public_key_pem=pub)
+    assert v_corrupt["verified"] == 0
+    assert v_corrupt["failed"] >= 1

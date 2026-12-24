@@ -100,6 +100,20 @@ def _verify_candidate(run, vuln, tools):
     identifier = vuln["id"]
     plan = _phase4_verification_plan(vuln, compact=False)
     name, args = plan.get("tool"), plan.get("args_hint")
+    if (
+        name == "mysql_query"
+        and not callable(tools.get("mysql_query", {}).get("function"))
+        and isinstance(args, dict)
+        and args.get("host")
+        and callable(tools.get("nmap_scan", {}).get("function"))
+    ):
+        name = "nmap_scan"
+        args = {
+            "target": str(args["host"]),
+            "ports": str(args.get("port") or 3306),
+            "scripts": "mysql-empty-password",
+            "skip_discovery": True,
+        }
     if plan.get("plan_error") or not args or not callable(tools.get(name, {}).get("function")):
         run._phase4_execution_errors[identifier] = [{
             "stage": "rules_plan", "kind": "unsupported",

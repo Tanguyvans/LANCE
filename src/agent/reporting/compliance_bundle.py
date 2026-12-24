@@ -182,11 +182,14 @@ def _resolve_netmon_public_key(
             candidate = env_key
         else:
             env_file = (os.environ.get("LANCE_NETMON_PUBLIC_KEY_FILE") or "").strip()
-            if env_file and Path(env_file).is_file():
+            if env_file:
+                # Fail-closed: an explicitly configured external trust-root file
+                # must never silently fall back to local run-dir or JSON keys.
                 try:
-                    candidate = Path(env_file).read_bytes()
+                    raw = Path(env_file).read_bytes()
                 except OSError:
-                    candidate = None
+                    return None
+                return bytes(raw) if raw.strip() else None
     if not candidate:
         pubkey_file = root / "netmon_pubkey.pem"
         if pubkey_file.is_file():
@@ -270,6 +273,11 @@ def verify_netmon_attestations(
     from src.netmon.pcap_attestation import verify_pcap_attestation
 
     default_pub_pem = _resolve_netmon_public_key(root, public_key_pem, file_pub_pem)
+    external_trust_root_configured = (
+        public_key_pem is not None
+        or bool((os.environ.get("LANCE_NETMON_PUBLIC_KEY") or "").strip())
+        or bool((os.environ.get("LANCE_NETMON_PUBLIC_KEY_FILE") or "").strip())
+    )
     verified = 0
     wire_verified = 0
     synthetic_receipts = 0
@@ -291,7 +299,7 @@ def verify_netmon_attestations(
         entry_pub = entry.get("public_key_pem")
         if default_pub_pem is not None:
             pub_bytes = default_pub_pem
-        elif public_key_pem is not None:
+        elif external_trust_root_configured:
             pub_bytes = None
         elif entry_pub:
             pub_bytes = entry_pub.encode("utf-8") if isinstance(entry_pub, str) else bytes(entry_pub)

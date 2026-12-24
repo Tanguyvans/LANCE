@@ -762,6 +762,32 @@ def try_credential(ip: str, service: str, user: str, password: str, port: int | 
                f"-u{user}", password_arg, "--connect-timeout=5", "-N",
                "-e", "SELECT CURRENT_USER();"]
         result = _run(cmd, timeout=12)
+        if (
+            not password
+            and (result["return_code"] == 127 or "command not found" in result["stderr"].lower())
+        ):
+            nmap_res = _run(
+                ["nmap", "-Pn", "-p", str(p), "--script=mysql-empty-password", ip],
+                timeout=15,
+            )
+            nmap_out = nmap_res["stdout"]
+            nmap_low = nmap_out.lower()
+            empty_ok = (
+                nmap_res["return_code"] == 0
+                and (
+                    f"{user.lower()} account has empty password" in nmap_low
+                    or (user.lower() == "root" and "root account has empty password" in nmap_low)
+                )
+            )
+            return json.dumps({
+                "success": empty_ok,
+                "authenticated": empty_ok,
+                "service": "mysql",
+                "port": p,
+                "tool_fallback": "nmap",
+                "stdout": nmap_out[:400],
+                "stderr": nmap_res["stderr"][:100],
+            })
         success = (result["return_code"] == 0 and "ERROR" not in result["stderr"]
                    and bool(result["stdout"].strip()))
         return json.dumps({"success": success, "authenticated": success, "service": "mysql", "port": p,

@@ -156,18 +156,41 @@ class NetMonSession:
         att_file = src_dir / "netmon_attestations.json"
         if not att_file.is_file():
             return 0
+
+        def _record_malformed_ingest(reason: str, pub_override: bytes | None = None) -> int:
+            malformed = {
+                "receipt": {
+                    "evidence_ref": f"daemon_ingest_error:{reason}",
+                    "pcap_file": "",
+                    "capture_source": "wire_proxy",
+                },
+                "signature": "",
+                "error": reason,
+            }
+            with self._lock:
+                self._attestations.append(malformed)
+                if pub_override:
+                    self._pub_pem = pub_override
+                    self.pubkey_path.write_bytes(pub_override)
+                self._persist_attestations_locked()
+            self.daemon_ingest_rejected = max(1, int(getattr(self, "daemon_ingest_rejected", 0)))
+            return 0
+
         pub_bytes = daemon_pubkey_pem
         if pub_bytes is None and (src_dir / "netmon_pubkey.pem").is_file():
-            pub_bytes = (src_dir / "netmon_pubkey.pem").read_bytes()
+            try:
+                pub_bytes = (src_dir / "netmon_pubkey.pem").read_bytes()
+            except OSError:
+                pub_bytes = None
         if not pub_bytes:
-            return 0
+            return _record_malformed_ingest("missing_daemon_public_key")
         try:
             loaded = json.loads(att_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return 0
+            return _record_malformed_ingest("malformed_daemon_attestations_json", pub_bytes)
         entries = loaded.get("attestations") if isinstance(loaded, dict) else loaded
         if not isinstance(entries, list):
-            return 0
+            return _record_malformed_ingest("invalid_daemon_attestations_schema", pub_bytes)
 
         self.pcap_dir.mkdir(parents=True, exist_ok=True)
         imported = 0
