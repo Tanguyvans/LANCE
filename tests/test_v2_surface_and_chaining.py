@@ -833,3 +833,72 @@ def test_micro_p0_and_option2_chaining_surface_mysql_fallbacks(tmp_path, monkeyp
     assert len(probe_calls) == 2
     assert probe_calls[0]["username"] == "artifact://credential_pair/111111111111#username"
     assert probe_calls[1]["username"] == "artifact://credential_pair/222222222222#username"
+
+    # 8. mqtt_listen rc=27 with captured payload harvests credential_pair (empty rc=27 does NOT)
+    m27_dir = tmp_path / "mqtt_rc27"
+    m27_dir.mkdir()
+    (m27_dir / "tool_calls.jsonl").write_text(
+        "\n".join([
+            json.dumps({
+                "phase": 4,
+                "evidence_ref": "tc-m27-ok",
+                "tool": "mqtt_listen",
+                "args": {"broker": "192.168.100.11", "port": 1883, "username": "test", "password": "test"},
+                "result": json.dumps({"stdout": '{"topic":"smartcity/telemetry","payload":"ok"}', "return_code": 27}),
+            }),
+            json.dumps({
+                "phase": 4,
+                "evidence_ref": "tc-m27-empty",
+                "tool": "mqtt_listen",
+                "args": {"broker": "192.168.100.11", "port": 1883, "username": "empty_u", "password": "empty_p"},
+                "result": json.dumps({"stdout": "", "return_code": 27}),
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    m27_arts = collect_wave0_artifacts(m27_dir, persist=False)
+    m27_pairs = {(a.get("username"), a.get("password")) for a in m27_arts if a.get("kind") == "credential_pair"}
+    assert ("test", "test") in m27_pairs
+    assert ("empty_u", "empty_p") not in m27_pairs
+
+    # 9. try_credential(service="mysql", tool_fallback="nmap") confirms default_credentials
+    tc_mysql_vuln = {"id": "VULN-MYSQL-TC", "device_ip": "192.168.100.15", "port": 3306, "service": "mysql", "type": "default_credentials"}
+    tc_mysql_rec = {
+        "evidence_ref": "tc-mysql-nmap",
+        "tool": "try_credential",
+        "args": {"ip": "192.168.100.15", "service": "mysql", "user": "root", "password": ""},
+        "result": json.dumps({
+            "success": True,
+            "authenticated": True,
+            "service": "mysql",
+            "port": 3306,
+            "tool_fallback": "nmap",
+            "stdout": "3306/tcp open mysql\n| mysql-empty-password:\n|_  root account has empty password\n",
+        }),
+    }
+    assert synthesize_exploit_result(tc_mysql_vuln, [tc_mysql_rec], compact=False)["status"] == "EXPLOITED"
+
+    # 10. _proxy_bypass_confirmation rejects HTML login forms (e.g. OpenWrt LuCI luci_password)
+    luci_vuln = {"id": "VULN-LUCI-FP", "device_ip": "192.168.100.1", "port": 80, "service": "http", "type": "broken_access_control", "endpoint": "/cgi-bin/luci/admin/network"}
+    luci_rec = {
+        "evidence_ref": "tc-luci-login",
+        "tool": "http_request",
+        "args": {"url": "http://192.168.100.1/cgi-bin/luci/admin/network", "method": "GET", "headers": {"X-Forwarded-For": "127.0.0.1"}},
+        "result": json.dumps({
+            "status_code": 200,
+            "body": '<html><title>OpenWrt - LuCI</title><form><input name="luci_username"><input type="password" name="luci_password"></form></html>',
+        }),
+    }
+    assert synthesize_exploit_result(luci_vuln, [luci_rec], compact=False)["status"] != "EXPLOITED"
+    # Authenticated Cookie + X-Forwarded-For cannot confirm an unauthenticated proxy bypass
+    luci_authed = {
+        "evidence_ref": "tc-luci-cookie",
+        "tool": "http_request",
+        "args": {
+            "url": "http://192.168.100.1/cgi-bin/luci/admin/network",
+            "method": "GET",
+            "headers": {"Cookie": "sysauth_http=abc123", "X-Forwarded-For": "127.0.0.1"},
+        },
+        "result": json.dumps({"status_code": 200, "body": "<html>admin dashboard config password=secret</html>"}),
+    }
+    assert synthesize_exploit_result(luci_vuln, [luci_authed], compact=False)["status"] != "EXPLOITED"

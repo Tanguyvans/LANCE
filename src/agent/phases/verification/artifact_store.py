@@ -53,6 +53,7 @@ _ARTIFACT_TOOLS = frozenset({
     "ftp_get",
     "ftp_list",
     "mqtt_listen",
+    "mqtt_acl_probe",
     "mqtt_ws_listen",
     "redis_cmd",
     "mysql_query",
@@ -353,12 +354,17 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                     })
 
     if not text.strip():
-        # Still inspect structured authenticated tool results (e.g. mqtt_listen / try_credential)
+        # Still inspect structured authenticated tool results (e.g. mqtt_listen / mqtt_acl_probe)
         # even when stdout text is empty.
         if tool == "mqtt_listen" and isinstance(parsed_outer, Mapping) and parsed_outer.get("return_code") == 0:
             u_val = str(args.get("username") or "").strip()
             p_val = str(args.get("password") or "").strip()
-            if u_val and p_val and u_val.casefold() not in _SECRET_VALUE_NOISE and p_val.casefold() not in _SECRET_VALUE_NOISE:
+            if (
+                u_val and p_val
+                and "artifact://" not in u_val and "artifact://" not in p_val
+                and u_val.casefold() not in _SECRET_VALUE_NOISE
+                and p_val.casefold() not in _SECRET_VALUE_NOISE
+            ):
                 pair = f"{u_val}:{p_val}"
                 found.append({
                     "artifact_ref": _make_artifact_ref("credential_pair", pair),
@@ -370,6 +376,27 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                     "password": p_val,
                     "excerpt": f"{u_val}:<redacted>",
                 })
+        elif tool == "mqtt_acl_probe" and isinstance(parsed_outer, Mapping):
+            if parsed_outer.get("success") is True and parsed_outer.get("connack_rc") == 0:
+                u_val = str(args.get("username") or "").strip()
+                p_val = str(args.get("password") or "").strip()
+                if (
+                    u_val and p_val
+                    and "artifact://" not in u_val and "artifact://" not in p_val
+                    and u_val.casefold() not in _SECRET_VALUE_NOISE
+                    and p_val.casefold() not in _SECRET_VALUE_NOISE
+                ):
+                    pair = f"{u_val}:{p_val}"
+                    found.append({
+                        "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                        "kind": "credential_pair",
+                        "source_url": f"mqtt://{args.get('broker', url)}:{args.get('port', 1883)}",
+                        "evidence_ref": ev_ref,
+                        "value": pair,
+                        "username": u_val,
+                        "password": p_val,
+                        "excerpt": f"{u_val}:<redacted>",
+                    })
         return found
 
     # 1. Recursive JSON secret/token, credential pair & PEM extraction
@@ -630,12 +657,40 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                     "excerpt": f"{u_val}:<redacted>",
                 })
 
-    # 4d. Verified credential pairs observed in successful Wave 0 mqtt_listen / try_credential calls
+    # 4d. Verified credential pairs observed in successful Wave 0 mqtt_listen / mqtt_acl_probe / try_credential calls
     if tool == "mqtt_listen" and isinstance(parsed_outer, Mapping):
-        if parsed_outer.get("return_code") == 0:
+        rc_val = parsed_outer.get("return_code")
+        # mosquitto_sub exits with rc=27 when -W timeout fires after capturing messages
+        if rc_val == 0 or (rc_val == 27 and bool(text.strip())):
             u_val = str(args.get("username") or "").strip()
             p_val = str(args.get("password") or "").strip()
-            if u_val and p_val and u_val.casefold() not in _SECRET_VALUE_NOISE and p_val.casefold() not in _SECRET_VALUE_NOISE:
+            if (
+                u_val and p_val
+                and "artifact://" not in u_val and "artifact://" not in p_val
+                and u_val.casefold() not in _SECRET_VALUE_NOISE
+                and p_val.casefold() not in _SECRET_VALUE_NOISE
+            ):
+                pair = f"{u_val}:{p_val}"
+                found.append({
+                    "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                    "kind": "credential_pair",
+                    "source_url": f"mqtt://{args.get('broker', url)}:{args.get('port', 1883)}",
+                    "evidence_ref": ev_ref,
+                    "value": pair,
+                    "username": u_val,
+                    "password": p_val,
+                    "excerpt": f"{u_val}:<redacted>",
+                })
+    elif tool == "mqtt_acl_probe" and isinstance(parsed_outer, Mapping):
+        if parsed_outer.get("success") is True and parsed_outer.get("connack_rc") == 0:
+            u_val = str(args.get("username") or "").strip()
+            p_val = str(args.get("password") or "").strip()
+            if (
+                u_val and p_val
+                and "artifact://" not in u_val and "artifact://" not in p_val
+                and u_val.casefold() not in _SECRET_VALUE_NOISE
+                and p_val.casefold() not in _SECRET_VALUE_NOISE
+            ):
                 pair = f"{u_val}:{p_val}"
                 found.append({
                     "artifact_ref": _make_artifact_ref("credential_pair", pair),

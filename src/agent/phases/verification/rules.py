@@ -105,15 +105,24 @@ def _verify_candidate(run, vuln, tools):
         and not callable(tools.get("mysql_query", {}).get("function"))
         and isinstance(args, dict)
         and args.get("host")
-        and callable(tools.get("nmap_scan", {}).get("function"))
     ):
-        name = "nmap_scan"
-        args = {
-            "target": str(args["host"]),
-            "ports": str(args.get("port") or 3306),
-            "scripts": "mysql-empty-password",
-            "skip_discovery": True,
-        }
+        if callable(tools.get("try_credential", {}).get("function")):
+            name = "try_credential"
+            args = {
+                "ip": str(args["host"]),
+                "service": "mysql",
+                "user": str(args.get("user") or "root"),
+                "password": "",
+                "port": int(args.get("port") or 3306),
+            }
+        elif callable(tools.get("nmap_scan", {}).get("function")):
+            name = "nmap_scan"
+            args = {
+                "target": str(args["host"]),
+                "ports": str(args.get("port") or 3306),
+                "scripts": "mysql-empty-password",
+                "skip_discovery": True,
+            }
     if plan.get("plan_error") or not args or not callable(tools.get(name, {}).get("function")):
         run._phase4_execution_errors[identifier] = [{
             "stage": "rules_plan", "kind": "unsupported",
