@@ -236,7 +236,8 @@ def test_v1_mqtt_acl_probe_validation_strict_o2():
     assert v_msg["evidence_level"] == 3
     assert v_msg["proof_class"] == ProofClass.DIRECT_EXTRACTED_IMPACT.value
 
-    # 2. Anonymous denied (rc=5) + non-admin granted SUBACK 0 on '#' -> AUTHENTICATED_AUTHZ_BYPASS (L2)
+    # 2. Quiet SUBACK 0 with 0 received messages MUST remain FAILED / EMPTY_QUIET_CHANNEL
+    #    (Mosquitto v3.1.1 returns SUBACK 0 even on ACL-denied topics; prevents false positives on hardened brokers!)
     rec_suback = {
         "evidence_ref": "tc-mqtt-2",
         "tool": "mqtt_acl_probe",
@@ -251,9 +252,8 @@ def test_v1_mqtt_acl_probe_validation_strict_o2():
         }),
     }
     v_sub = synthesize_exploit_result(vuln, [rec_suback])
-    assert v_sub["status"] == "EXPLOITED"
-    assert v_sub["evidence_level"] == 2
-    assert v_sub["proof_class"] == ProofClass.AUTHENTICATED_AUTHZ_BYPASS.value
+    assert v_sub["status"] == "FAILED"
+    assert FailureCode.EMPTY_QUIET_CHANNEL.value in v_sub["failure_codes"]
 
     # 3. SUBACK 0x80 (128) denied -> FAILED with ACL_DENIED (0 FP)
     rec_denied = {

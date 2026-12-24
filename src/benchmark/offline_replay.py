@@ -452,9 +452,23 @@ def replay_phase4_qualification(
         vid = str(test.get("vuln_id") or "").strip()
         vuln = vulns_by_id.get(vid)
         if vuln is None:
-            if include_projected_tests:
-                projected_tests.append(deepcopy(test))
-            continue
+            if str(test.get("origin") or "").strip().lower() == "artifact_chain":
+                vuln = {
+                    "id": vid,
+                    "device_id": test.get("device_id") or "",
+                    "device_ip": test.get("device_ip") or "",
+                    "type": test.get("vuln_type") or test.get("type") or "",
+                    "severity": test.get("severity") or "HIGH",
+                    "service": test.get("service") or "",
+                    "port": test.get("port"),
+                    "protocol": test.get("protocol") or "tcp",
+                    "endpoint": test.get("endpoint") or "",
+                    "details": test.get("description") or "",
+                }
+            else:
+                if include_projected_tests:
+                    projected_tests.append(deepcopy(test))
+                continue
         records = records_by_vuln.get(vid, [])
         replayed_count += 1
         if records:

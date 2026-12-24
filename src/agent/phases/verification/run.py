@@ -1008,15 +1008,12 @@ class VerificationPhase:
             run_deterministic_barrier_unlock,
         )
         if chaining_mode_enabled() and not _stop_requested():
-            harvest_tools_by_name = {
+            # _resolve_tools(config) already returns wrap_tool()-wrapped tool dicts;
+            # never double-wrap them (double-wrapping logs resolved secrets in the inner wrapper).
+            harvest_wrapped = {
                 t["name"]: t
                 for t in self._resolve_tools(config)
-                if isinstance(t, dict) and t.get("name")
-            }
-            harvest_wrapped = {
-                tname: self._wrap_tool(tdef, phase=4, agent="exploit_agent", decision_source="rules")
-                for tname, tdef in harvest_tools_by_name.items()
-                if tname in {"redis_cmd", "mqtt_acl_probe"}
+                if isinstance(t, dict) and t.get("name") in {"redis_cmd", "mqtt_acl_probe"}
             }
             harvest_confirmed_footholds(
                 self,
