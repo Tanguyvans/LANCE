@@ -2020,12 +2020,15 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
                 ),
             }
             finding["traceable_evidence"] = False
-            finding["_report_eligible"] = bool(p3) and is_verified_report_finding(t)
+            is_chain_entry = str(t.get("origin") or "").strip().lower() == "artifact_chain"
+            finding["_report_eligible"] = (bool(p3) or is_chain_entry) and is_verified_report_finding(t)
             if finding["_report_eligible"]:
-                # The report describes the canonical Phase 3 identity, not a
-                # different target/type improvised in the verification output.
+                # The report describes the canonical Phase 3 identity (or the
+                # O2-verified deterministic artifact-chain entry when no P3
+                # candidate existed for a hardened barrier).
+                base_report = p3 if isinstance(p3, dict) else finding
                 finding["_report_finding"] = {
-                    **p3,
+                    **base_report,
                     **{key: finding[key] for key in (
                         "status", "evidence", "tool_used", "tools_used",
                         "evidence_refs", "data_extracted", "phase4_verification",

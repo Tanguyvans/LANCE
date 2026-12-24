@@ -997,6 +997,43 @@ class VerificationPhase:
         _refresh_shared_artifacts()
         _execute_wave(wave0_tasks)
 
+        # V2-GraphDet: read-only harvest on confirmed Wave 0 storage footholds (e.g. Redis)
+        # + deterministic AuthBarrier unlock (e.g. mqtt_acl_probe with harvested credentials)
+        # at 0 LLM tokens, strictly O1-firewall-mediated and O2-proof-gated.
+        self._chain_verified_tests = []
+        from src.agent.phases.verification.artifact_chaining import (
+            chaining_mode_enabled,
+            collect_auth_barriers,
+            harvest_confirmed_footholds,
+            run_deterministic_barrier_unlock,
+        )
+        if chaining_mode_enabled() and not _stop_requested():
+            harvest_tools_by_name = {
+                t["name"]: t
+                for t in self._resolve_tools(config)
+                if isinstance(t, dict) and t.get("name")
+            }
+            harvest_wrapped = {
+                tname: self._wrap_tool(tdef, phase=4, agent="exploit_agent", decision_source="rules")
+                for tname, tdef in harvest_tools_by_name.items()
+                if tname in {"redis_cmd", "mqtt_acl_probe"}
+            }
+            harvest_confirmed_footholds(
+                self,
+                all_vulns,
+                harvest_wrapped,
+                stop_requested=_stop_requested,
+            )
+            _refresh_shared_artifacts()
+            barriers = collect_auth_barriers(self.run_dir, all_vulns)
+            self._chain_verified_tests = run_deterministic_barrier_unlock(
+                self,
+                barriers,
+                list(shared_wave_artifacts),
+                harvest_wrapped,
+                stop_requested=_stop_requested,
+            )
+
         def _task_is_confirmed(task: dict) -> bool:
             vuln = task.get("vuln") if isinstance(task, dict) else None
             if not isinstance(vuln, dict):
@@ -1203,6 +1240,11 @@ class VerificationPhase:
                         f"[proof_gate downgraded: {gate['reason']}] {entry.get('evidence', '')}"
                     ).strip()
             tests.append(entry)
+
+        # Append O2-proof-gated deterministic artifact-chain confirmations (V2-GraphDet)
+        for chain_entry in getattr(self, "_chain_verified_tests", []) or []:
+            if isinstance(chain_entry, dict) and chain_entry.get("status") == "CONFIRMED":
+                tests.append(chain_entry)
 
         tests = _deduplicate_phase4_tests(tests)
 

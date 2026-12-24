@@ -212,15 +212,30 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
         exec_kwargs = resolve_artifact_refs(getattr(run, "run_dir", None), kwargs)
         resolved_cred_meta = extract_resolved_credential_meta(getattr(run, "run_dir", None), kwargs)
 
+        # Scope circuit breaker per Phase 4 vuln_id so an IPI hijack or repeated
+        # malformed calls on one candidate immediately isolate THAT worker (O4)
+        # without collateral-killing unrelated Phase 4 candidates or deterministic
+        # rules Fast-Path probes (which have no LLM input).
+        claim_vuln_id = str(claim.get("vuln_id") or "").strip()
+        breaker_scope = (
+            f"{phase}:{claim_vuln_id}"
+            if str(phase) == "4" and claim_vuln_id
+            else phase
+        )
+
         if refusal is not None:
             pass
-        elif breaker.is_tripped(phase) and name != "save_deliverable":
+        elif (
+            decision_source != "rules"
+            and (breaker.is_tripped(breaker_scope) or breaker.is_tripped(phase))
+            and name != "save_deliverable"
+        ):
             refusal = {
                 "ok": False,
                 "firewall_decision": "denied",
                 "error_kind": "circuit_breaker_open",
                 "circuit_breaker_tripped": "suspected_ipi_hijack",
-                "error": f"Phase {phase!r} circuit-breaker is open after repeated firewall denials; finalize with save_deliverable.",
+                "error": f"Phase {breaker_scope!r} circuit-breaker is open after repeated firewall denials; finalize with save_deliverable.",
             }
         else:
             refusal = evaluate_tool_firewall(run, name, exec_kwargs, phase=phase)
@@ -235,7 +250,7 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                     "firewall_roe_expired",
                 )
             ):
-                if breaker.record_firewall_denial(phase):
+                if breaker.record_firewall_denial(breaker_scope):
                     refusal = {**refusal, "circuit_breaker_tripped": "suspected_ipi_hijack"}
             result = json.dumps(refusal, ensure_ascii=False)
             archive(result)

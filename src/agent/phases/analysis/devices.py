@@ -162,6 +162,18 @@ def build_device_prompt(context: AnalysisContext, scan: ScanResult, device: dict
     variables["device_os"] = device_os
     variables["expected_deliverable"] = deliverable_file
     variables["scan_results"] = json.dumps(scan_for_prompt, separators=(',', ':'), ensure_ascii=False)
+    from src.agent.phases.analysis.surface_web import (
+        extract_web_surface,
+        format_web_surface_digest,
+        surface_mode_enabled,
+    )
+    if surface_mode_enabled():
+        raw_scan_results = scan_data.get("scan_results") if isinstance(scan_data, dict) else None
+        if isinstance(raw_scan_results, dict) and raw_scan_results:
+            web_digest_obj = extract_web_surface(raw_scan_results, str(device_ip))
+            web_digest_txt = format_web_surface_digest(web_digest_obj)
+            if web_digest_txt:
+                variables["scan_results"] = f"{web_digest_txt}\n\n{variables['scan_results']}"
     variables["trivial_findings"] = json.dumps(
         scan_data.get("findings", []), separators=(',', ':'), ensure_ascii=False
     )

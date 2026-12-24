@@ -900,6 +900,24 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
     for url in _same_origin_redirect_urls(results, ip):
         _call("curl_headers", {"url": url}, "http_discovered")
 
+    # V2-Surface: deterministic bounded read-only web surface extraction
+    # (HTML links, robots.txt, OpenAPI, same-origin app JS -> concrete REST/static routes)
+    # strictly gated by O1 device_class budgets (0 extra probes on OT/constrained hosts).
+    from src.agent.phases.analysis.surface_web import (
+        extract_web_surface,
+        surface_crawl_budgets,
+        surface_mode_enabled,
+    )
+    if surface_mode_enabled() and "curl_headers" in tools_map:
+        max_js, max_routes = surface_crawl_budgets(device.get("device_class"))
+        if max_js > 0 or max_routes > 0:
+            pass1 = extract_web_surface(results, ip)
+            for js_url in pass1.get("followup_js_urls", [])[:max_js]:
+                _call("curl_headers", {"url": js_url}, "http_discovered")
+            pass2 = extract_web_surface(results, ip) if max_js > 0 else pass1
+            for route_url in pass2.get("followup_route_urls", [])[:max_routes]:
+                _call("curl_headers", {"url": route_url}, "http_discovered")
+
     return results
 
 

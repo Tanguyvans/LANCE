@@ -422,6 +422,68 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                 "excerpt": f"{user_val}:<redacted>",
             })
 
+    # 4b. Structured Redis KV / HGETALL credential pairs (only for redis_cmd outputs)
+    if tool == "redis_cmd" and text.strip():
+        cmd_str = str(args.get("command") or "").strip()
+        cmd_upper = cmd_str.upper()
+        if cmd_upper.startswith(("GET ", "HGETALL ", "HGET ", "MGET ")):
+            raw_lines = [ln.strip().strip('"').strip("'") for ln in text.splitlines() if ln.strip()]
+            # Format A: alternating HGETALL field/value lines (username/user + password/pass/secret)
+            if cmd_upper.startswith("HGETALL ") and len(raw_lines) >= 2:
+                kv_map: dict[str, str] = {}
+                for i in range(0, len(raw_lines) - 1, 2):
+                    kv_map[raw_lines[i].casefold()] = raw_lines[i + 1]
+                r_user = next((kv_map[k] for k in ("username", "user", "login", "account", "client") if k in kv_map), "")
+                r_pass = next((kv_map[k] for k in ("password", "pass", "passwd", "secret", "pwd", "token") if k in kv_map), "")
+                if (
+                    r_user and r_pass
+                    and is_plausible_credential(r_user, r_pass)
+                    and r_user.casefold() not in _SECRET_VALUE_NOISE
+                    and r_pass.casefold() not in _SECRET_VALUE_NOISE
+                ):
+                    pair = f"{r_user}:{r_pass}"
+                    found.append({
+                        "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                        "kind": "credential_pair",
+                        "source_url": f"redis://{url}:{args.get('port', 6379)}/{cmd_str.split(None, 1)[-1]}",
+                        "evidence_ref": ev_ref,
+                        "value": pair,
+                        "username": r_user,
+                        "password": r_pass,
+                        "excerpt": f"{r_user}:<redacted>",
+                    })
+            # Format B: explicit "user:pass" scalar value returned by GET/HGET on a cred/auth/mqtt key
+            if cmd_upper.startswith(("GET ", "HGET ", "MGET ")):
+                key_hint = cmd_str.lower()
+                for ln in raw_lines:
+                    if ln.startswith(("#", "$", "*", "+")) or " " in ln or "://" in ln:
+                        continue
+                    if ":" in ln:
+                        u_part, _, p_part = ln.partition(":")
+                        if (
+                            2 <= len(u_part) <= 48
+                            and 3 <= len(p_part) <= 128
+                            and re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]{1,47}", u_part)
+                            and is_plausible_credential(u_part, p_part)
+                            and u_part.casefold() not in _SECRET_VALUE_NOISE
+                            and p_part.casefold() not in _SECRET_VALUE_NOISE
+                            and (
+                                any(tok in key_hint for tok in ("cred", "auth", "mqtt", "broker", "user", "pass", "secret", "login", "account", "ssh", "admin", "telemetry"))
+                                or any(ch in p_part for ch in ("!", "@", "#", "$", "%", "-", "_", "."))
+                            )
+                        ):
+                            pair = f"{u_part}:{p_part}"
+                            found.append({
+                                "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                                "kind": "credential_pair",
+                                "source_url": f"redis://{url}:{args.get('port', 6379)}/{cmd_str.split(None, 1)[-1]}",
+                                "evidence_ref": ev_ref,
+                                "value": pair,
+                                "username": u_part,
+                                "password": p_part,
+                                "excerpt": f"{u_part}:<redacted>",
+                            })
+
     return found
 
 
