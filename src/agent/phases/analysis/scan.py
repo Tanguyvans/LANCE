@@ -76,6 +76,39 @@ def _discover_empty_device_services(
             device["services"] = discovered_svcs
 
 
+def _attach_host_profiles(context: AnalysisContext, devices: list[dict]) -> None:
+    """Attach Phase 2 ``host_profiles`` (or deterministic fallback) to each device.
+
+    Preserves O1 fail-closed semantics: hosts with no observed services remain
+    unclassified (``UNKNOWN_HOST``), while hosts with observed IT/Edge/IoMT
+    services carry their canonical ``host_profile.device_class`` into Phase 3a.
+    """
+    from src.agent.phases.recon.profiler import classify_host_profile
+    from src.agent.proof_types import resolve_device_class
+
+    recon_profiles: dict[str, dict] = {}
+    recon_path = context.run_dir / "02_recon_evidence.json"
+    if recon_path.is_file():
+        try:
+            recon_doc = json.loads(recon_path.read_text(encoding="utf-8"))
+            if isinstance(recon_doc, dict) and isinstance(recon_doc.get("host_profiles"), dict):
+                recon_profiles = recon_doc["host_profiles"]
+        except (OSError, ValueError):
+            pass
+
+    for device in devices:
+        if not isinstance(device, dict):
+            continue
+        if resolve_device_class(device):
+            continue
+        ip = str(device.get("ip") or "").strip()
+        if ip and isinstance(recon_profiles.get(ip), dict):
+            device["host_profile"] = dict(recon_profiles[ip])
+            continue
+        if device.get("services"):
+            device["host_profile"] = classify_host_profile(device)
+
+
 @graph_bound
 def scan_phase(context: AnalysisContext) -> ScanResult:
     surface_error = None
@@ -138,6 +171,7 @@ def scan_phase(context: AnalysisContext) -> ScanResult:
     if recon_policy is not None:
         scanner_kwargs["allowed_tool_names"] = recon_policy
     _discover_empty_device_services(context, devices, tools)
+    _attach_host_profiles(context, devices)
     errors = []
     try:
         observations = runtime.run_scanner(

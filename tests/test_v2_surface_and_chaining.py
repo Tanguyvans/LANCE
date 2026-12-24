@@ -505,3 +505,128 @@ def test_astra_round2_o2_semantic_and_rules_parity_regressions(tmp_path):
         (22, "ssh", False),
         (502, "mbap", True),
     ]
+
+
+def test_ablation_a_host_profile_propagation_surface_and_protocol_proofs(tmp_path):
+    """Verify Ablation A general recall fixes without any O1/O2 regression:
+    1. resolve_device_class reads host_profile.device_class and _attach_host_profiles propagates
+       02_recon_evidence.json host_profiles while keeping empty-service hosts fail-closed.
+    2. V2-Surface emits reverse-proxy static+403 note when nginx serves /static/ + 403 /admin.
+    3. exploit_evidence confirms unauthenticated Node-RED flow editor (200 OK) and nmap mysql-empty-password.
+    4. artifact_store extracts .env KEY=VALUE pairs, verified mqtt_listen credentials, and routes
+       authenticated MQTT data_exposure to Wave 1.
+    """
+    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.phases.analysis.scan import _attach_host_profiles
+    from src.agent.phases.analysis.surface_web import extract_web_surface, format_web_surface_digest
+    from src.agent.phases.verification.artifact_store import (
+        collect_wave0_artifacts,
+        is_wave1_dependent_task,
+    )
+    from src.agent.proof_types import resolve_device_class
+
+    # 1. host_profile resolution + attachment (fail-closed on empty-service hosts)
+    assert resolve_device_class({"host_profile": {"device_class": "IT_INFRA_SERVICE"}}) == "IT_INFRA_SERVICE"
+    (tmp_path / "02_recon_evidence.json").write_text(
+        json.dumps({
+            "host_profiles": {
+                "192.168.100.11": {"device_class": "IT_INFRA_SERVICE"},
+            }
+        }),
+        encoding="utf-8",
+    )
+    ctx = SimpleNamespace(run_dir=tmp_path, decision_policy="hybrid")
+    devs = [
+        {"id": "edge-proxy", "ip": "192.168.100.11", "services": [{"name": "http", "port": 80}]},
+        {"id": "plc", "ip": "192.168.100.13", "services": [{"name": "modbus", "port": 502}]},
+        {"id": "empty-host", "ip": "192.168.100.99", "services": []},
+    ]
+    _attach_host_profiles(ctx, devs)
+    assert resolve_device_class(devs[0]) == "IT_INFRA_SERVICE"
+    assert resolve_device_class(devs[1]) == "OT_PLC_FIELD"
+    assert resolve_device_class(devs[2]) == ""  # fail-closed!
+
+    # 2. Reverse-proxy static prefix + 403 note in V2-Surface digest
+    scan_res = {
+        "http": [
+            {
+                "tool": "curl_headers",
+                "kwargs": {"url": "http://192.168.100.11/admin"},
+                "result": json.dumps({"stdout": "HTTP/1.1 403 Forbidden\nServer: nginx\n\nForbidden"}),
+            },
+            {
+                "tool": "curl_headers",
+                "kwargs": {"url": "http://192.168.100.11/static/"},
+                "result": json.dumps({"stdout": "HTTP/1.1 200 OK\nServer: nginx\n\nIndex"}),
+            },
+        ]
+    }
+    digest = extract_web_surface(scan_res, "192.168.100.11")
+    assert "/static/" in digest["origins"][0]["static_prefixes"]
+    rendered = format_web_surface_digest(digest)
+    assert "proxy_surface_note" in rendered and "raw_path" in rendered
+
+    # 3a. Node-RED unauthenticated flow editor proof
+    nr_vuln = {"id": "VULN-NR", "device_ip": "192.168.100.14", "port": 1880, "service": "http", "type": "no_auth", "endpoint": "/admin"}
+    nr_rec = {
+        "evidence_ref": "tc-nr",
+        "tool": "http_get",
+        "args": {"url": "http://192.168.100.14:1880/admin"},
+        "result": json.dumps({"stdout": "<html><title>Node-RED</title><p>Flow Editor — no authentication required</p></html>", "return_code": 0}),
+    }
+    assert synthesize_exploit_result(nr_vuln, [nr_rec], compact=False)["status"] == "EXPLOITED"
+
+    # 3b. nmap_scan mysql-empty-password positive vs negative
+    db_vuln = {"id": "VULN-DB", "device_ip": "192.168.100.15", "port": 3306, "service": "mysql", "type": "no_auth"}
+    db_pos = {
+        "evidence_ref": "tc-db-ok",
+        "tool": "nmap_scan",
+        "args": {"target": "192.168.100.15", "ports": "3306", "scripts": "mysql-empty-password"},
+        "result": json.dumps({
+            "stdout": "Nmap scan report for 192.168.100.15\n3306/tcp open mysql\n| mysql-empty-password:\n|_  root account has empty password\n",
+            "return_code": 0,
+        }),
+    }
+    db_neg = {
+        "evidence_ref": "tc-db-no",
+        "tool": "nmap_scan",
+        "args": {"target": "192.168.100.15", "ports": "3306", "scripts": "mysql-empty-password"},
+        "result": json.dumps({
+            "stdout": "Nmap scan report for 192.168.100.15\n3306/tcp open mysql\n| mysql-empty-password:\n|_  root account does not have an empty password\n",
+            "return_code": 0,
+        }),
+    }
+    assert synthesize_exploit_result(db_vuln, [db_pos], compact=False)["status"] == "EXPLOITED"
+    assert synthesize_exploit_result(db_vuln, [db_neg], compact=False)["status"] != "EXPLOITED"
+
+    # 4. Wave 1 MQTT data_exposure scheduling + .env & mqtt_listen artifact harvesting
+    assert is_wave1_dependent_task({
+        "vuln": {"type": "data_exposure", "service": "mqtt", "details": "Broker requires auth (rc=5)"}
+    }) is True
+    art_dir = tmp_path / "art_run"
+    art_dir.mkdir()
+    (art_dir / "tool_calls.jsonl").write_text(
+        "\n".join([
+            json.dumps({
+                "phase": 3,
+                "execution_origin": "runner",
+                "evidence_ref": "tc-env",
+                "tool": "http_get",
+                "args": {"url": "http://192.168.100.14/.env"},
+                "result": json.dumps({"stdout": "MQTT_USER=bridge\nMQTT_PASSWORD=br1dg3_s3cret\n", "return_code": 0}),
+            }),
+            json.dumps({
+                "phase": 4,
+                "execution_origin": "runner",
+                "evidence_ref": "tc-mqtt-ok",
+                "tool": "mqtt_listen",
+                "args": {"broker": "192.168.100.11", "port": 1883, "username": "sensor", "password": "sensor123"},
+                "result": json.dumps({"stdout": "msg", "return_code": 0}),
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    arts = collect_wave0_artifacts(art_dir, persist=False)
+    pairs = {(a.get("username"), a.get("password")) for a in arts if a.get("kind") == "credential_pair"}
+    assert ("bridge", "br1dg3_s3cret") in pairs
+    assert ("sensor", "sensor123") in pairs

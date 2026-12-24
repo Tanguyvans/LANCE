@@ -244,6 +244,11 @@ def extract_web_surface(
                 "status": status,
                 "content_type": ctype,
             }
+            path_low = path.lower()
+            if status in (200, 301, 302, 403):
+                for sp in ("/static/", "/assets/", "/files/", "/public/"):
+                    if path_low == sp.rstrip("/") or path_low.startswith(sp):
+                        orig["static_prefixes"].add(sp)
 
         # Product/version hints from headers & HTML metadata
         for hk in ("server", "x-powered-by"):
@@ -387,6 +392,15 @@ def format_web_surface_digest(digest: Mapping[str, Any] | None, *, max_chars: in
             lines.append(f"  accessible_routes: {', '.join(ok_routes[:15])}")
         if auth_routes:
             lines.append(f"  auth_protected_routes: {', '.join(auth_routes[:10])}")
+        is_reverse_proxy = any(
+            any(tok in str(h).lower() for tok in ("nginx", "apache", "haproxy", "envoy"))
+            for h in hints
+        )
+        if is_reverse_proxy and auth_routes and sprefs:
+            lines.append(
+                "  proxy_surface_note: reverse proxy serves static prefix(es) alongside 403-protected route(s); "
+                "verify alias/path-normalization isolation with read-only raw_path GET"
+            )
     text = "\n".join(lines)
     if len(text) > max_chars:
         text = text[:max_chars].rsplit("\n", 1)[0]

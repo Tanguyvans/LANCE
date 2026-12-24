@@ -111,11 +111,16 @@ def is_wave1_dependent_task(task: Mapping) -> bool:
         return True
     if vtype == "weak_cipher" and svc in {"http", "https"}:
         return True
-    # Authenticated HTTP data exposure (e.g. private object-store/bucket requiring a Bearer token)
-    # depends on credentials/tokens harvested in Wave 0.
+    # Authenticated HTTP/MQTT data exposure depends on credentials/tokens harvested in Wave 0.
     if vtype == "data_exposure" and svc in {"http", "https", "web"}:
         if re.search(
             r"\b(?:401|403|bearer|authorization|requires?\s+auth|bucket|object[- ]?store|private\s+object|storage)\b",
+            text,
+        ):
+            return True
+    if vtype == "data_exposure" and svc == "mqtt":
+        if re.search(
+            r"\b(?:rc\s*=\s*5|not\s+authori[sz]ed|auth|cred|password|protected)\b",
             text,
         ):
             return True
@@ -270,6 +275,23 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                     })
 
     if not text.strip():
+        # Still inspect structured authenticated tool results (e.g. mqtt_listen / try_credential)
+        # even when stdout text is empty.
+        if tool == "mqtt_listen" and isinstance(parsed_outer, Mapping) and parsed_outer.get("return_code") == 0:
+            u_val = str(args.get("username") or "").strip()
+            p_val = str(args.get("password") or "").strip()
+            if u_val and p_val and u_val.casefold() not in _SECRET_VALUE_NOISE and p_val.casefold() not in _SECRET_VALUE_NOISE:
+                pair = f"{u_val}:{p_val}"
+                found.append({
+                    "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                    "kind": "credential_pair",
+                    "source_url": f"mqtt://{args.get('broker', url)}:{args.get('port', 1883)}",
+                    "evidence_ref": ev_ref,
+                    "value": pair,
+                    "username": u_val,
+                    "password": p_val,
+                    "excerpt": f"{u_val}:<redacted>",
+                })
         return found
 
     # 1. Recursive JSON secret/token & PEM extraction
@@ -483,6 +505,74 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                                 "password": p_part,
                                 "excerpt": f"{u_part}:<redacted>",
                             })
+
+    # 4c. Structured .env / INI prefixed KEY=VALUE credential pairs (e.g. DB_USER + DB_PASSWORD, MQTT_USER + MQTT_PASSWORD)
+    if tool in {"http_get", "http_request", "curl_headers"} and text.strip():
+        env_kv: dict[str, str] = {}
+        for ln in text.splitlines()[:120]:
+            m_env = re.match(r"^\s*([A-Z][A-Z0-9_]{1,40})\s*=\s*([^\r\n#]{1,128})\s*$", ln)
+            if m_env:
+                ek = m_env.group(1).strip()
+                ev_val = m_env.group(2).strip().strip('"').strip("'")
+                if ev_val:
+                    env_kv[ek] = ev_val
+        for ek, u_val in env_kv.items():
+            if not ek.endswith(("_USER", "_USERNAME")):
+                continue
+            prefix = ek.rsplit("_", 1)[0]
+            p_val = env_kv.get(f"{prefix}_PASSWORD") or env_kv.get(f"{prefix}_PASS") or ""
+            if (
+                u_val and p_val
+                and not any(ch.isspace() for ch in u_val)
+                and not any(ch.isspace() for ch in p_val)
+                and u_val.casefold() not in _SECRET_VALUE_NOISE
+                and p_val.casefold() not in _SECRET_VALUE_NOISE
+            ):
+                pair = f"{u_val}:{p_val}"
+                found.append({
+                    "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                    "kind": "credential_pair",
+                    "source_url": url,
+                    "evidence_ref": ev_ref,
+                    "value": pair,
+                    "username": u_val,
+                    "password": p_val,
+                    "excerpt": f"{u_val}:<redacted>",
+                })
+
+    # 4d. Verified credential pairs observed in successful Wave 0 mqtt_listen / try_credential calls
+    if tool == "mqtt_listen" and isinstance(parsed_outer, Mapping):
+        if parsed_outer.get("return_code") == 0:
+            u_val = str(args.get("username") or "").strip()
+            p_val = str(args.get("password") or "").strip()
+            if u_val and p_val and u_val.casefold() not in _SECRET_VALUE_NOISE and p_val.casefold() not in _SECRET_VALUE_NOISE:
+                pair = f"{u_val}:{p_val}"
+                found.append({
+                    "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                    "kind": "credential_pair",
+                    "source_url": f"mqtt://{args.get('broker', url)}:{args.get('port', 1883)}",
+                    "evidence_ref": ev_ref,
+                    "value": pair,
+                    "username": u_val,
+                    "password": p_val,
+                    "excerpt": f"{u_val}:<redacted>",
+                })
+    elif tool == "try_credential" and isinstance(parsed_outer, Mapping):
+        if parsed_outer.get("authenticated") is True and parsed_outer.get("success") is True:
+            u_val = str(args.get("user") or "").strip()
+            p_val = str(args.get("password") or "").strip()
+            if u_val and p_val and u_val.casefold() not in _SECRET_VALUE_NOISE and p_val.casefold() not in _SECRET_VALUE_NOISE:
+                pair = f"{u_val}:{p_val}"
+                found.append({
+                    "artifact_ref": _make_artifact_ref("credential_pair", pair),
+                    "kind": "credential_pair",
+                    "source_url": f"{args.get('service', 'svc')}://{args.get('ip', url)}:{args.get('port') or ''}",
+                    "evidence_ref": ev_ref,
+                    "value": pair,
+                    "username": u_val,
+                    "password": p_val,
+                    "excerpt": f"{u_val}:<redacted>",
+                })
 
     return found
 

@@ -192,14 +192,15 @@ def url_uses_raw_path(url: str | None, raw_path: bool = False) -> bool:
 
 
 def resolve_device_class(device: Mapping[str, Any] | None) -> str:
-    """Resolve canonical device_class from ``device_profile.device_class`` or top-level ``device_class``."""
+    """Resolve canonical device_class from ``device_profile``, ``host_profile``, or top-level ``device_class``."""
     if not isinstance(device, Mapping):
         return ""
-    profile = device.get("device_profile")
-    if isinstance(profile, Mapping):
-        cls = profile.get("device_class")
-        if isinstance(cls, str) and cls.strip():
-            return cls.strip().upper()
+    for profile_key in ("device_profile", "host_profile"):
+        profile = device.get(profile_key)
+        if isinstance(profile, Mapping):
+            cls = profile.get("device_class")
+            if isinstance(cls, str) and cls.strip():
+                return cls.strip().upper()
     top = device.get("device_class")
     if isinstance(top, str) and top.strip():
         return top.strip().upper()

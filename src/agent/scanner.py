@@ -48,7 +48,8 @@ SCAN_MATRIX: dict[str, list[tuple[str, dict[str, Any]]]] = {
         ("curl_headers", {"url": f"http://{{host}}{path}"})
         for path in [
             "/", "/backup/", "/config/", "/admin", "/logs/",
-            "/firmware/", "/api/devices", "/api/status", "/api/exec",
+            "/firmware/", "/static/", "/api/devices", "/api/users",
+            "/api/config", "/api/status", "/api/exec",
             "/update", "/.env", "/robots.txt",
             "/upload", "/uploads/",
             "/health", "/api/health", "/docs", "/protocol", "/firmware", "/status",
