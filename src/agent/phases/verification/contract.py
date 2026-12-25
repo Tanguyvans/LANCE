@@ -259,17 +259,33 @@ def _phase4_verification_plan(
                 "args_hint": {"url": url}, "required_headers": required_headers,
                 "success_condition": "all required security headers are absent"}
     if vuln_type == "insecure_update" and service in {"http", "https"}:
+        # Preserve observed JSON artifact field names when evident in Phase 3 findings
+        # (e.g., "payload" vs "firmware") rather than forcing a mismatched field name.
+        evidence_blob = f"{vuln.get('evidence') or ''} {vuln.get('details') or ''} {vuln.get('description') or ''}"
+        uses_payload_key = bool(
+            re.search(r'["\']payload["\']\s*:', evidence_blob)
+            and not re.search(r'["\']firmware["\']\s*:', evidence_blob)
+        )
+        body_key = "payload" if uses_payload_key else "firmware"
+        probe_body = json.dumps(
+            {"version": "phase4-probe", body_key: "LANCE_PHASE4_PROBE", "signature": ""},
+            separators=(",", ":"),
+        )
         return {
             "tool": "http_request", "target": ip, "port": http_port,
             "endpoint": endpoint,
             "args_hint": {
                 "url": url, "method": "POST",
                 "headers": {"Content-Type": "application/json"},
-                "body": '{"version":"phase4-probe","firmware":"LANCE_PHASE4_PROBE","signature":""}',
+                "body": probe_body,
                 "follow_redirects": False, "verify_tls": False,
             },
             "require_body": True,
-            "success_condition": "unsigned firmware upload accepted without an integrity check",
+            "require_json_body": True,
+            "success_condition": (
+                "Preserve exact JSON field names and types observed from the target/repository; "
+                "confirm unsigned upload, rollback acceptance, or signature-uncovered metadata modification"
+            ),
         }
     if vuln_type == "code_injection" and service in {"http", "https"}:
         details_text = f"{endpoint} {vuln.get('details') or ''} {vuln.get('description') or ''}"
@@ -772,6 +788,14 @@ def _phase4_requirement_matches(requirement: dict, tool: str, args: dict) -> boo
                     return False
             if requirement.get("require_body") and not str(args.get("body") or "").strip():
                 return False
+            if requirement.get("require_json_body"):
+                raw_body = str(args.get("body") or "").strip()
+                try:
+                    parsed_body = json.loads(raw_body)
+                except ValueError:
+                    return False
+                if not isinstance(parsed_body, dict) or not parsed_body:
+                    return False
             # Compact MQTT-WebSocket verification needs a real upgrade request;
             # accepting the URL alone lets a plain GET satisfy the required probe
             # while producing no useful Phase 4 evidence.

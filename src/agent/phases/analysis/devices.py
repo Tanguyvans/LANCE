@@ -417,16 +417,34 @@ def analyze_full_device(
         # A parseable save in a cut-short response is not a completed analysis.
         promoted = False
     if not promoted:
+        has_failed_save = any(
+            isinstance(r, dict)
+            and (
+                r.get("validated") is False
+                or r.get("valid") is False
+                or r.get("ok") is False
+                or bool(r.get("error"))
+                or bool(r.get("validation_error"))
+                or (r.get("status") is not None and r.get("status") != "saved")
+            )
+            for r in save_receipts
+        )
+        failure_category = (
+            "timeout" if full_completion.get("timed_out")
+            else "tool_call_error" if full_completion.get("tool_call_error")
+            else "truncation" if block_recovery.had_truncation(full_completion)
+            else "schema_validation_failed" if has_failed_save
+            else "missing_save_receipt"
+        )
         if (not context.compact_local
                 and (block_recovery.had_truncation(full_completion)
                      or bool(full_completion.get("timed_out"))
-                     or bool(full_completion.get("tool_call_error")))):
+                     or bool(full_completion.get("tool_call_error"))
+                     or has_failed_save)):
             log.warning(
                 "Phase 3 analysis for %s hit %s; attempting bounded block recovery",
                 device_id,
-                "request timeout" if full_completion.get("timed_out")
-                else ("malformed tool-call error" if full_completion.get("tool_call_error")
-                      else "output-budget truncation"),
+                failure_category,
             )
             context.services.recover_device(
                 device=device,
@@ -444,23 +462,25 @@ def analyze_full_device(
             )
             if promoted:
                 if usage:
-                    print(f"  [+] Done: analyze_{device_id} in {usage.turns} turns (block recovery)")
+                    print(f"  [+] Done: analyze_{device_id} in {usage.turns} turns (block recovery: {failure_category})")
                 if context.emit:
                     context.emit({
                         "type": "device_done", "device_id": device_id,
                         "device_ip": device_ip, "phase": 3,
                         "turns": usage.turns if usage else 0,
                         "run_dir": str(context.run_dir),
-                        "recovered_from_truncation": True,
+                        "recovered_from_truncation": failure_category == "truncation",
+                        "recovery_reason": failure_category,
                     })
                 return
-            raise RuntimeError(validation_error)
+            raise RuntimeError(f"[{failure_category}] {validation_error}")
         log.warning(
-            "Phase 3 analysis for %s did not produce a validated promoted deliverable; "
+            "Phase 3 analysis for %s did not produce a validated promoted deliverable (%s); "
             "scanner findings remain canonical",
             device_id,
+            failure_category,
         )
-        raise RuntimeError(validation_error)
+        raise RuntimeError(f"[{failure_category}] {validation_error}")
     if usage:
         print(f"  [+] Done: analyze_{device_id} in {usage.turns} turns")
     if context.emit:

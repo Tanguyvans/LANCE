@@ -1132,3 +1132,233 @@ def test_commit_a_soft404_proof_gate_and_primary_endpoint():
     assert entry["endpoint"] == "/firmware"
     assert entry["observed_endpoint"] == "/firmware-v1-obsolete"
     assert "/firmware" in entry["endpoints"] and "/firmware-v1-obsolete" in entry["endpoints"]
+
+
+def test_commit_b_http_barriers_json_schema_worker_recovery_and_lineage(tmp_path):
+    """Astra Round-8 Commit B regressions:
+    1. collect_auth_barriers inventories HTTP 401/403 barriers with endpoints, auth_hints, phases & refs.
+    2. contract.py preserves observed JSON 'payload' key for insecure_update & enforces JSON object syntax.
+    3. extract_observed_json_schemas extracts non-secret field schemas & format_shared_artifacts_note shows schema_keys.
+    4. project_candidates preserves complete candidate-to-canonical lineage fields.
+    5. Phase 3 devices.analyze_device invokes bounded recovery on schema-rejected save receipts.
+    """
+    from types import SimpleNamespace
+    from src.agent.phases.analysis.aggregation_projection import project_candidates
+    from src.agent.phases.analysis.devices import analyze_full_device
+    from src.agent.phases.verification.artifact_chaining import collect_auth_barriers
+    from src.agent.phases.verification.artifact_store import (
+        extract_observed_json_schemas,
+        format_shared_artifacts_note,
+    )
+    from src.agent.phases.verification.contract import (
+        _phase4_requirement_matches,
+        _phase4_verification_plan,
+    )
+
+    # 1. HTTP 401/403 barrier telemetry in 04_auth_barriers.json
+    (tmp_path / "02_recon_evidence.json").write_text(
+        json.dumps({"devices": [{"id": "s15-fleet-api", "ip": "192.168.100.12"}]}),
+        encoding="utf-8",
+    )
+    ledger_lines = [
+        json.dumps({
+            "evidence_ref": "tc-p3-401",
+            "phase": 3,
+            "timestamp": "2026-12-25T10:43:53Z",
+            "tool": "curl_headers",
+            "args": {"url": "http://192.168.100.12:8080/v1/devices"},
+            "result": json.dumps({
+                "stdout": 'HTTP/1.0 401 Unauthorized\nContent-Type: application/json\n\n{"error": "bearer_token_required"}',
+                "return_code": 0,
+            }),
+        }),
+        json.dumps({
+            "evidence_ref": "tc-p4-401",
+            "phase": 4,
+            "timestamp": "2026-12-25T10:52:42Z",
+            "vuln_id": "VULN-020",
+            "tool": "http_request",
+            "args": {"url": "http://192.168.100.12:8080/v1/admin/export", "method": "GET"},
+            "result": json.dumps({
+                "status_code": 401,
+                "headers": {"WWW-Authenticate": "Bearer realm=\"fleet\""},
+                "body": '{"error": "bearer_token_required"}',
+            }),
+        }),
+        json.dumps({
+            "evidence_ref": "tc-p3-200-ota",
+            "phase": 3,
+            "tool": "http_request",
+            "args": {"url": "http://192.168.100.11:8080/firmware", "method": "GET"},
+            "result": json.dumps({
+                "status_code": 200,
+                "body": json.dumps({
+                    "artifacts": [{"key_id": "k1", "payload": "fw-v1", "signature": "abc", "version": "1"}],
+                    "obsolete_versions_retained": True,
+                }),
+            }),
+        }),
+    ]
+    (tmp_path / "tool_calls.jsonl").write_text("\n".join(ledger_lines) + "\n", encoding="utf-8")
+
+    barriers = collect_auth_barriers(tmp_path, [])
+    assert len(barriers) == 1
+    b = barriers[0]
+    assert b["device_ip"] == "192.168.100.12"
+    assert b["port"] == 8080 and b["service"] == "http"
+    assert b["device_id"] == "s15-fleet-api"
+    assert 401 in b["status_codes"]
+    assert "/v1/devices" in b["observed_endpoints"] and "/v1/admin/export" in b["observed_endpoints"]
+    assert "bearer_token_required" in b["auth_hints"]
+    assert b["phases"] == [3, 4]
+    assert "tc-p3-401" in b["evidence_refs"] and "tc-p4-401" in b["evidence_refs"]
+    assert "VULN-020" in b["linked_vuln_ids"]
+
+    # 2. contract.py preserves observed JSON 'payload' key & validates JSON object syntax
+    ota_vuln = {
+        "id": "VULN-025",
+        "device_ip": "192.168.100.13",
+        "type": "insecure_update",
+        "service": "http",
+        "port": 8080,
+        "endpoint": "/install",
+        "evidence": 'Observed artifact JSON: {"payload": "fw-v1", "signature": "abc", "version": "1"}',
+    }
+    req = _phase4_verification_plan(ota_vuln)
+    hint_body = json.loads(req["args_hint"]["body"])
+    assert "payload" in hint_body and "firmware" not in hint_body
+    assert req.get("require_json_body") is True
+    assert _phase4_requirement_matches(
+        req,
+        "http_request",
+        {
+            "url": "http://192.168.100.13:8080/install",
+            "method": "POST",
+            "headers": {"Content-Type": "application/json"},
+            "body": '{"version":"1","payload":"fw-v1","signature":"abc"}',
+        },
+    ) is True
+    assert _phase4_requirement_matches(
+        req,
+        "http_request",
+        {
+            "url": "http://192.168.100.13:8080/install",
+            "method": "POST",
+            "headers": {"Content-Type": "application/json"},
+            "body": "not-valid-json",
+        },
+    ) is False
+
+    # 3. extract_observed_json_schemas + schema_keys in format_shared_artifacts_note
+    schemas = extract_observed_json_schemas(tmp_path)
+    art_schema = next(s for s in schemas if s["json_path"] == "$.artifacts[]")
+    assert art_schema["fields"] == {"key_id": "str", "payload": "str", "signature": "str", "version": "str"}
+    assert art_schema["evidence_ref"] == "tc-p3-200-ota"
+    note = format_shared_artifacts_note([{
+        "kind": "ota_artifact",
+        "source_url": "http://192.168.100.11:8080/firmware",
+        "evidence_ref": "tc-p3-200-ota",
+        "artifact_ref": "artifact://ota_artifact/deadbeef0001",
+        "value": '{"key_id":"k1","payload":"fw-v1","signature":"abc","version":"1"}',
+    }])
+    assert "schema_keys=['key_id', 'payload', 'signature', 'version']" in note
+
+    # 4. Candidate-to-canonical lineage fields preserved by project_candidates
+    c1 = {
+        "_candidate_id": "cand-1",
+        "device_id": "dev-a",
+        "device_ip": "192.168.100.13",
+        "type": "data_exposure",
+        "severity": "HIGH",
+        "service": "http",
+        "port": 8080,
+        "protocol": "tcp",
+        "endpoint": "/firmware",
+        "evidence": "detailed evidence here",
+        "exploitation_status": "confirmed",
+    }
+    c2 = {
+        "_candidate_id": "cand-2",
+        "device_id": "dev-a",
+        "device_ip": "192.168.100.13",
+        "type": "data_exposure",
+        "severity": "HIGH",
+        "service": "http",
+        "port": 8080,
+        "protocol": "tcp",
+        "endpoint": "/firmware",
+        "evidence": "detailed evidence here",
+        "exploitation_status": "suspected",
+    }
+    recs = [
+        {"candidate_id": "cand-1", "source_file": "a.json", "source_kind": "model", "source_index": 0},
+        {"candidate_id": "cand-2", "source_file": "b.json", "source_kind": "scanner_full", "source_index": 0},
+    ]
+    deduped = project_candidates([c1, c2], recs, mqtt_observations=[], previous_ids={})
+    assert len(deduped) == 1
+    assert recs[0]["decision"] == "selected" and recs[0]["accepted_for_canonical"] is True
+    assert recs[1]["decision"] == "deduplicated" and recs[1]["accepted_for_canonical"] is False
+    assert recs[1]["represented_by_candidate_id"] == "cand-1"
+    assert recs[1]["canonical_finding_id"] == deduped[0]["id"]
+    assert recs[0]["normalized_identity"] == recs[1]["normalized_identity"]
+
+    # 5. Phase 3 schema validation failure triggers bounded recover_device
+    recovered_called = []
+
+    class _FakeServices:
+        def load_prompt(self, name, variables):
+            return "sys"
+
+        def save_transaction(self, tools, config, emit):
+            return tools
+
+        def model_callback(self, *a, **kw):
+            return None
+
+        def promoted_deliverable(self, device_id, deliverable_file, receipt):
+            if recovered_called:
+                return True, ""
+            return False, "missing_validated_deliverable: no valid save receipt for s15-fleet-api"
+
+        def recover_device(self, **kw):
+            recovered_called.append(kw["device"]["id"])
+
+    def _fake_chat_with_tools(**kw):
+        # Invoke the wrapped save_deliverable tool so capture_device_tools records the failed receipt
+        save_tool = next(t for t in kw["tools"] if t["name"] == "save_deliverable")
+        save_tool["function"](filename="03_device_s15-fleet-api.json", content="{}")
+        return "done"
+
+    fake_ctx = SimpleNamespace(
+        compact_local=False,
+        profile=SimpleNamespace(name="full", phase3_max_turns=6, phase3_max_tokens=4096, routed_tools=False),
+        provider=SimpleNamespace(chat_with_tools=_fake_chat_with_tools),
+        tracker=SimpleNamespace(start_phase=lambda name: None, end_phase=lambda: SimpleNamespace(turns=2)),
+        services=_FakeServices(),
+        emit=None,
+        stop_event=None,
+        run_dir=tmp_path,
+        device_timeout_s=60,
+        unlimited_device_timeout=False,
+        max_duration_s=None,
+        run_started=None,
+    )
+    fake_setup = SimpleNamespace(
+        tools=[{
+            "name": "save_deliverable",
+            "function": lambda **kw: json.dumps({
+                "validated": False,
+                "status": "validation_error",
+                "error": "suggested_technique must be a string or null",
+            }),
+        }],
+        phase4_catalog=[],
+        timeout_s=60,
+    )
+    fake_prompt = SimpleNamespace(
+        variables={"expected_deliverable": "03_device_s15-fleet-api.json"},
+        scan_data={"scan_results": {}},
+        memo_evidence={},
+    )
+    analyze_full_device(fake_ctx, fake_setup, {"id": "s15-fleet-api", "ip": "192.168.100.12"}, fake_prompt)
+    assert recovered_called == ["s15-fleet-api"]

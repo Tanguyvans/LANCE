@@ -183,6 +183,9 @@ def project_candidates(
         deduped.append(chosen)
         for item in candidates:
             record = records_by_id[item["_candidate_id"]]
+            record["normalized_identity"] = [str(p) for p in finding_identity_key(item)]
+            record["grouping_basis"] = chosen["_provenance"]["grouping_basis"]
+            record["selected_candidate_id"] = chosen["_candidate_id"]
             if item is chosen:
                 record["accepted_for_canonical"] = True
                 record["decision"] = "selected"
@@ -190,7 +193,9 @@ def project_candidates(
                     "best evidence/confirmation quality in canonical duplicate group"
                 )
             else:
+                record["accepted_for_canonical"] = False
                 record["decision"] = "deduplicated"
+                record["represented_by_candidate_id"] = chosen["_candidate_id"]
                 record["decision_reason"] = (
                     f"represented by {chosen['_candidate_id']}; raw candidate preserved"
                 )

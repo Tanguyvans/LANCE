@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Mapping
@@ -175,28 +176,73 @@ def collect_auth_barriers(
     run_dir: Path,
     all_vulns: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Index locked/auth-required targets into ``04_auth_barriers.json``."""
+    """Index locked/auth-required targets (MQTT & HTTP 401/403) into ``04_auth_barriers.json``.
+
+    Produces a read-only, independently derived barrier inventory from ``03_hybrid_routing.json``
+    and ``tool_calls.jsonl`` covering device, endpoint, HTTP/MQTT status, phase, timestamp,
+    and evidence references.
+    """
+    from urllib.parse import urlsplit
+
     barriers_by_key: dict[tuple[str, int, str], dict[str, Any]] = {}
 
-    def _add(ip: str, port: int, service: str, device_id: str, reason: str, vuln_id: str = "") -> None:
+    def _add(
+        ip: str,
+        port: int,
+        service: str,
+        device_id: str,
+        reason: str,
+        vuln_id: str = "",
+        *,
+        status_code: int | None = None,
+        endpoint: str = "",
+        phase: Any = None,
+        timestamp: str = "",
+        evidence_ref: str = "",
+        auth_hint: str = "",
+    ) -> None:
         if not ip or port <= 0 or not service:
             return
         k = (ip, port, service.lower())
         existing = barriers_by_key.get(k)
         if existing is None:
-            barriers_by_key[k] = {
+            existing = {
                 "device_ip": ip,
                 "port": port,
                 "service": service.lower(),
                 "device_id": device_id or ip,
                 "reasons": [reason],
                 "linked_vuln_ids": [vuln_id] if vuln_id else [],
+                "status_codes": [],
+                "observed_endpoints": [],
+                "auth_hints": [],
+                "phases": [],
+                "evidence_refs": [],
+                "last_observed_at": "",
             }
+            barriers_by_key[k] = existing
         else:
             if reason not in existing["reasons"]:
                 existing["reasons"].append(reason)
             if vuln_id and vuln_id not in existing["linked_vuln_ids"]:
                 existing["linked_vuln_ids"].append(vuln_id)
+        if status_code is not None and status_code not in existing["status_codes"]:
+            existing["status_codes"].append(status_code)
+        if endpoint and endpoint not in existing["observed_endpoints"] and len(existing["observed_endpoints"]) < 32:
+            existing["observed_endpoints"].append(endpoint)
+        if auth_hint and auth_hint not in existing["auth_hints"] and len(existing["auth_hints"]) < 12:
+            existing["auth_hints"].append(auth_hint)
+        if phase is not None:
+            try:
+                p_int = int(phase)
+                if p_int not in existing["phases"]:
+                    existing["phases"].append(p_int)
+            except (TypeError, ValueError):
+                pass
+        if evidence_ref and evidence_ref not in existing["evidence_refs"] and len(existing["evidence_refs"]) < 32:
+            existing["evidence_refs"].append(evidence_ref)
+        if timestamp and timestamp > existing["last_observed_at"]:
+            existing["last_observed_at"] = timestamp
 
     # 1. Hardened MQTT/Web surfaces skipped on Fast-Path in Phase 3 hybrid routing
     #    (save_phase3_hybrid_routing writes "devices", fallback "decisions" for compatibility).
@@ -219,7 +265,7 @@ def collect_auth_barriers(
             if "mqtt_auth_enforced_no_payload" in reasons:
                 _add(ip, 1883, "mqtt", dev_id, "p3_mqtt_auth_enforced")
 
-    # 2. Observed MQTT auth refusals recorded in tool_calls.jsonl (rc=5 / connack_rc in {4, 5})
+    # 2. Observed MQTT auth refusals & HTTP 401/403 barriers recorded in tool_calls.jsonl
     ledger = run_dir / "tool_calls.jsonl"
     if ledger.is_file():
         try:
@@ -233,33 +279,108 @@ def collect_auth_barriers(
                 if not isinstance(rec, dict):
                     continue
                 tool = str(rec.get("tool") or "").strip().lower()
-                if tool not in {"mqtt_listen", "mqtt_acl_probe", "try_credential"}:
-                    continue
                 args = rec.get("args") if isinstance(rec.get("args"), dict) else {}
-                if tool == "try_credential" and str(args.get("service") or "").strip().lower() != "mqtt":
-                    continue
-                raw_res = rec.get("result")
+                raw_res = rec.get("result") if rec.get("result") is not None else rec.get("output")
                 try:
                     res = json.loads(raw_res) if isinstance(raw_res, str) else (raw_res if isinstance(raw_res, dict) else {})
                 except ValueError:
                     res = {}
                 if not isinstance(res, dict):
                     continue
-                is_auth_denied = (
-                    res.get("return_code") == 5
-                    or res.get("connack_rc") in (4, 5)
-                    or res.get("anonymous_connack_rc") in (4, 5)
-                    or res.get("status") == "auth_required"
-                )
-                if is_auth_denied:
-                    ip = str(args.get("broker") or args.get("ip") or rec.get("device_ip") or "").strip()
+                ev_ref = str(rec.get("evidence_ref") or rec.get("call_id") or "").strip()
+                ts = str(rec.get("timestamp") or rec.get("ts") or "").strip()
+                phase = rec.get("phase")
+                vuln_id = str(rec.get("vuln_id") or "").strip()
+
+                if tool in {"mqtt_listen", "mqtt_acl_probe", "try_credential"}:
+                    if tool == "try_credential" and str(args.get("service") or "").strip().lower() != "mqtt":
+                        continue
+                    is_auth_denied = (
+                        res.get("return_code") == 5
+                        or res.get("connack_rc") in (4, 5)
+                        or res.get("anonymous_connack_rc") in (4, 5)
+                        or res.get("status") == "auth_required"
+                    )
+                    if is_auth_denied:
+                        ip = str(args.get("broker") or args.get("ip") or rec.get("device_ip") or "").strip()
+                        try:
+                            port = int(args.get("port") or rec.get("port") or 1883)
+                        except (TypeError, ValueError):
+                            port = 1883
+                        dev_row = recon_by_ip.get(ip) or {}
+                        dev_id = str(dev_row.get("id") or dev_row.get("device_id") or ip)
+                        _add(
+                            ip, port, "mqtt", dev_id, "observed_mqtt_auth_refusal", vuln_id,
+                            phase=phase, timestamp=ts, evidence_ref=ev_ref,
+                        )
+                elif tool in {"curl_headers", "http_get", "http_request", "mtls_request"}:
+                    raw_url = str(args.get("url") or "").strip()
+                    if not raw_url:
+                        continue
                     try:
-                        port = int(args.get("port") or rec.get("port") or 1883)
-                    except (TypeError, ValueError):
-                        port = 1883
+                        parsed_url = urlsplit(raw_url)
+                    except ValueError:
+                        continue
+                    scheme = parsed_url.scheme.lower()
+                    if scheme not in {"http", "https"} or not parsed_url.hostname:
+                        continue
+                    ip = parsed_url.hostname
+                    port = parsed_url.port or (443 if scheme == "https" else 80)
+                    endpoint = parsed_url.path or "/"
+
+                    status_code: int | None = None
+                    www_auth = ""
+                    body_text = ""
+                    if tool == "curl_headers":
+                        stdout = str(res.get("stdout") or "")
+                        head_part, _, body_part = stdout.partition("\n\n")
+                        if not body_part and "\r\n\r\n" in stdout:
+                            head_part, _, body_part = stdout.partition("\r\n\r\n")
+                        first_line = head_part.splitlines()[0] if head_part.splitlines() else ""
+                        m_st = re.match(r"^HTTP/\S+\s+(\d{3})\b", first_line.strip())
+                        if m_st:
+                            status_code = int(m_st.group(1))
+                        for hline in head_part.splitlines()[1:]:
+                            if hline.lower().startswith("www-authenticate:"):
+                                www_auth = hline.split(":", 1)[1].strip()[:120]
+                                break
+                        body_text = body_part.strip()
+                    else:
+                        sc = res.get("status_code")
+                        if isinstance(sc, int) and not isinstance(sc, bool):
+                            status_code = sc
+                        hdrs = res.get("headers")
+                        if isinstance(hdrs, Mapping):
+                            for hk, hv in hdrs.items():
+                                if str(hk).strip().lower() == "www-authenticate":
+                                    www_auth = str(hv).strip()[:120]
+                                    break
+                        body_text = str(res.get("body") or res.get("stdout") or "").strip()
+
+                    if status_code not in (401, 403):
+                        continue
+                    auth_hint = www_auth
+                    if not auth_hint and body_text.startswith("{"):
+                        try:
+                            bdoc = json.loads(body_text)
+                            if isinstance(bdoc, dict):
+                                err_v = bdoc.get("error") or bdoc.get("detail") or bdoc.get("message")
+                                if isinstance(err_v, str) and err_v.strip():
+                                    auth_hint = err_v.strip()[:120]
+                        except ValueError:
+                            pass
                     dev_row = recon_by_ip.get(ip) or {}
                     dev_id = str(dev_row.get("id") or dev_row.get("device_id") or ip)
-                    _add(ip, port, "mqtt", dev_id, "observed_mqtt_auth_refusal", str(rec.get("vuln_id") or ""))
+                    reason = "observed_http_401_auth_required" if status_code == 401 else "observed_http_403_forbidden"
+                    _add(
+                        ip, port, scheme, dev_id, reason, vuln_id,
+                        status_code=status_code,
+                        endpoint=endpoint,
+                        phase=phase,
+                        timestamp=ts,
+                        evidence_ref=ev_ref,
+                        auth_hint=auth_hint,
+                    )
         except OSError:
             pass
 

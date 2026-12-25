@@ -948,6 +948,110 @@ def collect_wave0_artifacts(run_dir: Path, *, max_items: int = 24, persist: bool
     return artifacts
 
 
+def extract_observed_json_schemas(run_dir: Path | None, *, max_schemas: int = 24) -> list[dict[str, Any]]:
+    """Extract non-secret observed HTTP JSON object schema metadata from ``tool_calls.jsonl``.
+
+    Records only field names, Python/JSON value type names, source URL, and
+    ``evidence_ref`` (never secret values) so downstream verification preserves
+    exact target JSON field names and types across serialization.
+    """
+    if not run_dir:
+        return []
+    ledger = Path(run_dir) / "tool_calls.jsonl"
+    if not ledger.is_file():
+        return []
+    schemas: list[dict[str, Any]] = []
+    seen: set[tuple[str, tuple[tuple[str, str], ...]]] = set()
+
+    def _field_types(obj: Mapping[str, Any]) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for k, v in sorted(obj.items()):
+            if isinstance(v, bool):
+                t = "bool"
+            elif isinstance(v, int):
+                t = "int"
+            elif isinstance(v, float):
+                t = "float"
+            elif isinstance(v, str):
+                t = "str"
+            elif isinstance(v, list):
+                t = "list"
+            elif isinstance(v, dict):
+                t = "object"
+            elif v is None:
+                t = "null"
+            else:
+                t = type(v).__name__
+            out[str(k)] = t
+        return out
+
+    try:
+        lines = ledger.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, Mapping):
+            continue
+        tool = str(rec.get("tool") or "").strip().lower()
+        if tool not in {"curl_headers", "http_get", "http_request"}:
+            continue
+        args = rec.get("args") if isinstance(rec.get("args"), Mapping) else {}
+        url = str(args.get("url") or "").strip()
+        if not url:
+            continue
+        raw_res = rec.get("result") if rec.get("result") is not None else rec.get("output")
+        try:
+            res = json.loads(raw_res) if isinstance(raw_res, str) else (raw_res if isinstance(raw_res, Mapping) else {})
+        except ValueError:
+            res = {}
+        if not isinstance(res, Mapping):
+            continue
+        body = str(res.get("body") or res.get("stdout") or "").strip()
+        if tool == "curl_headers" and "\n\n" in body:
+            head, _, body = body.partition("\n\n")
+            if not re.match(r"^HTTP/\S+\s+200\b", head.strip()):
+                continue
+            body = body.strip()
+        elif tool == "http_request" and res.get("status_code") not in (200, 201):
+            continue
+        if not body.startswith("{"):
+            continue
+        try:
+            doc = json.loads(body)
+        except ValueError:
+            continue
+        if not isinstance(doc, dict) or not doc:
+            continue
+        candidates: list[tuple[str, dict[str, Any]]] = [("$", doc)]
+        for k, v in doc.items():
+            if isinstance(v, list) and v and isinstance(v[0], dict):
+                candidates.append((f"$.{k}[]", v[0]))
+            elif isinstance(v, dict) and v:
+                candidates.append((f"$.{k}", v))
+        ev_ref = str(rec.get("evidence_ref") or rec.get("call_id") or "").strip()
+        for path_label, obj in candidates:
+            ft = _field_types(obj)
+            sig = (url, tuple(ft.items()))
+            if sig in seen:
+                continue
+            seen.add(sig)
+            schemas.append({
+                "source_url": url,
+                "json_path": path_label,
+                "fields": ft,
+                "evidence_ref": ev_ref,
+            })
+            if len(schemas) >= max_schemas:
+                return schemas
+    return schemas
+
+
 def format_shared_artifacts_note(artifacts: list[dict], *, max_chars: int = 2200) -> str:
     """Format runner-verified artifacts into a compact prompt appendix with symbolic handles.
 
@@ -957,7 +1061,7 @@ def format_shared_artifacts_note(artifacts: list[dict], *, max_chars: int = 2200
         return ""
     header = (
         "\n\n[RUNNER-VERIFIED UPSTREAM ARTIFACTS — pass the symbolic artifact_ref handle (or token) "
-        "directly in tool arguments; the runner resolves full untruncated payloads]:"
+        "directly in tool arguments; preserve exact observed JSON field names and types without renaming keys]:"
     )
     lines = [header]
     total_len = len(header)
@@ -967,12 +1071,20 @@ def format_shared_artifacts_note(artifacts: list[dict], *, max_chars: int = 2200
         ref = item.get("evidence_ref") or ""
         handle = item.get("artifact_ref") or ""
         val = str(item.get("value") or "")
+        schema_tag = ""
+        if val.strip().startswith("{"):
+            try:
+                parsed_obj = json.loads(val.strip())
+                if isinstance(parsed_obj, dict) and parsed_obj:
+                    schema_tag = f" schema_keys={sorted(parsed_obj.keys())}"
+            except ValueError:
+                pass
         if kind == "credential_pair" and item.get("username") and handle:
             body = f"user={item['username']} pass_ref={handle}#password"
         else:
             body = val if (kind == "bearer_token" and len(val) <= 180) else str(item.get("excerpt") or val[:240])
         handle_tag = f" handle={handle}" if handle else ""
-        line = f"- ({kind} from {src} ref={ref}{handle_tag}): {body}"
+        line = f"- ({kind} from {src} ref={ref}{handle_tag}{schema_tag}): {body}"
         if total_len + 1 + len(line) > max_chars and len(lines) > 1:
             break
         lines.append(line)
