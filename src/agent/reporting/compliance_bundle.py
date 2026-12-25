@@ -464,9 +464,21 @@ def verify_netmon_attestations(
         except OSError:
             ok, reason = False, "pcap_read_error"
 
-        packet_count = int(receipt.get("packet_count") or 0)
-        denied_count = int(receipt.get("denied_count") or 0)
-        has_observed_traffic = (packet_count > 0) or (denied_count > 0)
+        raw_pkt = receipt.get("packet_count", 0)
+        raw_den = receipt.get("denied_count", 0)
+        counters_valid = (
+            not isinstance(raw_pkt, bool)
+            and not isinstance(raw_den, bool)
+            and isinstance(raw_pkt, int)
+            and isinstance(raw_den, int)
+            and raw_pkt >= 0
+            and raw_den >= 0
+        )
+        if ok and not counters_valid:
+            ok, reason = False, "invalid_receipt_counters"
+        packet_count = raw_pkt if counters_valid else 0
+        denied_count = raw_den if counters_valid else 0
+        has_observed_traffic = counters_valid and ((packet_count > 0) or (denied_count > 0))
 
         if ok:
             verified += 1

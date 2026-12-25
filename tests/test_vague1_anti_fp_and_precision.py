@@ -136,6 +136,30 @@ def test_hybrid_router_refutes_cli_nuclei_zero_match_and_unanchored_non_scoring_
         cli_no_tpl,
     ) is False
 
+    # CLI nuclei with non-empty structured matches MUST NOT be overridden by empty stdout
+    cli_with_matches = [{
+        "tool": "nuclei_scan",
+        "args": {"target": "http://192.168.100.12:8080", "template_id": "CVE-2026-32721"},
+        "result": json.dumps({"return_code": 0, "matches": [{"id": "CVE-2026-32721"}], "stdout": ""}),
+    }]
+    assert is_phase4_fast_path_refuted(
+        {"type": "known_cve", "service": "http", "cve_ids": ["CVE-2026-32721"], "details": "Stored XSS"},
+        failed,
+        cli_with_matches,
+    ) is False
+
+    # CLI nuclei with missing stdout key must NOT count as clean 0-match
+    cli_missing_stdout = [{
+        "tool": "nuclei_scan",
+        "args": {"target": "http://192.168.100.12:8080", "template_id": "CVE-2026-32721"},
+        "result": json.dumps({"return_code": 0}),
+    }]
+    assert is_phase4_fast_path_refuted(
+        {"type": "known_cve", "service": "http", "cve_ids": ["CVE-2026-32721"], "details": "Stored XSS"},
+        failed,
+        cli_missing_stdout,
+    ) is False
+
     # Unanchored non-scoring speculative CVE with clean HTTP probe refuted at 0 tokens
     http_ok = [{"tool": "http_get", "result": json.dumps({"status_code": 200, "stdout": "ok"})}]
     assert is_phase4_fast_path_refuted(
@@ -173,6 +197,20 @@ def test_scanner_skips_catch_all_fallback_in_api_exec_and_upload() -> None:
 
 
 def test_cross_phase_baseline_digests_block_catch_all_proxy_bypass(tmp_path: Path) -> None:
+    # Non-200 HTTP responses with return_code=0 must NOT pollute baseline digests
+    err_dir = tmp_path / "err_only"
+    err_dir.mkdir()
+    (err_dir / "tool_calls.jsonl").write_text(
+        json.dumps({
+            "tool": "http_get",
+            "args": {"url": "http://192.168.100.10:8080/admin"},
+            "result": json.dumps({"return_code": 0, "status_code": 403, "body": '{"error":"forbidden"}'}),
+        })
+        + "\n",
+        encoding="utf-8",
+    )
+    assert collect_host_http_baseline_digests(err_dir, "192.168.100.10", 8080) == set()
+
     # Earlier phase probed "/" and observed catch-all JSON body
     catch_all_body = '{"service": "gateway", "status": "ok"}'
     (tmp_path / "tool_calls.jsonl").write_text(
@@ -253,6 +291,11 @@ def test_finding_policy_evidence_beats_prose_and_allows_ota_weak_cipher() -> Non
         },
         device_role="ota_device",
     ) == ""
+    # OTA device without cryptographic/signature context is still rejected
+    assert "plain HTTP" in finding_semantic_issue(
+        {"type": "weak_cipher", "service": "http", "port": 8080, "details": "Plain HTTP port open"},
+        device_role="ota_device",
+    )
     assert "plain HTTP" in finding_semantic_issue(
         {"type": "weak_cipher", "service": "http", "port": 80, "details": "Weak TLS cipher"},
         device_role="web_server",

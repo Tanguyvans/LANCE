@@ -92,13 +92,27 @@ def test_post_run_evaluation_keeps_run_meta_immutable_and_bundle_valid(tmp_path:
 
 
 def test_proof_gate_rejects_missing_http_status_even_when_marker_present() -> None:
-    """P0: missing HTTP status in either control or PoC must NEVER be bypassed by new_marker."""
+    """P0: missing/invalid/bool HTTP status in either control or PoC must NEVER be bypassed by new_marker."""
     res = check_differential_poc(
         "HTTP/1.1 200 OK\n\n{\"status\": \"ok\"}",
         "uid=0(root) gid=0(root) admin_secret=1",  # No HTTP status line
     )
     assert res["distinguishable"] is False
     assert res["reason"] == "missing_http_status_in_differential_pair"
+
+    res_bool = check_differential_poc(
+        {"status_code": True, "body": "{}"},
+        {"status_code": 200, "body": "uid=0(root)"},
+    )
+    assert res_bool["distinguishable"] is False
+    assert res_bool["reason"] == "missing_http_status_in_differential_pair"
+
+    res_zero = check_differential_poc(
+        {"status_code": 0, "body": "{}"},
+        {"status_code": 200, "body": "uid=0(root)"},
+    )
+    assert res_zero["distinguishable"] is False
+    assert res_zero["reason"] == "missing_http_status_in_differential_pair"
 
 
 def test_netmon_separate_client_and_daemon_trust_domains(tmp_path: Path) -> None:

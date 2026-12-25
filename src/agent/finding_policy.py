@@ -174,19 +174,20 @@ def finding_semantic_issue(
         if service in {"http", "web"}:
             # OTA update endpoints (e.g. ota_device role) legitimately report
             # weak_cipher for shared/reused update signing keys or weak signature
-            # algorithms over HTTP; plain web servers still require SSH/TLS.
-            is_ota_crypto = (
-                str(device_role or "").casefold() == "ota_device"
-                or bool(
-                    re.search(
-                        r"(?i)(?:shared\s+(?:update|signing)\s+key|key\s+reuse|reused\s+key|"
-                        r"identical\s+(?:signing|update)\s+key|weak\s+(?:signature|hmac|signing\s+algorithm)|"
-                        r"md5\s+signature|sha-?1\s+signature)",
-                        details,
-                    )
+            # algorithms over HTTP, provided cryptographic/signature evidence is cited.
+            has_crypto_signal = bool(
+                re.search(
+                    r"(?i)(?:shared\s+(?:update|signing)\s+key|key\s+reuse|reused\s+key|"
+                    r"identical\s+(?:signing|update)\s+key|weak\s+(?:signature|hmac|signing\s+algorithm)|"
+                    r"md5\s+signature|sha-?1\s+signature)",
+                    details,
                 )
             )
-            if not is_ota_crypto:
+            ota_with_crypto_context = (
+                str(device_role or "").casefold() == "ota_device"
+                and bool(re.search(r"(?i)\b(?:key|keys|signature|signing|hmac|hash|cipher|digest|cert|certificate)\b", details))
+            )
+            if not (has_crypto_signal or ota_with_crypto_context):
                 return "weak_cipher requires SSH/TLS evidence, not plain HTTP"
 
     if vuln_type == "insecure_protocol":

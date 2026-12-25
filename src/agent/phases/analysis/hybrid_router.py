@@ -499,10 +499,14 @@ def is_phase4_fast_path_refuted(
                     or str(rec_args.get("tags") or "").strip()
                     or str(rec_args.get("templates") or "").strip()
                 )
-                stdout_str = str(payload.get("stdout") or "").strip()
+                raw_stdout = payload.get("stdout")
+                has_explicit_stdout = isinstance(raw_stdout, str)
+                stdout_str = raw_stdout.strip() if has_explicit_stdout else ""
                 stderr_low = str(payload.get("stderr") or "").casefold()
                 cli_clean_zero_match = (
-                    has_template_selector
+                    not has_any_hit
+                    and has_template_selector
+                    and has_explicit_stdout
                     and stdout_str == ""
                     and not any(
                         bad in stderr_low

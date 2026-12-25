@@ -3209,10 +3209,10 @@ def evaluate(
     # funnel stage — never silently inflated via max() over legacy phase4 counts.
     reconciled_tp = funnel_tp
     legacy_max_tp = max(funnel_tp, phase4_tp)
-    reconciled_vfp = int(result.verified_false_positives or 0)
+    reconciled_vfp = int(final_stage.get("false_positives") or 0) if final_stage.get("available") else int(result.verified_false_positives or 0)
     reconciled_gt = len(gt_vulns)
     reconciled_denom = reconciled_gt + reconciled_tp + reconciled_vfp
-    reconciled_vf1 = round((2 * reconciled_tp) / reconciled_denom, 3) if reconciled_denom > 0 else None
+    reconciled_vf1 = final_stage.get("f1") if final_stage.get("available") else (round((2 * reconciled_tp) / reconciled_denom, 3) if reconciled_denom > 0 else None)
     result.funnel["diagnostics"]["metric_reconciliation"] = {
         "funnel_confirmed_tp": final_stage.get("true_positives"),
         "phase4_tp_exploited": result.tp_exploited,

@@ -219,7 +219,7 @@ async def _serve(args: argparse.Namespace) -> int:
                                 "request_id": req_id,
                                 "run_id": req_run_id,
                             }
-                        elif daemon_state == "recording" and active_run_id and active_run_id != req_run_id:
+                        elif daemon_state == "recording":
                             ack_doc = {
                                 "status": "rejected",
                                 "reason": "conflict_already_recording",
@@ -250,7 +250,17 @@ async def _serve(args: argparse.Namespace) -> int:
                                 "state": daemon_state,
                             }
                     elif action == "finalize":
-                        if daemon_state != "recording" or pcap_writer is None:
+                        if not req_run_id:
+                            ack_doc = {
+                                "status": "rejected",
+                                "reason": "missing_run_id",
+                                "action": action,
+                                "request_id": req_id,
+                                "run_id": req_run_id,
+                                "active_run_id": active_run_id,
+                                "state": daemon_state,
+                            }
+                        elif daemon_state != "recording" or pcap_writer is None:
                             ack_doc = {
                                 "status": "rejected",
                                 "reason": "not_recording",

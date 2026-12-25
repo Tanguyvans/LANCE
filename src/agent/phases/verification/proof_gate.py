@@ -60,14 +60,19 @@ def _extract_response_signature(resp: Mapping | str | None) -> dict[str, Any]:
     if isinstance(resp, Mapping):
         body = str(resp.get("body") or resp.get("stdout") or resp.get("text") or "")
         status = resp.get("status_code") if resp.get("status_code") is not None else resp.get("status")
-        try:
-            status_int = int(status) if status is not None else None
-        except (TypeError, ValueError):
+        if isinstance(status, bool):
             status_int = None
+        else:
+            try:
+                parsed_status = int(status) if status is not None else None
+                status_int = parsed_status if (parsed_status is not None and 100 <= parsed_status <= 599) else None
+            except (TypeError, ValueError):
+                status_int = None
         if status_int is None and body:
             m = re.search(r"\bHTTP/\d(?:\.\d)?\s+(\d{3})\b", body[:200], re.IGNORECASE)
             if m:
-                status_int = int(m.group(1))
+                parsed_hdr = int(m.group(1))
+                status_int = parsed_hdr if 100 <= parsed_hdr <= 599 else None
         return {
             "status_code": status_int,
             "length": len(body),
@@ -76,7 +81,8 @@ def _extract_response_signature(resp: Mapping | str | None) -> dict[str, Any]:
         }
     text = str(resp or "")
     status_match = re.search(r"\bHTTP/\d(?:\.\d)?\s+(\d{3})\b|\bstatus(?:_code)?[\"']?\s*[:=]\s*(\d{3})\b", text, re.IGNORECASE)
-    status_int = int(status_match.group(1) or status_match.group(2)) if status_match else None
+    raw_txt_status = int(status_match.group(1) or status_match.group(2)) if status_match else None
+    status_int = raw_txt_status if (raw_txt_status is not None and 100 <= raw_txt_status <= 599) else None
     return {
         "status_code": status_int,
         "length": len(text),

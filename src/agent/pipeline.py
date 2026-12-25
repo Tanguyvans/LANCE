@@ -613,7 +613,7 @@ class Pipeline(
                 capture_lifecycle_error("metadata", exc)
             # Export Proof-Carrying Compliance bundle (OSCAL + OpenVEX + SHA-256 manifest)
             # AFTER oob_watchdog.json, target_health.json, and final run_meta.json have been flushed.
-            if self.run_dir and not self.dry_run:
+            if self.run_dir and not self.dry_run and metadata_status == "completed":
                 try:
                     run_path = Path(self.run_dir)
                     if (run_path / "04_exploitation.json").is_file():

@@ -441,16 +441,24 @@ def _verify_netmon_attestations_standalone(
             })
             continue
 
-        if not pcap_file or "/" in pcap_file or "\\" in pcap_file or ".." in pcap_file:
-            failed += 1
-            results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "pcap_file_missing"})
-            continue
         pcap_path = None
-        for subdir in ("", "netmon_pcaps", "pcaps", "netmon_attestations"):
-            cand = (root / subdir / pcap_file).resolve() if subdir else (root / pcap_file).resolve()
-            if cand.is_relative_to(root.resolve()) and cand.is_file():
-                pcap_path = cand
-                break
+        root_resolved = root.resolve()
+        explicit_path = entry.get("pcap_path")
+        if explicit_path:
+            ep = Path(str(explicit_path))
+            cand_ep = ep.resolve() if ep.is_absolute() else (root / ep).resolve()
+            if cand_ep.is_relative_to(root_resolved) and cand_ep.is_file():
+                pcap_path = cand_ep
+        if pcap_path is None:
+            if not pcap_file or "/" in pcap_file or "\\" in pcap_file or ".." in pcap_file:
+                failed += 1
+                results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "pcap_file_missing"})
+                continue
+            for subdir in ("", "netmon_pcaps", "pcaps", "netmon_attestations"):
+                cand = (root / subdir / pcap_file).resolve() if subdir else (root / pcap_file).resolve()
+                if cand.is_relative_to(root_resolved) and cand.is_file():
+                    pcap_path = cand
+                    break
         if pcap_path is None:
             failed += 1
             results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "pcap_file_missing"})
@@ -501,8 +509,31 @@ def _verify_netmon_attestations_standalone(
             })
             continue
 
-        packet_count = int(receipt.get("packet_count") or 0)
-        denied_count = int(receipt.get("denied_count") or 0)
+        raw_pkt = receipt.get("packet_count", 0)
+        raw_den = receipt.get("denied_count", 0)
+        counters_valid = (
+            not isinstance(raw_pkt, bool)
+            and not isinstance(raw_den, bool)
+            and isinstance(raw_pkt, int)
+            and isinstance(raw_den, int)
+            and raw_pkt >= 0
+            and raw_den >= 0
+        )
+        if not counters_valid:
+            failed += 1
+            results.append({
+                "evidence_ref": evidence_ref,
+                "pcap_file": pcap_file or pcap_path.name,
+                "capture_source": cap_src,
+                "packet_count": 0,
+                "denied_count": 0,
+                "has_observed_traffic": False,
+                "ok": False,
+                "reason": "invalid_receipt_counters",
+            })
+            continue
+        packet_count = raw_pkt
+        denied_count = raw_den
         has_observed_traffic = (packet_count > 0) or (denied_count > 0)
 
         verified += 1

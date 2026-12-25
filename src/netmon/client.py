@@ -187,11 +187,11 @@ class NetMonSession:
                 ack_run_id = str(ack.get("run_id") or "").strip()
                 ack_action = str(ack.get("action") or "").strip().lower()
                 ack_status = str(ack.get("status") or "").strip().lower()
-                if ack_req_id and ack_req_id != request_id:
-                    self.daemon_lifecycle_errors.append(f"{action}:stale_ack_request_id")
+                if ack_req_id != request_id:
+                    self.daemon_lifecycle_errors.append(f"{action}:ack_request_id_mismatch:{ack_req_id or 'missing'}")
                     continue
-                if ack_action and ack_action != action:
-                    self.daemon_lifecycle_errors.append(f"{action}:ack_action_mismatch:{ack_action}")
+                if ack_action != action:
+                    self.daemon_lifecycle_errors.append(f"{action}:ack_action_mismatch:{ack_action or 'missing'}")
                     return None
                 if ack_run_id != str(self.run_id).strip():
                     self.daemon_lifecycle_errors.append(f"{action}:ack_run_id_mismatch:{ack_run_id}")
