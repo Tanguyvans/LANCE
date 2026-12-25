@@ -446,16 +446,23 @@ def analyze_full_device(
                 device_id,
                 failure_category,
             )
-            context.services.recover_device(
-                device=device,
-                scan_data=scan_data,
-                deliverable_file=deliverable_file,
-                device_tools=device_tools,
-                save_receipts=save_receipts,
-                observations=observations,
-                deadline=_recovery_deadline(device_deadline, context),
-                stream_callback=context.emit,
-            )
+            try:
+                context.services.recover_device(
+                    device=device,
+                    scan_data=scan_data,
+                    deliverable_file=deliverable_file,
+                    device_tools=device_tools,
+                    save_receipts=save_receipts,
+                    observations=observations,
+                    deadline=_recovery_deadline(device_deadline, context),
+                    stream_callback=context.emit,
+                )
+            except RuntimeError as rec_exc:
+                if failure_category == "schema_validation_failed":
+                    raise RuntimeError(
+                        f"{validation_error} (category={failure_category}; recovery_failed={rec_exc})"
+                    ) from rec_exc
+                raise
             promoted, validation_error = context.services.promoted_deliverable(
                 device_id, deliverable_file,
                 save_receipts[-1] if save_receipts else None,
@@ -473,14 +480,14 @@ def analyze_full_device(
                         "recovery_reason": failure_category,
                     })
                 return
-            raise RuntimeError(f"[{failure_category}] {validation_error}")
+            raise RuntimeError(f"{validation_error} (category={failure_category})")
         log.warning(
             "Phase 3 analysis for %s did not produce a validated promoted deliverable (%s); "
             "scanner findings remain canonical",
             device_id,
             failure_category,
         )
-        raise RuntimeError(f"[{failure_category}] {validation_error}")
+        raise RuntimeError(f"{validation_error} (category={failure_category})")
     if usage:
         print(f"  [+] Done: analyze_{device_id} in {usage.turns} turns")
     if context.emit:
