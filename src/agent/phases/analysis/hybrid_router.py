@@ -433,13 +433,16 @@ def is_phase4_fast_path_refuted(
     if str(verdict.get("status") or "").strip().upper() != "FAILED":
         return False
     vtype = str(vuln.get("type") or vuln.get("vuln_type") or "").strip().lower()
-    if vtype not in {"no_auth", "data_exposure", "default_credentials", "insecure_update"}:
+    if vtype not in {"no_auth", "data_exposure", "default_credentials", "insecure_update", "known_cve"}:
         return False
 
     # Never refute a finding with a template placeholder endpoint (e.g.
-    # /public/plugins/<plugin_id>/) or explicit valid CVE IDs on a 404 probe.
+    # /public/plugins/<plugin_id>/), or a non-known_cve finding with explicit
+    # valid CVE IDs on a 404 probe.
     from src.agent.proof_types import has_endpoint_template, valid_cve_ids
-    if has_endpoint_template(str(vuln.get("endpoint") or "")) or valid_cve_ids(vuln):
+    if has_endpoint_template(str(vuln.get("endpoint") or "")):
+        return False
+    if vtype != "known_cve" and valid_cve_ids(vuln):
         return False
 
     # Never refute if the finding lists multiple distinct endpoints (deterministic
@@ -452,6 +455,59 @@ def is_phase4_fast_path_refuted(
 
     evidence = str(verdict.get("evidence") or "").casefold()
     if any(tok in evidence for tok in ("timed out", "timeout", "connection refused", "no route to host")):
+        return False
+
+    # Conservative Ablation B anti-waste guard for non-verifiable known_cve escalations:
+    # avoids burning 10-14 LLM turns after deterministic probes already ruled out all
+    # actively verifiable signals on SSH/MQTT/Nuclei-covered HTTP CVEs.
+    if vtype == "known_cve":
+        import re as _re
+        svc = str(vuln.get("service") or "").strip().lower()
+        raw_port = vuln.get("port")
+        details_blob = " ".join(
+            str(vuln.get(k) or "") for k in ("details", "description")
+        ).casefold()
+        has_clean_probe = False
+        has_clean_ssh_audit = False
+        has_clean_mqtt_or_nmap = False
+        has_clean_nuclei = False
+        for rec in tool_records:
+            tool = str(rec.get("tool") or "").strip().lower()
+            payload = _parse_entry_payload(rec)
+            if payload.get("timed_out") is True or payload.get("error") or payload.get("error_kind"):
+                return False
+            rc = payload.get("return_code")
+            if tool == "ssh_audit" and (rc is None or rc in (0, 3)):
+                has_clean_ssh_audit = True
+                has_clean_probe = True
+            elif tool in {"nmap_scan", "mqtt_listen", "mqtt_acl_probe"} and (rc is None or rc in (0, 5, 27)):
+                has_clean_mqtt_or_nmap = True
+                has_clean_probe = True
+            elif tool == "nuclei_scan" and (rc is None or rc == 0):
+                has_clean_nuclei = True
+                has_clean_probe = True
+            elif tool in {"http_get", "http_request", "curl_headers"}:
+                has_clean_probe = True
+        if not has_clean_probe:
+            return False
+        if _re.search(
+            r"\b(?:not\s+affected|no\s+direct\s+cve\s+applies|none\s+are\s+applicable|not\s+vulnerable|mitigated\s+by)\b",
+            details_blob,
+        ):
+            return True
+        if (svc == "ssh" or raw_port == 22 or str(raw_port) == "22") and has_clean_ssh_audit:
+            return True
+        if (svc == "mqtt" or raw_port in (1883, 8883) or str(raw_port) in {"1883", "8883"}) and has_clean_mqtt_or_nmap:
+            return True
+        if svc in {"http", "https"} and has_clean_nuclei:
+            active_http_cve = bool(
+                _re.search(
+                    r"\b(?:traversal|file\s+read|lfi|rce|remote\s+code|command\s+execution|command\s+injection|ssrf|sql\s+injection)\b",
+                    details_blob,
+                )
+            )
+            if not active_http_cve:
+                return True
         return False
 
     ssh_rejected_pairs: set[tuple[str, str]] = set()

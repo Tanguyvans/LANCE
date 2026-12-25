@@ -503,6 +503,8 @@ class VerificationPhase:
                                 fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
                                 fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
                                 fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
+                                if not fp_confirmed:
+                                    fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
 
                             # Deterministic Wave 1 runner-artifact credential replay for MQTT
                             # data_exposure / broken_access_control (0 LLM tokens, symbolic handles):
@@ -640,11 +642,13 @@ class VerificationPhase:
                                 remaining_pairs = [
                                     f"{u}:{p}" for u, p in all_non_empty if (u, p) not in ssh_tested_pairs
                                 ]
-                                if len(ssh_tested_pairs) >= 4 and remaining_pairs and ssh_stop_reason == "throttled":
+                                if len(ssh_tested_pairs) >= 2 and remaining_pairs and ssh_stop_reason == "throttled":
                                     ssh_partial_fast_path_remaining = remaining_pairs
                                 fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
                                 fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
                                 fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
+                                if not fp_confirmed:
+                                    fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
                                 fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
 
                             if fp_confirmed or fp_conclusive or fp_refuted:
@@ -743,6 +747,7 @@ class VerificationPhase:
                     )
                 is_priority_task = (
                     not ssh_partial_fast_path_remaining
+                    and str(vuln_type).strip().lower() != "known_cve"
                     and (
                         str(vuln_id) in wave1_vuln_ids
                         or str(device_id) in pivot_device_ids
@@ -758,6 +763,8 @@ class VerificationPhase:
                     paced_lane=bool(host_cb.get("paced_lane")),
                 )
                 worker_max_turns = self.execution_profile.phase4_max_turns + turn_bonus
+                if hybrid_phase4 and str(vuln_type).strip().lower() == "known_cve":
+                    worker_max_turns = min(worker_max_turns, 6)
                 worker_max_data_calls = self.execution_profile.phase4_max_data_tool_calls
                 if ssh_partial_fast_path_remaining:
                     worker_max_turns = min(worker_max_turns, 4)

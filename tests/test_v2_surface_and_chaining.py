@@ -934,3 +934,49 @@ def test_micro_p0_and_option2_chaining_surface_mysql_fallbacks(tmp_path, monkeyp
         c_run, barriers, self_art, {"mqtt_acl_probe": {"function": lambda **kw: (self_loop_calls.append(kw), "{}")[1]}},
     )
     assert self_loop_calls == []
+
+
+def test_ablation_b_known_cve_fast_path_pruning():
+    """Verify Ablation B conservative O3 token-pruning rules for non-verifiable known_cve:
+    1. SSH known_cve refuted after clean ssh_audit (rc=0/3), NOT refuted on timeout/error.
+    2. MQTT known_cve refuted after clean nmap_scan / mqtt probe.
+    3. HTTP known_cve with negative NVD conclusion ('not affected') refuted after clean probe.
+    4. HTTP known_cve after clean 0-match nuclei_scan refuted for XSS/UI-only CVEs,
+       but NOT refuted for active HTTP path traversal / RCE CVEs or template endpoints.
+    """
+    from src.agent.phases.analysis.hybrid_router import is_phase4_fast_path_refuted
+
+    failed = {"status": "FAILED", "evidence": "No active CVE signal observed"}
+    ssh_ok = [{"tool": "ssh_audit", "result": json.dumps({"return_code": 3, "stdout": "OpenSSH 10.0p2"})}]
+    ssh_to = [{"tool": "ssh_audit", "result": json.dumps({"timed_out": True, "stdout": ""})}]
+    assert is_phase4_fast_path_refuted({"type": "known_cve", "service": "ssh", "port": 22}, failed, ssh_ok) is True
+    assert is_phase4_fast_path_refuted({"type": "known_cve", "service": "ssh", "port": 22}, failed, ssh_to) is False
+
+    mqtt_ok = [{"tool": "nmap_scan", "result": json.dumps({"return_code": 0, "stdout": "1883/tcp open mqtt"})}]
+    assert is_phase4_fast_path_refuted({"type": "known_cve", "service": "mqtt", "port": 1883}, failed, mqtt_ok) is True
+
+    http_get_ok = [{"tool": "http_get", "result": json.dumps({"status_code": 200, "stdout": "ok"})}]
+    assert is_phase4_fast_path_refuted(
+        {"type": "known_cve", "service": "http", "details": "nginx 1.22 is not affected by historical CVEs."},
+        failed,
+        http_get_ok,
+    ) is True
+    # Plain HTTP known_cve without nuclei_scan and without negative NVD statement still escalates
+    assert is_phase4_fast_path_refuted(
+        {"type": "known_cve", "service": "http", "details": "Possible CVE-2026-32721 stored XSS"},
+        failed,
+        http_get_ok,
+    ) is False
+
+    nuclei_ok = [{"tool": "nuclei_scan", "result": json.dumps({"return_code": 0, "matches": []})}]
+    assert is_phase4_fast_path_refuted(
+        {"type": "known_cve", "service": "http", "cve_ids": ["CVE-2026-32721"], "details": "LuCI stored XSS in modal"},
+        failed,
+        nuclei_ok,
+    ) is True
+    # Active HTTP path traversal / RCE CVE still escalates even after 0-match nuclei_scan
+    assert is_phase4_fast_path_refuted(
+        {"type": "known_cve", "service": "http", "cve_ids": ["CVE-2021-43798"], "details": "Grafana path traversal file read"},
+        failed,
+        nuclei_ok,
+    ) is False
