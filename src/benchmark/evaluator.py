@@ -1573,6 +1573,9 @@ def _tool_call_matches_finding(finding: dict, record: dict) -> bool:
                 and canonicalize(str(finding.get("type") or "")) == "default_credentials"
                 or record_tool == "nmap_scan" and _normalized_services(finding.get("service")) == {"ftp"}
                 and canonicalize(str(finding.get("type") or "")) == "insecure_protocol"
+                or record_tool in {"try_credential", "mysql_query", "nmap_scan"}
+                and bool(_normalized_services(finding.get("service")) & {"mysql", "mariadb"})
+                and canonicalize(str(finding.get("type") or "")) in {"default_credentials", "no_auth"}
             )
         )
         if record_tool == "ftp_list" and _normalized_services(finding.get("service")) == {"ftp"}:

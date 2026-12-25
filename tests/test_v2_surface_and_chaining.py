@@ -902,3 +902,35 @@ def test_micro_p0_and_option2_chaining_surface_mysql_fallbacks(tmp_path, monkeyp
         "result": json.dumps({"status_code": 200, "body": "<html>admin dashboard config password=secret</html>"}),
     }
     assert synthesize_exploit_result(luci_vuln, [luci_authed], compact=False)["status"] != "EXPLOITED"
+
+    # 11. MQTT data_exposure accepts runner-verified artifact:// credential handle (not raw non-artifact creds)
+    mqtt_de_vuln = {"id": "VULN-MQTT-DE", "device_ip": "192.168.100.11", "port": 1883, "service": "mqtt", "type": "data_exposure"}
+    mqtt_payload = 'smartcity/admin/credentials {"db_user":"root","db_pass":"secret123"}'
+    mqtt_rec_chained = {
+        "evidence_ref": "tc-mqtt-chain",
+        "tool": "mqtt_listen",
+        "args": {
+            "broker": "192.168.100.11",
+            "port": 1883,
+            "topic": "#",
+            "username": "artifact://credential_pair/764808cdce91#username",
+            "password": "artifact://credential_pair/764808cdce91#password",
+        },
+        "result": json.dumps({"stdout": mqtt_payload, "return_code": 27}),
+    }
+    mqtt_rec_raw = {
+        "evidence_ref": "tc-mqtt-raw",
+        "tool": "mqtt_listen",
+        "args": {"broker": "192.168.100.11", "port": 1883, "topic": "#", "username": "operator", "password": "secret"},
+        "result": json.dumps({"stdout": mqtt_payload, "return_code": 27}),
+    }
+    assert synthesize_exploit_result(mqtt_de_vuln, [mqtt_rec_chained], compact=False)["status"] == "EXPLOITED"
+    assert synthesize_exploit_result(mqtt_de_vuln, [mqtt_rec_raw], compact=False)["status"] != "EXPLOITED"
+
+    # 12. run_deterministic_barrier_unlock skips self-loop MQTT edges (same mqtt://ip:port origin)
+    self_loop_calls = []
+    self_art = [{"kind": "credential_pair", "artifact_ref": "artifact://credential_pair/333333333333", "source_url": "mqtt://192.168.100.12:1883", "evidence_ref": "tc-self"}]
+    run_deterministic_barrier_unlock(
+        c_run, barriers, self_art, {"mqtt_acl_probe": {"function": lambda **kw: (self_loop_calls.append(kw), "{}")[1]}},
+    )
+    assert self_loop_calls == []

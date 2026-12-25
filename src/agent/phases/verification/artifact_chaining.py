@@ -316,6 +316,10 @@ def run_deterministic_barrier_unlock(
                 continue
             ip = str(barrier["device_ip"])
             port = int(barrier["port"])
+            # Keep synthetic CHAIN-* findings strictly for cross-host / cross-service pivots;
+            # skip self-loop edges where the credential came from the exact same MQTT broker.
+            if src_url.rstrip("/") == f"mqtt://{ip}:{port}":
+                continue
             edge = (art_ref, ip, port, "mqtt")
             if edge in tested_edges:
                 continue

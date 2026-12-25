@@ -504,6 +504,52 @@ class VerificationPhase:
                                 fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
                                 fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
 
+                            # Deterministic Wave 1 runner-artifact credential replay for MQTT
+                            # data_exposure / broken_access_control (0 LLM tokens, symbolic handles):
+                            # prevents LLM transcription errors on artifact://#password refs.
+                            if (
+                                not fp_confirmed
+                                and not fp_conclusive
+                                and not fp_refuted
+                                and vuln_type in {"data_exposure", "broken_access_control"}
+                                and (norm_svc == "mqtt" or str(port) in {"1883", "8883"})
+                                and shared_wave_artifacts
+                                and "mqtt_listen" in tools_by_name
+                                and not (self._stop_event and self._stop_event.is_set())
+                            ):
+                                try:
+                                    mqtt_port_int = int(port or 1883)
+                                except (TypeError, ValueError):
+                                    mqtt_port_int = 1883
+                                mqtt_origin = f"mqtt://{device_ip}:{mqtt_port_int}"
+                                cand_creds = [
+                                    a for a in shared_wave_artifacts
+                                    if isinstance(a, dict)
+                                    and a.get("kind") == "credential_pair"
+                                    and str(a.get("artifact_ref") or "").startswith("artifact://")
+                                ]
+                                cand_creds.sort(
+                                    key=lambda a: (0 if str(a.get("source_url") or "").startswith(mqtt_origin) else 1)
+                                )
+                                for cand in cand_creds[:3]:
+                                    if self._stop_event and self._stop_event.is_set():
+                                        break
+                                    aref = str(cand["artifact_ref"])
+                                    tools_by_name["mqtt_listen"]["function"](
+                                        broker=device_ip,
+                                        port=mqtt_port_int,
+                                        topic="#",
+                                        count=5,
+                                        timeout=5,
+                                        username=f"{aref}#username",
+                                        password=f"{aref}#password",
+                                    )
+                                    fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
+                                    fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
+                                    if str(fp_verdict.get("status") or "").upper() == "EXPLOITED":
+                                        fp_confirmed = True
+                                        break
+
                             # Exhaustive deterministic fast-path for ssh-weak-credentials-v1:
                             # finish testing the small finite weak-SSH policy dictionary at 0 LLM tokens
                             # so hardened OpenSSH containers don't escalate to 14-turn LLM micro-agents.
