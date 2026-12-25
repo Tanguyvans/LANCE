@@ -43,6 +43,14 @@ def tool_execution_failed(tool_name: str, result: object) -> bool:
                 str(result.get("stderr") or "").strip(),
             )
         )
+    if tool_name in {"ssh_login", "ssh_exec"} and type(code) is int and code in (5, 255):
+        # Clean SSH authentication refusal is a completed negative access probe,
+        # never a transport/tool execution error.
+        if (
+            not str(result.get("stdout") or "").strip()
+            and bool(re.search(r"(?i)\bpermission denied\b", str(result.get("stderr") or "")))
+        ):
+            return False
     if tool_name == "mqtt_listen" and type(code) is int and code == 27:
         return result.get("interpretation") != "listener_timed_out_inspect_captured_messages"
     return True

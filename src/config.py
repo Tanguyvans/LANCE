@@ -28,7 +28,7 @@ BENCHMARK_SUBNET = "192.168.100.0/24"  # Benchmark scenario VMs (Ansible-provisi
 # ── Default port ranges per device role ──────────────────────────────────────
 
 DEVICE_DEFAULT_PORTS: dict[str, str] = {
-    "router":          "22,23,80,443,8080,8291",
+    "router":          "21,22,23,80,443,8080,8291",
     "modbus_server":   "22,80,502,102,44818",
     "mqtt_broker":     "22,80,1883,8883",
     "mqtt_broker_v2":  "22,80,1883,8883",

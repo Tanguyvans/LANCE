@@ -41,8 +41,21 @@ def _observation(raw, error=None, *, tool=None):
     if type(code) is not int:
         match = re.search(r"(?im)^HTTP/\S+\s+(\d{3})\b", str(data.get("stdout", "")))
         code = int(match[1]) if match else None
-    if code in {401, 403} or (
-            tool in {"mqtt_listen", "mqtt_ws_listen"} and return_code == 5):
+    if (
+        code in {401, 403}
+        or (tool in {"mqtt_listen", "mqtt_ws_listen"} and return_code == 5)
+        or (
+            tool in {"ssh_login", "ssh_exec"}
+            and type(return_code) is int
+            and return_code in {5, 255}
+            and not str(data.get("stdout") or "").strip()
+            and not data.get("error")
+            and not data.get("timed_out")
+            and not data.get("cancelled")
+            and not data.get("error_kind")
+            and bool(re.search(r"(?i)\bpermission denied\b", str(data.get("stderr") or "")))
+        )
+    ):
         return "access_denied"
     if (
         code == 429
@@ -220,6 +233,7 @@ def verify(run, config, stream_callback=None):
     tools = {t["name"]: t for t in run._resolve_tools(config)}
     run._exploit_tool_context = threading.local()
     run._phase4_execution_errors = {}
+    run._chain_verified_tests = []
     run._phase4_execution_status = "completed"
     run._phase4_schedule = {
         "candidate_count": len(candidates), "scheduled_count": len(candidates),
@@ -260,4 +274,58 @@ def verify(run, config, stream_callback=None):
         path = run.run_dir / _exploit_relpath(vuln.get("device_id", "unknown"), vuln.get("type", ""), identifier)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+    # Deterministic artifact chaining parity with Hybrid/Full (representation parity R1 vs H1):
+    # harvest confirmed footholds, extract shared artifacts, and unlock auth barriers without LLM.
+    stop_event = getattr(run, "_stop_event", None)
+
+    def _stop_requested() -> bool:
+        return bool(stop_event is not None and stop_event.is_set())
+
+    from src.agent.phases.verification.artifact_chaining import (
+        chaining_mode_enabled,
+        collect_auth_barriers,
+        harvest_confirmed_footholds,
+        run_deterministic_barrier_unlock,
+    )
+    from src.agent.phases.verification.artifact_store import collect_wave0_artifacts
+
+    if chaining_mode_enabled() and not _stop_requested():
+        harvest_wrapped = {
+            name: tool
+            for name, tool in tools.items()
+            if name in {"redis_cmd", "mqtt_acl_probe"}
+            and isinstance(tool, dict)
+            and callable(tool.get("function"))
+        }
+        if harvest_wrapped:
+            check_execution_limits(run)
+            harvest_confirmed_footholds(
+                run,
+                candidates,
+                harvest_wrapped,
+                stop_requested=_stop_requested,
+            )
+        artifacts = collect_wave0_artifacts(run.run_dir, persist=True)
+        if isinstance(getattr(run, "context", None), dict):
+            run.context["shared_artifacts"] = list(artifacts)
+        barriers = collect_auth_barriers(run.run_dir, candidates)
+        if barriers and artifacts and "mqtt_acl_probe" in harvest_wrapped and not _stop_requested():
+            check_execution_limits(run)
+            seen_chain_ids: set[str] = set()
+            for item in run_deterministic_barrier_unlock(
+                run,
+                barriers,
+                list(artifacts),
+                harvest_wrapped,
+                stop_requested=_stop_requested,
+                tested_edges=set(),
+            ):
+                cid = str(item.get("vuln_id") or "")
+                if cid and cid in seen_chain_ids:
+                    continue
+                if cid:
+                    seen_chain_ids.add(cid)
+                run._chain_verified_tests.append(item)
+
     run._aggregate_exploit_results()

@@ -316,9 +316,9 @@ def test_rules_nvr_uses_hinted_credential_and_preserves_probe_errors(tmp_path, i
         calls.append(args)
         assert ssh_request({'tool': 'ssh_login', 'args': args}) == {
             'host': '192.0.2.10', 'port': 2222, 'user': 'ubnt', 'password': 'ubnt'}
-        return json.dumps({'return_code': 0 if succeeds else 5,
+        return json.dumps({'return_code': 0 if succeeds else 255,
                            'stdout': 'uid=1000(ubnt) gid=1000(ubnt)' if succeeds else '',
-                           'stderr': '' if succeeds else 'Permission denied, please try again.'})
+                           'stderr': '' if succeeds else 'ssh: connect to host 192.0.2.10 port 2222: Connection refused'})
 
     tool = run._wrap_tool({'name': 'ssh_login', 'function': probe}, phase=4)
     monkeypatch.setattr(run, '_resolve_tools', lambda _: [tool])

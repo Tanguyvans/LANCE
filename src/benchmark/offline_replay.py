@@ -40,7 +40,10 @@ import sys
 import tempfile
 from typing import Any
 
-from src.agent.exploit_evidence import synthesize_exploit_result
+from src.agent.exploit_evidence import (
+    collect_host_http_baseline_digests,
+    synthesize_exploit_result,
+)
 from src.agent.phases.analysis.aggregation_context import AggregationContext, AggregationInputs
 from src.agent.phases.analysis.aggregation_loading import (
     CandidateRegistry,
@@ -134,7 +137,12 @@ def _build_surface_from_archive(run_dir: Path) -> tuple[list[dict], dict[str, st
                 role = str(node.get("role") or node.get("type") or "").strip()
                 if nid and nid not in seen_ids:
                     seen_ids.add(nid)
-                    nodes.append({"id": nid, "ip": ip, "role": role})
+                    entry_node = {"id": nid, "ip": ip, "role": role}
+                    if isinstance(node.get("services"), list):
+                        entry_node["services"] = deepcopy(node["services"])
+                    if isinstance(node.get("ports"), list):
+                        entry_node["ports"] = deepcopy(node["ports"])
+                    nodes.append(entry_node)
 
     recon = _read_json(run_dir / "02_recon_evidence.json")
     if isinstance(recon, dict):
@@ -148,7 +156,12 @@ def _build_surface_from_archive(run_dir: Path) -> tuple[list[dict], dict[str, st
                 role = str(dev.get("role") or dev.get("type") or "").strip()
                 if nid and nid not in seen_ids:
                     seen_ids.add(nid)
-                    nodes.append({"id": nid, "ip": ip, "role": role})
+                    entry_node = {"id": nid, "ip": ip, "role": role}
+                    if isinstance(dev.get("services"), list):
+                        entry_node["services"] = deepcopy(dev["services"])
+                    if isinstance(dev.get("ports"), list):
+                        entry_node["ports"] = deepcopy(dev["ports"])
+                    nodes.append(entry_node)
 
     surface_roles = {
         str(node.get("id") or ""): str(node.get("role") or "").casefold()
@@ -374,16 +387,20 @@ def _classify_proof_class(verdict: dict[str, Any], records: list[dict[str, Any]]
     return "other"
 
 
-def _load_tool_records_by_vuln(run_dir: Path) -> tuple[bool, dict[str, list[dict[str, Any]]]]:
+def _load_tool_records_index(
+    run_dir: Path,
+) -> tuple[bool, dict[str, list[tuple[int, dict[str, Any]]]], dict[str, tuple[int, dict[str, Any]]]]:
+    """Index tool_calls.jsonl by vuln_id AND by evidence_ref while preserving ledger order."""
     tool_log = run_dir / "tool_calls.jsonl"
     if not tool_log.is_file():
-        return False, {}
-    by_vuln: dict[str, list[dict[str, Any]]] = {}
+        return False, {}, {}
+    by_vuln: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    by_ref: dict[str, tuple[int, dict[str, Any]]] = {}
     try:
         lines = tool_log.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError):
-        return False, {}
-    for line in lines:
+        return False, {}, {}
+    for seq_idx, line in enumerate(lines):
         line = line.strip()
         if not line:
             continue
@@ -395,8 +412,18 @@ def _load_tool_records_by_vuln(run_dir: Path) -> tuple[bool, dict[str, list[dict
             continue
         vid = str(record.get("vuln_id") or "").strip()
         if vid:
-            by_vuln.setdefault(vid, []).append(record)
-    return True, by_vuln
+            by_vuln.setdefault(vid, []).append((seq_idx, record))
+        eref = str(record.get("evidence_ref") or record.get("call_id") or "").strip()
+        if eref and eref not in by_ref:
+            by_ref[eref] = (seq_idx, record)
+    return True, by_vuln, by_ref
+
+
+def _load_tool_records_by_vuln(run_dir: Path) -> tuple[bool, dict[str, list[dict[str, Any]]]]:
+    ok, by_vuln_seq, _ = _load_tool_records_index(run_dir)
+    if not ok:
+        return False, {}
+    return True, {vid: [rec for _, rec in items] for vid, items in by_vuln_seq.items()}
 
 
 def replay_phase4_qualification(
@@ -419,7 +446,7 @@ def replay_phase4_qualification(
             "reason": "missing_or_invalid_04_exploitation.json",
         }
 
-    log_available, records_by_vuln = _load_tool_records_by_vuln(root)
+    log_available, records_by_vuln_seq, records_by_ref = _load_tool_records_index(root)
     if not log_available:
         return {
             "available": False,
@@ -435,8 +462,26 @@ def replay_phase4_qualification(
         if isinstance(vuln, dict) and vuln.get("id"):
             vulns_by_id[str(vuln["id"]).strip()] = vuln
 
+    baseline_cache: dict[tuple[str, int | None], set[str]] = {}
+
+    def _get_host_baselines(v: dict[str, Any]) -> set[str] | None:
+        svc = str(v.get("service") or "").strip().lower()
+        if svc not in {"http", "https", "web", ""}:
+            return None
+        dip = str(v.get("device_ip") or "").strip()
+        if not dip:
+            return None
+        raw_p = v.get("port")
+        port_int = raw_p if isinstance(raw_p, int) and not isinstance(raw_p, bool) and raw_p > 0 else None
+        key = (dip, port_int)
+        if key not in baseline_cache:
+            baseline_cache[key] = collect_host_http_baseline_digests(root, dip, port_int)
+        return baseline_cache[key] or None
+
     replayed_count = 0
     with_records_count = 0
+    merged_provenance_count = 0
+    unresolved_archived_refs_count = 0
     status_agree = 0
     level_agree = 0
     status_diffs: list[dict[str, Any]] = []
@@ -469,7 +514,34 @@ def replay_phase4_qualification(
                 if include_projected_tests:
                     projected_tests.append(deepcopy(test))
                 continue
-        records = records_by_vuln.get(vid, [])
+
+        # Reconstruct complete provenance: primary vuln_id + merged_vuln_ids + explicit archived evidence_refs.
+        merged_ids: list[str] = []
+        for raw_m in (test.get("merged_vuln_ids") or []):
+            m_str = str(raw_m).strip()
+            if m_str and m_str != vid and m_str not in merged_ids:
+                merged_ids.append(m_str)
+        for raw_m in (vuln.get("merged_vuln_ids") or []):
+            m_str = str(raw_m).strip()
+            if m_str and m_str != vid and m_str not in merged_ids:
+                merged_ids.append(m_str)
+        if merged_ids:
+            merged_provenance_count += 1
+
+        collected_by_seq: dict[int, dict[str, Any]] = {}
+        for cand_vid in [vid, *merged_ids]:
+            for seq_idx, rec in records_by_vuln_seq.get(cand_vid, []):
+                collected_by_seq[seq_idx] = rec
+        for raw_ref in (test.get("evidence_refs") or []):
+            ref_str = str(raw_ref).strip()
+            if not ref_str:
+                continue
+            hit = records_by_ref.get(ref_str)
+            if hit is not None:
+                collected_by_seq[hit[0]] = hit[1]
+            else:
+                unresolved_archived_refs_count += 1
+        records = [collected_by_seq[idx] for idx in sorted(collected_by_seq)]
         replayed_count += 1
         if records:
             with_records_count += 1
@@ -490,12 +562,19 @@ def replay_phase4_qualification(
             synthesized = {"status": "SKIPPED", "evidence_level": rep_level, "tools_used": [], "evidence_refs": []}
             entry = deepcopy(test)
         else:
-            synthesized = synthesize_exploit_result(vuln, records, compact=compact_local)
+            synthesized = synthesize_exploit_result(
+                vuln,
+                records,
+                compact=compact_local,
+                extra_baseline_digests=_get_host_baselines(vuln),
+            )
             semantic_status = str(synthesized.get("status") or "ERROR").strip().upper()
             rep_status = "CONFIRMED" if semantic_status == "EXPLOITED" else semantic_status
             if rep_status not in {"CONFIRMED", "FAILED", "ERROR"}:
                 rep_status = "ERROR"
             entry = _make_test_entry(vuln, status=rep_status, result=synthesized)
+            if merged_ids:
+                entry["merged_vuln_ids"] = list(merged_ids)
             if str(test.get("origin") or "").strip().lower() == "artifact_chain":
                 entry["origin"] = "artifact_chain"
                 if isinstance(test.get("causal_prereqs"), list):
@@ -555,6 +634,8 @@ def replay_phase4_qualification(
         "compact_local": compact_local,
         "candidates_replayed": replayed_count,
         "candidates_with_tool_records": with_records_count,
+        "merged_provenance_preserved_count": merged_provenance_count,
+        "unresolved_archived_refs_count": unresolved_archived_refs_count,
         "status_agreement_count": status_agree,
         "status_agreement_rate": round(status_agree / replayed_count, 4) if replayed_count > 0 else None,
         "level_agreement_count": level_agree,
@@ -658,9 +739,19 @@ def replay_evaluation(
     )
     eff = rm.get("chaining_and_efficiency") if isinstance(rm.get("chaining_and_efficiency"), dict) else {}
 
-    tp_ref = fb.get("tp_ref") if fb.get("available") else ev.tp_exploited
+    # Use ONE internally consistent confirmed-funnel confusion matrix (never mix
+    # confirmed-stage TP/vF1 with legacy detection-stage false_negatives).
+    if conf_stage.get("available"):
+        tp_ref = int(conf_stage.get("true_positives") or 0)
+        fp_true = int(conf_stage.get("false_positives") or 0)
+        fn_ref = int(conf_stage.get("false_negatives") or max(0, ev.total_gt_vulns - tp_ref))
+        vf1_primary = conf_stage.get("f1")
+    else:
+        tp_ref = fb.get("tp_ref") if fb.get("available") else ev.tp_exploited
+        fp_true = fb.get("fp_true") if fb.get("available") else ev.verified_false_positives
+        fn_ref = max(0, ev.total_gt_vulns - int(tp_ref or 0)) if ev.total_gt_vulns else 0
+        vf1_primary = ev.verified_f1
     tp_incidental = fb.get("tp_incidental") if fb.get("available") else (conf_stage.get("incidental_manifest_excluded") or 0)
-    fp_true = fb.get("fp_true") if fb.get("available") else ev.verified_false_positives
     tokens_total = eff.get("total_tokens")
     tokens_per_tp_ref = (
         round(tokens_total / tp_ref, 1)
@@ -673,6 +764,7 @@ def replay_evaluation(
         if isinstance(tp_ref, int) and ev.total_gt_vulns > 0
         else None
     )
+    gt_attribution = ((ev.funnel or {}).get("diagnostics") or {}).get("gt_failure_attribution")
 
     return {
         "available": True,
@@ -691,13 +783,15 @@ def replay_evaluation(
             "tp_detected_only": ev.tp_detected_only,
             "tp_incidental": tp_incidental,
             "fp_true": fp_true,
-            "fn_ref": ev.false_negatives,
-            "vF1": ev.verified_f1,
+            "fn_ref": fn_ref,
+            "legacy_detection_fn": ev.false_negatives,
+            "vF1": vf1_primary,
             "verified_recall": verified_recall,
             "detection_recall": ev.recall,
             "f1_score": ev.f1_score,
             "precision": ev.precision,
             "recall": ev.recall,
+            "gt_failure_attribution": gt_attribution,
             "ncs_all_phases": ev.negative_control_specificity,
             "ncs_post_p4": ev.negative_control_post_p4_specificity,
             "negative_control_violations": ev.negative_control_violations,

@@ -25,6 +25,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Mapping
 
+from src.agent.core.executor import EvidenceWriteError
+from src.agent.cost_tracker import BudgetExceeded
 from src.agent.exploit_evidence import synthesize_exploit_result
 from src.agent.phases.verification.artifact_store import collect_wave0_artifacts
 from src.agent.phases.verification.evidence import _make_test_entry, _tool_records_for_vuln
@@ -162,6 +164,8 @@ def harvest_confirmed_footholds(
                 if isinstance(get_raw, str) and "WRONGTYPE" in get_raw.upper():
                     redis_fn(host=ip, port=port, command=f"HGETALL {key}")
                     reads_performed += 1
+        except (BudgetExceeded, EvidenceWriteError):
+            raise
         except Exception as exc:
             log.debug("Redis foothold harvest failed on %s:%s: %s", ip, port, exc)
         finally:
@@ -485,6 +489,8 @@ def run_deterministic_barrier_unlock(
                     max_messages=10,
                     check_anonymous=True,
                 )
+            except (BudgetExceeded, EvidenceWriteError):
+                raise
             except Exception as exc:
                 log.debug("mqtt_acl_probe unlock failed on %s:%s: %s", ip, port, exc)
                 continue

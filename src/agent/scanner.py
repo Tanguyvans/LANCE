@@ -1512,9 +1512,13 @@ def _extract_ssh_default_creds(entries: list[dict], device: dict, svc_name: str)
             pass
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
-        if re.search(r"(?i)\bpassword\b", stdout):
+        if re.search(r"(?i)\b(?:password|keyboard-interactive)\b", stdout):
             password_auth_confirmed = True
             evidence = f"ssh-auth-methods confirms password authentication:\n{stdout[:200]}"
+        elif re.search(r"(?i)\bpublickey\b", stdout) and "ERROR" not in stdout:
+            # Explicit ssh-auth-methods output showing publickey-only (no password auth):
+            # do not emit a speculative default_credentials finding on hardened SSH hosts.
+            return []
         elif "ERROR" in stdout:
             evidence = f"ssh-auth-methods failed — credential testing deferred to Phase 4:\n{stdout[:200]}"
 
