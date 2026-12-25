@@ -14,6 +14,7 @@ Design principles:
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Mapping
 
@@ -47,6 +48,15 @@ _DENIAL_ONLY_RE = re.compile(
 
 
 def _extract_response_signature(resp: Mapping | str | None) -> dict[str, Any]:
+    if isinstance(resp, str):
+        stripped = resp.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            try:
+                parsed = json.loads(stripped)
+                if isinstance(parsed, Mapping):
+                    resp = parsed
+            except ValueError:
+                pass
     if isinstance(resp, Mapping):
         body = str(resp.get("body") or resp.get("stdout") or resp.get("text") or "")
         status = resp.get("status_code") if resp.get("status_code") is not None else resp.get("status")
@@ -54,6 +64,10 @@ def _extract_response_signature(resp: Mapping | str | None) -> dict[str, Any]:
             status_int = int(status) if status is not None else None
         except (TypeError, ValueError):
             status_int = None
+        if status_int is None and body:
+            m = re.search(r"\bHTTP/\d(?:\.\d)?\s+(\d{3})\b", body[:200], re.IGNORECASE)
+            if m:
+                status_int = int(m.group(1))
         return {
             "status_code": status_int,
             "length": len(body),
@@ -82,11 +96,9 @@ def check_differential_poc(
     ctrl = _extract_response_signature(control_response)
     poc = _extract_response_signature(poc_response)
 
-    status_diff = (
-        ctrl["status_code"] is not None
-        and poc["status_code"] is not None
-        and ctrl["status_code"] != poc["status_code"]
-    )
+    both_statuses_known = ctrl["status_code"] is not None and poc["status_code"] is not None
+    status_diff = both_statuses_known and ctrl["status_code"] != poc["status_code"]
+    same_body = ctrl["body"].strip() == poc["body"].strip()
     len_delta = abs(poc["length"] - ctrl["length"])
     max_len = max(1, ctrl["length"], poc["length"])
     rel_delta = len_delta / max_len
@@ -100,11 +112,17 @@ def check_differential_poc(
         "new_exploit_marker": new_marker,
     }
 
-    if new_marker:
+    if new_marker and (poc["status_code"] is None or poc["status_code"] not in {400, 401, 403, 404, 429}):
         return {"distinguishable": True, "reason": "exploit_marker_absent_in_control", "delta": delta}
+    if not both_statuses_known:
+        return {
+            "distinguishable": False,
+            "reason": "missing_http_status_in_differential_pair",
+            "delta": delta,
+        }
     if status_diff and poc["status_code"] not in {400, 401, 403, 404, 429}:
         return {"distinguishable": True, "reason": "status_code_transition", "delta": delta}
-    if len_delta >= 48 and rel_delta >= 0.15 and poc["status_code"] not in {401, 403, 404}:
+    if not same_body and len_delta >= 48 and rel_delta >= 0.15 and poc["status_code"] not in {400, 401, 403, 404, 429}:
         return {"distinguishable": True, "reason": "significant_response_body_delta", "delta": delta}
     return {
         "distinguishable": False,

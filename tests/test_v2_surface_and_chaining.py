@@ -1003,3 +1003,132 @@ def test_ablation_b_known_cve_fast_path_pruning():
         failed,
         nuclei_missing_key,
     ) is False
+
+
+def test_commit_a_soft404_proof_gate_and_primary_endpoint():
+    """Astra Round-8 Commit A regressions:
+    1. proof_gate rejects differential confirmation when either HTTP status is missing (S18 bug).
+    2. Catch-all HTTP 200 fallback clones are tagged without deleting raw entries, excluded from
+       surface accessible_routes, and collapsed in bound_scan_evidence prompts.
+    3. _proxy_bypass_confirmation rejects responses matching unauthenticated baseline bodies.
+    4. _make_test_entry preserves Phase 3 primary endpoint identity against Phase 4 drift.
+    """
+    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.phases.analysis.evidence import bound_scan_evidence
+    from src.agent.phases.analysis.surface_web import (
+        annotate_http_fallback_responses,
+        extract_web_surface,
+        format_web_surface_digest,
+    )
+    from src.agent.phases.verification.evidence import _make_test_entry
+    from src.agent.phases.verification.proof_gate import check_differential_poc
+
+    # 1. Exact S18 reproduction: control status 200 vs comparison status None with big length delta
+    diff_null = check_differential_poc(
+        {"status_code": 200, "body": '{"component": "cloud_web", "simulated": true}'},
+        {"stdout": "x" * 500, "return_code": 0},
+    )
+    assert diff_null["distinguishable"] is False
+    assert diff_null["reason"] == "missing_http_status_in_differential_pair"
+
+    # Valid status transition (403 -> 200) still distinguishes
+    diff_ok = check_differential_poc(
+        {"status_code": 403, "body": '{"error": "forbidden"}'},
+        {"status_code": 200, "body": '{"admin_records": [1, 2, 3]}'},
+    )
+    assert diff_ok["distinguishable"] is True
+
+    # 2. Catch-all HTTP 200 soft-404 tagging + surface filtering + prompt collapsing
+    def _mk_curl(path: str, body: str) -> dict:
+        return {
+            "tool": "curl_headers",
+            "kwargs": {"url": f"http://192.168.100.11:8080{path}"},
+            "result": json.dumps({
+                "stdout": f"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{body}",
+                "stderr": "",
+                "return_code": 0,
+            }),
+        }
+
+    root_body = '{"component": "cloud_web", "simulated": true}'
+    docs_body = '{"endpoint": "GET /fetch?url=<absolute-url>"}'
+    health_body = '{"status": "ok"}'
+    raw_entries = [
+        _mk_curl("/", root_body),
+        _mk_curl("/.env", root_body),
+        _mk_curl("/admin", root_body),
+        _mk_curl("/backup/", root_body),
+        _mk_curl("/config/", root_body),
+        _mk_curl("/api/exec", root_body),
+        _mk_curl("/docs", docs_body),
+        _mk_curl("/health", health_body),
+    ]
+    scan_results = {"http": raw_entries}
+    fb = annotate_http_fallback_responses(scan_results, "192.168.100.11")
+    assert "http://192.168.100.11:8080" in fb
+    # Raw entries preserved intact on disk
+    assert len(scan_results["http"]) == 8
+    classes = {e["kwargs"]["url"].split(":8080")[1]: e["http_response_class"] for e in scan_results["http"]}
+    assert classes["/"] == "distinct"
+    assert classes["/docs"] == "distinct"
+    assert classes["/health"] == "distinct"
+    assert classes["/.env"] == "catch_all_fallback"
+    assert classes["/admin"] == "catch_all_fallback"
+    assert classes["/api/exec"] == "catch_all_fallback"
+
+    digest = extract_web_surface(scan_results, "192.168.100.11")
+    origin_digest = digest["origins"][0]
+    observed_paths = {r["path"] for r in origin_digest["observed_routes"]}
+    assert observed_paths == {"/", "/docs", "/health"}
+    assert origin_digest["catch_all_fallback_count"] == 5
+    txt = format_web_surface_digest(digest)
+    assert "catch_all_fallback: 5 probed paths" in txt
+
+    bounded = bound_scan_evidence({"scan_results": scan_results})
+    http_prompt_entries = bounded["scan_results"]["http"]
+    # 3 distinct entries (/, /docs, /health) + 1 collapsed fallback summary
+    assert len(http_prompt_entries) == 4
+    summary_entries = [e for e in http_prompt_entries if e.get("tool") == "http_fallback_summary"]
+    assert len(summary_entries) == 1
+    assert summary_entries[0]["identical_fallback_paths_count"] == 5
+
+    # 3. _proxy_bypass_confirmation rejects catch-all baseline JSON matching unauthenticated '/'
+    bac_vuln = {
+        "id": "VULN-007",
+        "device_id": "s18-cloud-web",
+        "device_ip": "192.168.100.11",
+        "type": "broken_access_control",
+        "service": "http",
+        "port": 8080,
+        "endpoint": "/admin",
+    }
+    records_catchall = [
+        {
+            "evidence_ref": "tc-base",
+            "tool": "http_request",
+            "args": {"url": "http://192.168.100.11:8080/", "method": "GET"},
+            "result": json.dumps({"status_code": 200, "body": root_body}),
+        },
+        {
+            "evidence_ref": "tc-bypass",
+            "tool": "http_request",
+            "args": {
+                "url": "http://192.168.100.11:8080/admin",
+                "method": "GET",
+                "headers": {"X-Forwarded-For": "127.0.0.1"},
+            },
+            "result": json.dumps({"status_code": 200, "body": root_body}),
+        },
+    ]
+    res_bac = synthesize_exploit_result(bac_vuln, records_catchall, compact=False)
+    assert res_bac["status"] != "CONFIRMED" and res_bac["status"] != "EXPLOITED"
+
+    # 4. _make_test_entry preserves primary endpoint from Phase 3 finding
+    entry = _make_test_entry(
+        {"id": "VULN-012", "device_id": "s17-ota-repo", "device_ip": "192.168.100.11", "type": "data_exposure", "endpoint": "/firmware"},
+        status="CONFIRMED",
+        result={"endpoint": "/firmware-v1-obsolete", "evidence": "ok"},
+    )
+    assert entry["endpoint"] == "/firmware"
+    assert entry["observed_endpoint"] == "/firmware-v1-obsolete"
+    assert "/firmware" in entry["endpoints"] and "/firmware-v1-obsolete" in entry["endpoints"]

@@ -59,10 +59,15 @@ def _make_test_entry(
             else vuln.get("port")
         ),
         "protocol": result.get("protocol") or vuln.get("protocol", ""),
-        "endpoint": result.get("endpoint") or vuln.get("endpoint", ""),
+        "endpoint": vuln.get("endpoint") or result.get("endpoint", ""),
         "endpoints": _extract_endpoint_paths(
-            result.get("endpoints"), result.get("endpoint"),
-            vuln.get("endpoints"), vuln.get("endpoint"),
+            vuln.get("endpoint"), vuln.get("endpoints"),
+            result.get("endpoint"), result.get("endpoints"),
+        ),
+        **(
+            {"observed_endpoint": result.get("endpoint")}
+            if result.get("endpoint") and vuln.get("endpoint") and result.get("endpoint") != vuln.get("endpoint")
+            else {}
         ),
         "product": result.get("product") or vuln.get("product", ""),
         "version": result.get("version") or vuln.get("version", ""),

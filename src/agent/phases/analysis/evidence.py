@@ -20,11 +20,30 @@ def scan_evidence_entry_budget() -> int:
 
 
 def _bound_tool_entries(entries: list, budget: int) -> list:
-    """Cut verbose raw tool output; entries without a long result pass through."""
+    """Cut verbose raw tool output and collapse identical soft-404 fallback clones in prompts.
+
+    Raw persisted scan files on disk are never mutated; only the LLM prompt
+    projection collapses redundant ``http_response_class == "catch_all_fallback"``
+    entries into a single explicit summary per ``(origin, baseline_path)``.
+    """
     kept = []
+    fallback_groups: dict[tuple[str, str, str], list[str]] = {}
     for entry in entries:
         if not isinstance(entry, dict):
             kept.append(entry)
+            continue
+        if entry.get("http_response_class") == "catch_all_fallback":
+            url = str((entry.get("kwargs") or {}).get("url") or "")
+            try:
+                parsed = urlsplit(url)
+                port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                origin = f"{parsed.scheme}://{parsed.hostname}:{port}" if parsed.hostname else ""
+                path = parsed.path or "/"
+            except ValueError:
+                origin, path = "", url
+            base = str(entry.get("matches_fallback_of") or "/")
+            sha = str(entry.get("fallback_body_sha256") or "")
+            fallback_groups.setdefault((origin, base, sha), []).append(path)
             continue
         result = entry.get("result")
         if isinstance(result, str) and len(result) > budget:
@@ -34,6 +53,21 @@ def _bound_tool_entries(entries: list, budget: int) -> list:
                 "_evidence_truncated": True,
             }
         kept.append(entry)
+    for (origin, base, sha), paths in fallback_groups.items():
+        unique_paths = list(dict.fromkeys(paths))
+        kept.append({
+            "tool": "http_fallback_summary",
+            "origin": origin,
+            "baseline_path": base,
+            "fallback_body_sha256": sha,
+            "http_response_class": "catch_all_fallback",
+            "identical_fallback_paths_count": len(unique_paths),
+            "sample_paths": unique_paths[:8],
+            "note": (
+                f"{len(unique_paths)} probed paths returned an HTTP 200 body identical to "
+                f"{base!r} (soft-404 catch-all); do not report them as separate exposed resources."
+            ),
+        })
     return kept
 
 

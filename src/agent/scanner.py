@@ -913,6 +913,7 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
     # (HTML links, robots.txt, OpenAPI, same-origin app JS -> concrete REST/static routes)
     # strictly gated by O1 device_class budgets (0 extra probes on OT/constrained hosts).
     from src.agent.phases.analysis.surface_web import (
+        annotate_http_fallback_responses,
         extract_web_surface,
         surface_crawl_budgets,
         surface_mode_enabled,
@@ -928,6 +929,7 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
             for route_url in pass2.get("followup_route_urls", [])[:max_routes]:
                 _call("curl_headers", {"url": route_url}, "http_discovered")
 
+    annotate_http_fallback_responses(results, ip)
     return results
 
 
@@ -1193,6 +1195,8 @@ def _extract_http_data_exposure(entries: list[dict], device: dict, svc_name: str
 
     for entry in entries:
         if entry["tool"] != "curl_headers":
+            continue
+        if entry.get("http_response_class") == "catch_all_fallback":
             continue
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
@@ -1709,6 +1713,8 @@ def _extract_http_no_auth_admin(entries: list[dict], device: dict, svc_name: str
 
     for entry in entries:
         if entry["tool"] != "curl_headers":
+            continue
+        if entry.get("http_response_class") == "catch_all_fallback":
             continue
         url = entry.get("kwargs", {}).get("url", "")
         if "/cgi-bin/luci" not in url and "/admin" not in url and "/flows" not in url:

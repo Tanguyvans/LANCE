@@ -9,6 +9,7 @@ baseline A/B comparison without V2-Surface enrichment).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -190,11 +191,106 @@ def _parse_openapi_paths(body: str) -> tuple[list[str], list[str], list[str]]:
     return concrete, templates, hints
 
 
+def canonical_http_body_digest(body: str) -> str:
+    """Return a deterministic SHA-256 hex digest of an HTTP response body.
+
+    Canonicalizes JSON objects/arrays (key-sorted, compact separators) so two
+    equivalent JSON fallback responses produce the identical digest regardless
+    of formatting differences.
+    """
+    stripped = str(body or "").strip()
+    if stripped and stripped[0] in "{[":
+        try:
+            parsed = json.loads(stripped)
+            canonical = json.dumps(parsed, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        except ValueError:
+            pass
+    return hashlib.sha256(stripped.encode("utf-8")).hexdigest()
+
+
+def annotate_http_fallback_responses(
+    results: Mapping[str, list[dict[str, Any]]],
+    device_ip: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Classify repeated identical HTTP 200 fallback (soft-404 / catch-all) responses.
+
+    Preserves every raw scanner observation intact while annotating each HTTP entry
+    with ``http_response_class`` (``"distinct"`` vs ``"catch_all_fallback"``) and,
+    for catch-all clones, ``matches_fallback_of`` and ``fallback_body_sha256``.
+
+    A ``(origin, status=200, body_digest)`` group is classified as a catch-all
+    fallback when either:
+    - ``"/"`` is in the group AND at least 3 distinct non-root paths return the
+      exact same HTTP 200 body digest (total >= 4 distinct paths), OR
+    - at least 5 distinct paths return the exact same non-empty HTTP 200 body digest.
+    """
+    groups: dict[tuple[str, str], dict[str, list[dict[str, Any]]]] = {}
+    http_entries: list[tuple[dict[str, Any], str, str, int | None, str]] = []
+
+    for entries in results.values():
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("tool") not in {"curl_headers", "http_get", "http_request"}:
+                continue
+            url, status, _headers, body = _split_http_response(entry)
+            if not url:
+                continue
+            try:
+                parsed = urlsplit(url)
+            except ValueError:
+                continue
+            if device_ip and parsed.hostname != device_ip:
+                continue
+            okey = _origin_key(url)
+            if not okey:
+                continue
+            path = parsed.path or "/"
+            digest = canonical_http_body_digest(body)
+            http_entries.append((entry, okey, path, status, digest))
+            if status == 200 and body.strip():
+                groups.setdefault((okey, digest), {}).setdefault(path, []).append(entry)
+
+    fallback_by_origin: dict[str, dict[str, Any]] = {}
+    fallback_keys: dict[tuple[str, str], str] = {}
+    for (okey, digest), path_map in groups.items():
+        distinct_paths = sorted(path_map.keys())
+        has_root = "/" in path_map
+        is_catch_all = (has_root and len(distinct_paths) >= 4) or (len(distinct_paths) >= 5)
+        if not is_catch_all:
+            continue
+        baseline_path = "/" if has_root else distinct_paths[0]
+        fallback_keys[(okey, digest)] = baseline_path
+        non_baseline = [p for p in distinct_paths if p != baseline_path]
+        prev = fallback_by_origin.get(okey)
+        if prev is None or len(non_baseline) > len(prev.get("fallback_paths") or []):
+            fallback_by_origin[okey] = {
+                "baseline_path": baseline_path,
+                "fallback_body_sha256": digest[:16],
+                "fallback_paths": non_baseline,
+            }
+
+    for entry, okey, path, status, digest in http_entries:
+        baseline_path = fallback_keys.get((okey, digest))
+        if status == 200 and baseline_path is not None and path != baseline_path:
+            entry["http_response_class"] = "catch_all_fallback"
+            entry["matches_fallback_of"] = baseline_path
+            entry["fallback_body_sha256"] = digest[:16]
+        else:
+            entry["http_response_class"] = "distinct"
+
+    return fallback_by_origin
+
+
 def extract_web_surface(
     results: Mapping[str, list[dict[str, Any]]],
     device_ip: str,
 ) -> dict[str, Any]:
     """Passively build a compact, grounded web surface digest from observed HTTP entries."""
+    fallback_meta = annotate_http_fallback_responses(results, device_ip)
     already_probed: set[str] = set()
     origins: dict[str, dict[str, Any]] = {}
 
@@ -237,8 +333,9 @@ def extract_web_surface(
             },
         )
         path = parsed.path or "/"
+        is_catch_all_clone = entry.get("http_response_class") == "catch_all_fallback"
         ctype = headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        if status is not None:
+        if status is not None and not is_catch_all_clone:
             orig["observed_routes"][path] = {
                 "path": path,
                 "status": status,
@@ -249,6 +346,8 @@ def extract_web_surface(
                 for sp in ("/static/", "/assets/", "/files/", "/public/"):
                     if path_low == sp.rstrip("/") or path_low.startswith(sp):
                         orig["static_prefixes"].add(sp)
+        if is_catch_all_clone:
+            continue
 
         # Product/version hints from headers & HTML metadata
         for hk in ("server", "x-powered-by"):
@@ -347,6 +446,7 @@ def extract_web_surface(
             orig["observed_routes"].values(),
             key=lambda r: (0 if 200 <= r["status"] < 300 else 1, r["path"]),
         )
+        fb = fallback_meta.get(okey) or {}
         out_origins.append({
             "origin": okey,
             "observed_routes": obs_list[:30],
@@ -354,6 +454,8 @@ def extract_web_surface(
             "api_prefixes": sorted(orig["api_prefixes"])[:12],
             "template_routes": sorted(orig["template_routes"])[:12],
             "product_hints": sorted(orig["product_hints"])[:8],
+            "catch_all_fallback_count": len(fb.get("fallback_paths") or []),
+            "catch_all_fallback_baseline": fb.get("baseline_path"),
         })
 
     return {
@@ -392,6 +494,13 @@ def format_web_surface_digest(digest: Mapping[str, Any] | None, *, max_chars: in
             lines.append(f"  accessible_routes: {', '.join(ok_routes[:15])}")
         if auth_routes:
             lines.append(f"  auth_protected_routes: {', '.join(auth_routes[:10])}")
+        fb_count = int(orig.get("catch_all_fallback_count") or 0)
+        fb_base = orig.get("catch_all_fallback_baseline") or "/"
+        if fb_count > 0:
+            lines.append(
+                f"  catch_all_fallback: {fb_count} probed paths returned an HTTP 200 body identical to "
+                f"{fb_base!r} (soft-404 catch-all; do NOT report those fallback paths as separate exposed resources)"
+            )
         is_reverse_proxy = any(
             any(tok in str(h).lower() for tok in ("nginx", "apache", "haproxy", "envoy"))
             for h in hints
