@@ -137,18 +137,56 @@ class VerificationPhase:
         all_vulns = vuln_data.get("vulnerabilities", [])
 
         # 2. Verify every canonical finding, including configuration observations.
-        # Their service-specific plan uses non-intrusive checks (headers/banner),
-        # not an automatic skip that makes final confirmation impossible.
+        # Pre-scheduling deduplication merges exact (ip, port, endpoint, type, cves)
+        # duplicates before spawning Phase 4 workers so no duplicate LLM micro-agent
+        # runs while retaining full merged_vuln_ids provenance for aggregation.
         exploit_tasks: list[dict] = []
         skipped_candidates: list[dict] = []
+        dedup_aliases: dict[str, str] = {}
+        seen_schedule_keys: dict[tuple, dict] = {}
+        _sev_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}
         for vuln in all_vulns:
+            dev_ip = str(vuln.get("device_ip") or "").strip()
+            vtype_norm = str(vuln.get("type") or "").strip().lower()
+            ep_norm = str(vuln.get("endpoint") or "").strip().rstrip("/").lower()
+            try:
+                port_norm = int(vuln.get("port") or 0)
+            except (TypeError, ValueError):
+                port_norm = 0
+            cves_norm = tuple(sorted(
+                str(c).strip().upper()
+                for c in (vuln.get("cve_ids") or [])
+                if str(c).strip()
+            ))
+            dedup_key = (dev_ip, port_norm, ep_norm, vtype_norm, cves_norm) if (dev_ip and vtype_norm) else None
+            if dedup_key is not None and dedup_key in seen_schedule_keys:
+                primary_task = seen_schedule_keys[dedup_key]
+                primary_vuln = primary_task["vuln"]
+                dup_id = str(vuln.get("id") or "").strip()
+                primary_id = str(primary_vuln.get("id") or "").strip()
+                if dup_id and primary_id and dup_id != primary_id:
+                    dedup_aliases[dup_id] = primary_id
+                    merged = list(primary_vuln.get("merged_vuln_ids") or [])
+                    if dup_id not in merged:
+                        merged.append(dup_id)
+                    primary_vuln["merged_vuln_ids"] = merged
+                    # Keep higher severity if duplicate had higher severity
+                    if _sev_rank.get(str(vuln.get("severity") or "").upper(), 0) > _sev_rank.get(
+                        str(primary_vuln.get("severity") or "").upper(), 0
+                    ):
+                        primary_vuln["severity"] = vuln.get("severity")
+                continue
+
             category = runtime.exploit_category(str(vuln.get("type") or "")) or "data_access"
             requirement = _phase4_verification_plan(vuln, compact=self._uses_compact_local_moe())
-            exploit_tasks.append({
+            task_entry = {
                 "vuln": vuln,
                 "category": category,
                 "verification": requirement,
-            })
+            }
+            exploit_tasks.append(task_entry)
+            if dedup_key is not None:
+                seen_schedule_keys[dedup_key] = task_entry
 
         self._phase4_schedule = {
             "candidate_count": len(all_vulns),
@@ -158,6 +196,7 @@ class VerificationPhase:
             ],
             "skipped_count": len(skipped_candidates),
             "skipped_candidates": skipped_candidates,
+            "dedup_aliases": dedup_aliases,
         }
         self._phase4_execution_status = None
         # Runner-owned diagnostics, never populated from model deliverables.
@@ -247,15 +286,22 @@ class VerificationPhase:
         wave1_vuln_ids: set[str] = set()
         pivot_device_ids: set[str] = set()
         saved_turn_pool = [0.0]
+        p4_bonus_spent = [0]
 
         if hybrid_phase4:
             p3_routing_path = self.run_dir / HYBRID_ROUTING_ARTIFACT
             if p3_routing_path.is_file():
                 try:
                     p3_data = json.loads(p3_routing_path.read_text(encoding="utf-8"))
-                    p3_fast_count = int((p3_data.get("summary") or {}).get("fast_path_count") or 0)
+                    p3_summary = p3_data.get("summary") or {}
+                    p3_fast_count = int(p3_summary.get("fast_path_count") or 0)
+                    p3_spent = int(p3_summary.get("bonus_turns_spent") or 0)
                     if p3_fast_count > 0:
-                        saved_turn_pool[0] += float(p3_fast_count * self.execution_profile.phase3_max_turns) * 0.25
+                        net_p3_pool = max(
+                            0.0,
+                            float(p3_fast_count * self.execution_profile.phase3_max_turns) * 0.25 - float(p3_spent),
+                        )
+                        saved_turn_pool[0] += net_p3_pool
                     for dev in p3_data.get("devices") or []:
                         if isinstance(dev, dict) and "pivot_or_gateway_role" in (dev.get("reasons") or []):
                             dev_id_str = str(dev.get("device_id") or "").strip()
@@ -286,10 +332,17 @@ class VerificationPhase:
                     return 0
                 bonus = min(cap, available)
                 saved_turn_pool[0] -= float(bonus)
+                p4_bonus_spent[0] += int(bonus)
                 return bonus
 
         def _record_hybrid_p4(entry: dict) -> None:
+            vid = str(entry.get("vuln_id") or "").strip()
             with hybrid_p4_lock:
+                if vid:
+                    for idx, existing in enumerate(hybrid_p4_decisions):
+                        if str(existing.get("vuln_id") or "").strip() == vid:
+                            hybrid_p4_decisions[idx] = entry
+                            return
                 hybrid_p4_decisions.append(entry)
 
         web_surface_cache: dict[tuple[str, str], str] = {}
@@ -367,11 +420,35 @@ class VerificationPhase:
             variables["service"] = service
             variables["port"] = str(port) if port else "0"
             variables["vuln_details"] = details
-            shared_note = format_shared_artifacts_note(shared_wave_artifacts) if shared_wave_artifacts else ""
+            def _compatible_artifacts_for_task(arts: list[dict]) -> list[dict]:
+                vtype_low = str(vuln_type).strip().casefold()
+                if vtype_low in {"missing_header", "banner_disclosure", "version_disclosure", "self_signed_cert", "terrapin"}:
+                    return []
+                compatible: list[dict] = []
+                for art in arts:
+                    if not isinstance(art, dict):
+                        continue
+                    kind = str(art.get("kind") or "").strip().lower()
+                    if service_key in {"http", "https", "web"}:
+                        if kind in {"credential_pair", "bearer_token", "api_key", "jwt", "session_cookie", "client_cert", "private_key", "pem_cert", "secret"}:
+                            compatible.append(art)
+                    elif service_key in {"ssh", "telnet", "ftp", "mqtt", "redis", "mysql", "mariadb", "postgres", "postgresql"}:
+                        if kind in {"credential_pair", "ssh_key", "private_key", "secret"}:
+                            compatible.append(art)
+                    else:
+                        compatible.append(art)
+                return compatible
+
+            compatible_wave_arts = _compatible_artifacts_for_task(shared_wave_artifacts) if shared_wave_artifacts else []
+            shared_note = format_shared_artifacts_note(compatible_wave_arts) if compatible_wave_arts else ""
             surface_note = (
                 _phase4_web_surface_note(str(device_id), str(device_ip))
                 if service_key in {"http", "https", "web"}
-                and str(vuln_type).strip().casefold() in {"broken_access_control", "path_traversal", "data_exposure", "no_auth"}
+                and str(vuln_type).strip().casefold() in {
+                    "broken_access_control", "path_traversal", "data_exposure", "no_auth",
+                    "code_injection", "privilege_escalation", "insecure_update",
+                    "default_credentials", "weak_cipher", "misconfiguration",
+                }
                 else ""
             )
             variables["vuln_evidence"] = evidence[:500] + surface_note + shared_note
@@ -451,7 +528,7 @@ class VerificationPhase:
                             )
                             fp_had_err = vuln_id in self._phase4_execution_errors
                             fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
-                            fp_conclusive = (not fp_had_err) and is_phase4_fast_path_conclusive_type(vuln_type)
+                            fp_conclusive = (not fp_had_err) and is_phase4_fast_path_conclusive_type(vuln_type, vuln)
                             # For SSH default_credentials, _rules_verify_candidate records a
                             # tool_error on sshpass rc=5 / ssh rc=255 ("Permission denied").
                             # Distinguish clean auth denial from transport failure so Hybrid
@@ -483,7 +560,13 @@ class VerificationPhase:
                                         ssh_clean_auth_denial_only = False
                                         break
                             effective_fp_err = fp_had_err and not ssh_clean_auth_denial_only
-                            fp_refuted = (not effective_fp_err) and is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
+                            fp_refuted = (not effective_fp_err) and is_phase4_fast_path_refuted(
+                                vuln,
+                                fp_verdict,
+                                fp_records,
+                                extra_baseline_digests=_host_baselines,
+                                has_compatible_creds=bool(compatible_wave_arts),
+                            )
 
                             # Surgical deterministic fast-path for HTTP/HTTPS known_cve:
                             # run exact CVE template IDs via nuclei_scan (host+port bound,
@@ -519,7 +602,13 @@ class VerificationPhase:
                                 )
                                 fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
                                 if not fp_confirmed:
-                                    fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
+                                    fp_refuted = is_phase4_fast_path_refuted(
+                                        vuln,
+                                        fp_verdict,
+                                        fp_records,
+                                        extra_baseline_digests=_host_baselines,
+                                        has_compatible_creds=bool(compatible_wave_arts),
+                                    )
 
                             # Deterministic Wave 1 runner-artifact credential replay for MQTT
                             # data_exposure / broken_access_control (0 LLM tokens, symbolic handles):
@@ -665,7 +754,13 @@ class VerificationPhase:
                                 )
                                 fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
                                 if not fp_confirmed:
-                                    fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
+                                    fp_refuted = is_phase4_fast_path_refuted(
+                                        vuln,
+                                        fp_verdict,
+                                        fp_records,
+                                        extra_baseline_digests=_host_baselines,
+                                        has_compatible_creds=bool(compatible_wave_arts),
+                                    )
 
                             if fp_confirmed or fp_conclusive or fp_refuted:
                                 if is_ssh_default_creds and ssh_clean_auth_denial_only:
@@ -761,32 +856,54 @@ class VerificationPhase:
                         f"before host SSH throttling; ONLY test the remaining untested pairs "
                         f"({', '.join(ssh_partial_fast_path_remaining)}) and then immediately call save_deliverable."
                     )
+                vtype_low = str(vuln_type).strip().lower()
                 is_priority_task = (
                     not ssh_partial_fast_path_remaining
-                    and str(vuln_type).strip().lower() != "known_cve"
+                    and vtype_low != "known_cve"
                     and (
                         str(vuln_id) in wave1_vuln_ids
                         or str(device_id) in pivot_device_ids
                         or (
                             str(severity or "").strip().upper() in {"CRITICAL", "HIGH"}
-                            and not is_phase4_fast_path_conclusive_type(vuln_type)
+                            and not is_phase4_fast_path_conclusive_type(vuln_type, vuln)
                         )
                     )
                 )
                 turn_bonus = _claim_phase4_turn_bonus(
                     is_priority=is_priority_task,
                     rate_limited=bool(host_cb.get("rate_limited")),
-                    paced_lane=bool(host_cb.get("paced_lane")),
+                    paced_lane=bool(host_cb.get("rate_limited")),
                 )
                 worker_max_turns = self.execution_profile.phase4_max_turns + turn_bonus
-                if hybrid_phase4 and str(vuln_type).strip().lower() == "known_cve":
-                    worker_max_turns = min(worker_max_turns, 6)
                 worker_max_data_calls = self.execution_profile.phase4_max_data_tool_calls
+                if hybrid_phase4:
+                    # Tier 1 (bounded) vs Tier 2 (actionable deep-path) budget allocation:
+                    # keep full turns for high-leverage active classes & priority/pivot tasks,
+                    # and cap low-actionability escalations so failed fast-paths don't burn 10+ turns.
+                    _tier2_types = {
+                        "code_injection", "privilege_escalation", "broken_access_control",
+                        "default_credentials", "path_traversal", "ssrf", "insecure_update",
+                    }
+                    details_low = f"{details} {evidence}".casefold()
+                    is_active_misconfig = (
+                        vtype_low in {"misconfiguration", "weak_cipher"}
+                        and any(
+                            tok in details_low
+                            for tok in ("acl", "replay", "signed", "hmac", "derived", "mtls", "client cert", "bypass", "wildcard")
+                        )
+                    )
+                    if vtype_low == "known_cve":
+                        worker_max_turns = min(worker_max_turns, 5)
+                        worker_max_data_calls = min(worker_max_data_calls or 3, 3)
+                    elif not is_priority_task and vtype_low not in _tier2_types and not is_active_misconfig:
+                        worker_max_turns = min(worker_max_turns, 5)
+                        worker_max_data_calls = min(worker_max_data_calls or 3, 3)
                 if ssh_partial_fast_path_remaining:
                     worker_max_turns = min(worker_max_turns, 4)
-                if host_cb.get("paced_lane"):
-                    worker_max_turns = min(worker_max_turns, 6)
+                # Only throttle turns when the host is actually rate-limiting (HTTP 429);
+                # IPI-only hosts receive the prompt warning without slashing verification turns.
                 if host_cb.get("rate_limited"):
+                    worker_max_turns = min(worker_max_turns, 6)
                     worker_max_data_calls = min(worker_max_data_calls or 4, 4)
                 self.tracker.start_phase(phase_name)
                 result_text = ""
@@ -816,10 +933,52 @@ class VerificationPhase:
                             verification_tools, requirement
                         )
                     else:
-                        # Full keeps the complete Phase 4 surface. The
-                        # service-specific requirement is guidance, not a
-                        # harness-enforced route or stopping condition.
-                        verification_tools = exploit_tools
+                        # Full keeps the complete Phase 4 surface, wrapped in a
+                        # lightweight non-restrictive observer that marks tool
+                        # responses with phase4_conclusive=True as soon as runner
+                        # synthesis confirms EXPLOITED, activating provider.py's
+                        # immediate completion-only early stop.
+                        _obs_baselines = (
+                            collect_host_http_baseline_digests(self.run_dir, device_ip, port)
+                            if service in {"http", "https", "web", ""}
+                            else None
+                        )
+                        observed_tools: list[dict] = []
+                        for tool in exploit_tools:
+                            if (
+                                not isinstance(tool, dict)
+                                or tool.get("name") == "save_deliverable"
+                                or not callable(tool.get("function"))
+                            ):
+                                observed_tools.append(tool)
+                                continue
+                            _orig_fn = tool["function"]
+
+                            def _observed_fn(*args, __fn=_orig_fn, __vuln=vuln, __vid=vuln_id, __base=_obs_baselines, **kwargs):
+                                raw_out = __fn(*args, **kwargs)
+                                if not isinstance(raw_out, str):
+                                    return raw_out
+                                try:
+                                    parsed_out = json.loads(raw_out)
+                                except (TypeError, ValueError, json.JSONDecodeError):
+                                    return raw_out
+                                if not isinstance(parsed_out, dict) or parsed_out.get("phase4_conclusive") is True:
+                                    return raw_out
+                                try:
+                                    recs = _tool_records_for_vuln(self.run_dir, __vid)
+                                    if recs:
+                                        verdict_now = runtime._synthesize_exploit_result(
+                                            __vuln, recs, compact=False, extra_baseline_digests=__base
+                                        )
+                                        if str(verdict_now.get("status") or "").upper() == "EXPLOITED":
+                                            parsed_out["phase4_conclusive"] = True
+                                            return json.dumps(parsed_out, ensure_ascii=False)
+                                except Exception:
+                                    pass
+                                return raw_out
+
+                            observed_tools.append({**tool, "function": _observed_fn})
+                        verification_tools = observed_tools
                     variables["phase4_allowed_tools"] = ", ".join(sorted({
                         str(tool.get("name")) for tool in verification_tools if tool.get("name")
                     }))
@@ -1205,6 +1364,11 @@ class VerificationPhase:
         remaining_dependent = list(wave1_tasks)
         while remaining_dependent and waves_executed < max_waves and not _stop_requested():
             waves_executed += 1
+            prior_art_refs = {
+                str(a.get("artifact_ref") or "")
+                for a in shared_wave_artifacts
+                if isinstance(a, dict)
+            }
             _execute_wave(remaining_dependent)
             new_artifacts = _refresh_shared_artifacts()
             if new_artifacts > 0 and chaining_mode_enabled() and not _stop_requested():
@@ -1220,10 +1384,30 @@ class VerificationPhase:
                             tested_edges=chain_tested_edges,
                         )
                     )
-            remaining_dependent = [t for t in remaining_dependent if not _task_is_confirmed(t)]
             if new_artifacts == 0:
                 # Fixed point reached: no new runner-verified artifacts produced
                 break
+            new_kinds = {
+                str(a.get("kind") or "").strip().lower()
+                for a in shared_wave_artifacts
+                if isinstance(a, dict) and str(a.get("artifact_ref") or "") not in prior_art_refs
+            }
+
+            def _task_benefits_from_new_artifacts(task: dict) -> bool:
+                if not new_kinds:
+                    return False
+                v = task.get("vuln") if isinstance(task, dict) else {}
+                svc_l = str((v or {}).get("service") or "").strip().lower()
+                if svc_l in {"http", "https", "web"}:
+                    return bool(new_kinds & {"credential_pair", "bearer_token", "api_key", "jwt", "session_cookie", "client_cert", "private_key", "pem_cert", "secret"})
+                if svc_l in {"ssh", "telnet", "ftp", "mqtt", "redis", "mysql", "mariadb", "postgres", "postgresql"}:
+                    return bool(new_kinds & {"credential_pair", "ssh_key", "private_key", "secret"})
+                return True
+
+            remaining_dependent = [
+                t for t in remaining_dependent
+                if not _task_is_confirmed(t) and _task_benefits_from_new_artifacts(t)
+            ]
 
         if isinstance(getattr(self, "context", None), dict):
             self.context["phase4_waves_executed"] = waves_executed
@@ -1241,7 +1425,11 @@ class VerificationPhase:
             )
 
         if hybrid_phase4:
-            p4_path = save_phase4_hybrid_routing(self.run_dir, hybrid_p4_decisions)
+            p4_path = save_phase4_hybrid_routing(
+                self.run_dir,
+                hybrid_p4_decisions,
+                bonus_turns_spent=p4_bonus_spent[0],
+            )
             try:
                 s = json.loads(p4_path.read_text(encoding="utf-8")).get("summary", {})
                 print(
@@ -1366,6 +1554,7 @@ class VerificationPhase:
             for item in phase4_schedule.get("skipped_candidates", [])
             if str(item.get("vuln_id", ""))
         }
+        dedup_aliases = phase4_schedule.get("dedup_aliases") or {}
 
         for vuln in all_vulns:
             exploit_file = self.run_dir / _exploit_relpath(
@@ -1374,6 +1563,8 @@ class VerificationPhase:
                 vuln.get("id", "VULN-???"),
             )
             vuln_id = str(vuln.get("id", ""))
+            if vuln_id and vuln_id in dedup_aliases:
+                continue
             if vuln_id and vuln_id not in scheduled_ids:
                 tests.append(_make_test_entry(
                     vuln,
@@ -1388,6 +1579,12 @@ class VerificationPhase:
                 tools_used=tools_by_vuln.get(vuln_id, []),
                 tool_records=records_by_vuln.get(vuln_id, []),
             )
+            if vuln.get("merged_vuln_ids"):
+                merged = list(entry.get("merged_vuln_ids") or [])
+                for mid in vuln["merged_vuln_ids"]:
+                    if mid not in merged:
+                        merged.append(mid)
+                entry["merged_vuln_ids"] = merged
             if entry.get("status") == "CONFIRMED":
                 from src.agent.phases.verification.proof_gate import evaluate_proof_gate
 

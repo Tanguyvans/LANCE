@@ -533,7 +533,6 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
     bonus_turns_by_device: dict[str, int] = {}
     if is_hybrid_enabled(context.decision_policy, hybrid_routing=context.hybrid_routing):
         plan = route_devices(scan.devices, scan.observations)
-        save_routing_plan(context.run_dir, plan)
         fast_ids = plan.fast_path_ids
         llm_devices = [d for d in scan.devices if str(d.get("id") or "unknown") not in fast_ids]
         pivot_deep_ids = [
@@ -550,6 +549,8 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
             )
             if per_pivot_bonus > 0:
                 bonus_turns_by_device = {dev_id: per_pivot_bonus for dev_id in pivot_deep_ids}
+        p3_bonus_spent = sum(bonus_turns_by_device.values())
+        save_routing_plan(context.run_dir, plan, bonus_turns_spent=p3_bonus_spent)
         summary = plan.to_dict()["summary"]
         print(
             f"\n{'=' * 60}\nPHASE 3b: HYBRID ROUTING "

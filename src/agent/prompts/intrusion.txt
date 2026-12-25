@@ -68,7 +68,7 @@ Default credentials to ALWAYS try even if not found in context:
 
 ## Phase C — Post-exploitation (run on EVERY newly compromised device)
 
-Run ALL commands below via ssh_exec. Each call is one command — do NOT batch into one call.
+Run the read-only enumeration checks below via `ssh_exec`. You MAY batch related read-only checks into 2–3 compact `ssh_exec` calls (with clear section markers) to conserve turns instead of issuing 13 separate single-command calls, while keeping any nested pivot (`ssh`/`curl` to another host) in its own focused command.
 
 ```bash
 # 1. Identity

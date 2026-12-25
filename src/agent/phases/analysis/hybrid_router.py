@@ -26,9 +26,11 @@ PHASE4_FAST_PATH_CONCLUSIVE_TYPES = frozenset({
     "weak_cipher",
     "weak_tls",
     "tls_weak_cipher",
+    "terrapin",
     "self_signed_cert",
     "insecure_protocol",
     "cleartext_protocol",
+    "network_exposure",
     "info_disclosure",
     "banner_disclosure",
     "version_disclosure",
@@ -395,25 +397,57 @@ def route_devices(
     return HybridRoutingPlan(decisions=decisions)
 
 
-def save_routing_plan(run_dir: Path, plan: HybridRoutingPlan) -> Path:
+def save_routing_plan(
+    run_dir: Path,
+    plan: HybridRoutingPlan,
+    *,
+    bonus_turns_spent: int = 0,
+) -> Path:
     """Persist ``03_hybrid_routing.json`` atomically in ``run_dir``."""
+    payload = plan.to_dict()
+    if bonus_turns_spent > 0:
+        payload["summary"]["bonus_turns_spent"] = int(bonus_turns_spent)
     out_path = Path(run_dir) / HYBRID_ROUTING_ARTIFACT
     out_path.write_text(
-        json.dumps(plan.to_dict(), indent=2, ensure_ascii=False) + "\n",
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     return out_path
 
 
-def is_phase4_fast_path_conclusive_type(vuln_type: str | None) -> bool:
+def is_phase4_fast_path_conclusive_type(
+    vuln_type: str | None,
+    vuln: Mapping | None = None,
+) -> bool:
     """Return True if a clean negative deterministic probe suffices without LLM escalation."""
-    return str(vuln_type or "").strip().lower() in PHASE4_FAST_PATH_CONCLUSIVE_TYPES
+    vtype = str(vuln_type or "").strip().lower()
+    if vtype not in PHASE4_FAST_PATH_CONCLUSIVE_TYPES:
+        return False
+    # Carve out mTLS / HTTP derived-key / HMAC weak_cipher candidates: tls_inspect
+    # cannot verify client-certificate policy or API signature derivation.
+    if vtype == "weak_cipher" and isinstance(vuln, Mapping):
+        blob = " ".join(
+            str(vuln.get(k) or "") for k in ("details", "description", "evidence", "endpoint", "service")
+        ).casefold()
+        if any(
+            tok in blob
+            for tok in (
+                "mtls", "mutual tls", "client cert", "client_cert", "x509", "x.509",
+                "hmac", "derived key", "derived_key", "key derivation", "deterministic",
+                "hardcoded salt", "signature", "signed post", "replay",
+            )
+        ):
+            return False
+    return True
 
 
 def is_phase4_fast_path_refuted(
     vuln: Mapping,
     verdict: Mapping,
     tool_records: list[Mapping] | None,
+    *,
+    extra_baseline_digests: set[str] | frozenset[str] | None = None,
+    has_compatible_creds: bool = False,
 ) -> bool:
     """Return True when a clean deterministic Phase 4 probe conclusively refutes the claim.
 
@@ -593,18 +627,63 @@ def is_phase4_fast_path_refuted(
                 return True
             if vtype == "insecure_update" and status_code in {404, 405}:
                 return True
-        elif vtype == "no_auth" and tool in {"mqtt_listen", "mqtt_ws_listen"}:
+            # Soft-404 / SPA catch-all fallback observed on a single-endpoint probe
+            if vtype in {"no_auth", "data_exposure", "insecure_update"}:
+                if str(payload.get("http_response_class") or "").strip().lower() == "catch_all_fallback":
+                    return True
+                if extra_baseline_digests:
+                    import hashlib as _hashlib
+                    body_val = payload.get("body")
+                    if body_val is None:
+                        body_val = payload.get("stdout")
+                    if isinstance(body_val, str) and body_val:
+                        digest = _hashlib.sha256(body_val.encode("utf-8", errors="ignore")).hexdigest()
+                        if digest in extra_baseline_digests:
+                            return True
+        elif vtype in {"no_auth", "data_exposure"} and tool in {"mqtt_listen", "mqtt_ws_listen"}:
             rc = payload.get("return_code")
-            if rc == 5 or payload.get("status") == "auth_required":
+            if (rc == 5 or payload.get("status") == "auth_required") and (
+                vtype == "no_auth" or not has_compatible_creds
+            ):
                 return True
-        elif vtype == "no_auth" and tool == "redis_cmd":
-            if "noauth" in blob or "authentication required" in blob:
+        elif vtype in {"no_auth", "data_exposure"} and tool == "redis_cmd":
+            if ("noauth" in blob or "authentication required" in blob) and (
+                vtype == "no_auth" or not has_compatible_creds
+            ):
                 return True
-        elif vtype == "no_auth" and tool == "ftp_list":
-            if "530" in blob or "login incorrect" in blob or "authentication required" in blob:
+        elif vtype in {"no_auth", "data_exposure"} and tool == "ftp_list":
+            if ("530" in blob or "login incorrect" in blob or "authentication required" in blob) and (
+                vtype == "no_auth" or not has_compatible_creds
+            ):
                 return True
         elif vtype == "no_auth" and tool == "mysql_query":
             if "access denied" in blob or "1045" in blob:
+                return True
+        elif vtype in {"no_auth", "data_exposure"} and tool in {"dicom_probe", "hl7_probe", "opcua_probe", "bacnet_probe"}:
+            status_str = str(payload.get("status") or "").strip().lower()
+            if tool == "dicom_probe" and (
+                "a-associate-rj" in blob
+                or str(payload.get("association") or "").strip().lower() == "rejected"
+                or "rejected" in status_str
+            ):
+                return True
+            if tool == "hl7_probe" and (
+                "msa|ar" in blob
+                or "msa|ae" in blob
+                or payload.get("tls_required") is True
+                or "tls required" in blob
+                or "tls_required" in status_str
+            ):
+                return True
+            if tool == "opcua_probe" and any(
+                tok in blob
+                for tok in ("baduseraccessdenied", "badsecuritychecksfailed", "badsecuritymode", "anonymous_disabled")
+            ):
+                return True
+            if tool == "bacnet_probe" and any(
+                tok in blob or tok in status_str
+                for tok in ("access_denied", "access denied", "rejected", "error-class")
+            ):
                 return True
         elif vtype == "default_credentials" and tool in {"ssh_login", "ssh_exec", "try_credential"}:
             # Pubkey-only SSH server explicitly advertises no password auth method;
@@ -647,28 +726,50 @@ def is_phase4_fast_path_refuted(
     return False
 
 
-def save_phase4_hybrid_routing(run_dir: Path, decisions: list[dict]) -> Path:
+def save_phase4_hybrid_routing(
+    run_dir: Path,
+    decisions: list[dict],
+    *,
+    bonus_turns_spent: int = 0,
+) -> Path:
     """Persist ``04_hybrid_routing.json`` summarizing Phase 4 Fast-Path vs Deep-Path."""
-    total = len(decisions)
-    confirmed = sum(1 for d in decisions if d.get("route") == "fast_path_confirmed")
-    conclusive = sum(1 for d in decisions if d.get("route") == "fast_path_conclusive")
-    refuted = sum(1 for d in decisions if d.get("route") == "fast_path_refuted")
-    escalated = sum(1 for d in decisions if d.get("route") == "deep_path_escalated")
-    paced = sum(1 for d in decisions if d.get("route") == "deep_path_paced")
+    # Deduplicate by vuln_id (keeping the latest decision from Wave 2/3 re-runs)
+    deduped: list[dict] = []
+    idx_by_vid: dict[str, int] = {}
+    for item in decisions:
+        if not isinstance(item, dict):
+            continue
+        vid = str(item.get("vuln_id") or "").strip()
+        if vid and vid in idx_by_vid:
+            deduped[idx_by_vid[vid]] = item
+        else:
+            if vid:
+                idx_by_vid[vid] = len(deduped)
+            deduped.append(item)
+
+    total = len(deduped)
+    confirmed = sum(1 for d in deduped if d.get("route") == "fast_path_confirmed")
+    conclusive = sum(1 for d in deduped if d.get("route") == "fast_path_conclusive")
+    refuted = sum(1 for d in deduped if d.get("route") == "fast_path_refuted")
+    escalated = sum(1 for d in deduped if d.get("route") == "deep_path_escalated")
+    paced = sum(1 for d in deduped if d.get("route") == "deep_path_paced")
     saved = confirmed + conclusive + refuted
     saved_pct = round((saved / total) * 100.0, 1) if total > 0 else 0.0
+    summary = {
+        "total_candidates": total,
+        "fast_path_confirmed": confirmed,
+        "fast_path_conclusive": conclusive,
+        "fast_path_refuted": refuted,
+        "deep_path_escalated": escalated,
+        "deep_path_paced": paced,
+        "llm_candidates_saved_pct": saved_pct,
+    }
+    if bonus_turns_spent > 0:
+        summary["bonus_turns_spent"] = int(bonus_turns_spent)
     payload = {
         "schema_version": 1,
-        "summary": {
-            "total_candidates": total,
-            "fast_path_confirmed": confirmed,
-            "fast_path_conclusive": conclusive,
-            "fast_path_refuted": refuted,
-            "deep_path_escalated": escalated,
-            "deep_path_paced": paced,
-            "llm_candidates_saved_pct": saved_pct,
-        },
-        "candidates": decisions,
+        "summary": summary,
+        "candidates": deduped,
     }
     out_path = Path(run_dir) / HYBRID_PHASE4_ROUTING_ARTIFACT
     out_path.write_text(

@@ -1210,7 +1210,6 @@ class IntrusionPhase:
             "multi_hop_likely": bool(
                 len(pivot_ids) > 0
                 or len(subnets) >= 2
-                or attack_chain_hints_count > 0
             ),
         }
 

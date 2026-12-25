@@ -297,11 +297,13 @@ class AgentRunner:
                         multi_hop_likely = False
                 if multi_hop_likely:
                     saved_turns = 0
+                    already_spent = 0
                     p3_path = self.run_dir / HYBRID_ROUTING_ARTIFACT
                     if p3_path.is_file():
                         try:
                             p3_summary = json.loads(p3_path.read_text(encoding="utf-8")).get("summary") or {}
                             saved_turns += int(p3_summary.get("fast_path_count") or 0) * self.execution_profile.phase3_max_turns
+                            already_spent += int(p3_summary.get("bonus_turns_spent") or 0)
                         except (OSError, ValueError, TypeError):
                             pass
                     p4_path = self.run_dir / HYBRID_PHASE4_ROUTING_ARTIFACT
@@ -314,10 +316,14 @@ class AgentRunner:
                                 + int(p4_summary.get("fast_path_refuted") or 0)
                             )
                             saved_turns += p4_fast * self.execution_profile.phase4_max_turns
+                            already_spent += int(p4_summary.get("bonus_turns_spent") or 0)
                         except (OSError, ValueError, TypeError):
                             pass
+                    # Unified savings ledger: subtract bonus turns already consumed in P3/P4
+                    # (each spent bonus turn corresponds to 4 raw saved turns at the 25% cap).
+                    net_saved_turns = max(0, saved_turns - (already_spent * 4))
                     hop_bonus = compute_hybrid_turn_bonus(
-                        saved_turns,
+                        net_saved_turns,
                         per_target_cap=self.execution_profile.intrusion_hop_bonus_max_turns,
                         target_count=1,
                     )
