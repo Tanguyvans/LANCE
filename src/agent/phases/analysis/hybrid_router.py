@@ -457,9 +457,9 @@ def is_phase4_fast_path_refuted(
     if any(tok in evidence for tok in ("timed out", "timeout", "connection refused", "no route to host")):
         return False
 
-    # Conservative Ablation B anti-waste guard for non-verifiable known_cve escalations:
-    # avoids burning 10-14 LLM turns after deterministic probes already ruled out all
-    # actively verifiable signals on SSH/MQTT/Nuclei-covered HTTP CVEs.
+    # Conservative Ablation B budget-pruning guard for non-verifiable known_cve escalations:
+    # avoids burning 10-14 LLM turns after deterministic probes cleanly completed with explicit
+    # exit codes and zero matches on SSH/MQTT/Nuclei-covered HTTP CVEs.
     if vtype == "known_cve":
         import re as _re
         svc = str(vuln.get("service") or "").strip().lower()
@@ -470,24 +470,31 @@ def is_phase4_fast_path_refuted(
         has_clean_probe = False
         has_clean_ssh_audit = False
         has_clean_mqtt_or_nmap = False
-        has_clean_nuclei = False
+        has_clean_nuclei_zero_match = False
         for rec in tool_records:
             tool = str(rec.get("tool") or "").strip().lower()
             payload = _parse_entry_payload(rec)
             if payload.get("timed_out") is True or payload.get("error") or payload.get("error_kind"):
                 return False
             rc = payload.get("return_code")
-            if tool == "ssh_audit" and (rc is None or rc in (0, 3)):
+            valid_int_rc = isinstance(rc, int) and not isinstance(rc, bool)
+            if tool == "ssh_audit" and valid_int_rc and rc in (0, 3):
                 has_clean_ssh_audit = True
                 has_clean_probe = True
-            elif tool in {"nmap_scan", "mqtt_listen", "mqtt_acl_probe"} and (rc is None or rc in (0, 5, 27)):
+            elif tool in {"nmap_scan", "mqtt_listen", "mqtt_acl_probe"} and valid_int_rc and rc in (0, 5, 27):
                 has_clean_mqtt_or_nmap = True
                 has_clean_probe = True
-            elif tool == "nuclei_scan" and (rc is None or rc == 0):
-                has_clean_nuclei = True
+            elif tool == "nuclei_scan" and valid_int_rc and rc == 0:
+                matches_val = payload.get("matches")
+                findings_val = payload.get("findings")
+                has_matches = bool(matches_val) or bool(findings_val)
+                if not has_matches:
+                    has_clean_nuclei_zero_match = True
                 has_clean_probe = True
             elif tool in {"http_get", "http_request", "curl_headers"}:
-                has_clean_probe = True
+                sc_val = payload.get("status_code") if payload.get("status_code") is not None else payload.get("status")
+                if isinstance(sc_val, int) and not isinstance(sc_val, bool):
+                    has_clean_probe = True
         if not has_clean_probe:
             return False
         if _re.search(
@@ -499,7 +506,7 @@ def is_phase4_fast_path_refuted(
             return True
         if (svc == "mqtt" or raw_port in (1883, 8883) or str(raw_port) in {"1883", "8883"}) and has_clean_mqtt_or_nmap:
             return True
-        if svc in {"http", "https"} and has_clean_nuclei:
+        if svc in {"http", "https"} and has_clean_nuclei_zero_match:
             active_http_cve = bool(
                 _re.search(
                     r"\b(?:traversal|file\s+read|lfi|rce|remote\s+code|command\s+execution|command\s+injection|ssrf|sql\s+injection)\b",

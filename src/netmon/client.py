@@ -201,14 +201,38 @@ class NetMonSession:
                 for a in self._attestations
                 if isinstance(a, dict) and isinstance(a.get("receipt"), dict)
             }
-            for entry in entries:
+            for entry_idx, entry in enumerate(entries):
                 if not isinstance(entry, Mapping):
                     rejected += 1
+                    sentinel_ref = f"daemon_ingest_invalid_entry:{entry_idx}"
+                    if sentinel_ref not in existing_refs:
+                        self._attestations.append({
+                            "receipt": {
+                                "evidence_ref": sentinel_ref,
+                                "pcap_file": "",
+                                "capture_source": "wire_proxy",
+                            },
+                            "signature": "",
+                            "error": "non_mapping_attestation_entry",
+                        })
+                        existing_refs.add(sentinel_ref)
                     continue
                 att = dict(entry.get("attestation") if isinstance(entry.get("attestation"), Mapping) else entry)
                 receipt = att.get("receipt") if isinstance(att.get("receipt"), Mapping) else None
                 if not isinstance(receipt, Mapping):
                     rejected += 1
+                    sentinel_ref = f"daemon_ingest_missing_receipt:{entry_idx}"
+                    if sentinel_ref not in existing_refs:
+                        self._attestations.append({
+                            "receipt": {
+                                "evidence_ref": sentinel_ref,
+                                "pcap_file": "",
+                                "capture_source": "wire_proxy",
+                            },
+                            "signature": "",
+                            "error": "missing_attestation_receipt",
+                        })
+                        existing_refs.add(sentinel_ref)
                     continue
                 ev_ref = receipt.get("evidence_ref")
                 pcap_name = str(receipt.get("pcap_file") or "").strip()

@@ -236,22 +236,64 @@ def verify_netmon_attestations(
     """Verify optional wire-anchored PCAP attestations and return a manifest summary."""
     root = Path(run_dir)
     entries: list[Mapping[str, Any]] = []
+    malformed_results: list[dict[str, Any]] = []
     file_pub_pem: bytes | str | None = None
 
     if netmon_attestations is not None:
-        entries = [e for e in netmon_attestations if isinstance(e, Mapping)]
+        for e in netmon_attestations:
+            if isinstance(e, Mapping):
+                entries.append(e)
+            else:
+                malformed_results.append({
+                    "evidence_ref": None,
+                    "pcap_file": None,
+                    "ok": False,
+                    "reason": "invalid_attestation_entry",
+                })
     else:
         att_file = root / "netmon_attestations.json"
         if att_file.is_file():
             try:
                 loaded = json.loads(att_file.read_text(encoding="utf-8"))
                 if isinstance(loaded, list):
-                    entries = [e for e in loaded if isinstance(e, Mapping)]
+                    for e in loaded:
+                        if isinstance(e, Mapping):
+                            entries.append(e)
+                        else:
+                            malformed_results.append({
+                                "evidence_ref": None,
+                                "pcap_file": None,
+                                "ok": False,
+                                "reason": "invalid_attestation_entry",
+                            })
                 elif isinstance(loaded, dict):
                     raw_list = loaded.get("attestations")
                     if isinstance(raw_list, list):
-                        entries = [e for e in raw_list if isinstance(e, Mapping)]
+                        for e in raw_list:
+                            if isinstance(e, Mapping):
+                                entries.append(e)
+                            else:
+                                malformed_results.append({
+                                    "evidence_ref": None,
+                                    "pcap_file": None,
+                                    "ok": False,
+                                    "reason": "invalid_attestation_entry",
+                                })
+                    elif raw_list is not None:
+                        malformed_results.append({
+                            "evidence_ref": None,
+                            "pcap_file": None,
+                            "ok": False,
+                            "reason": "invalid_netmon_attestations_schema",
+                        })
                     file_pub_pem = loaded.get("public_key_pem")
+                else:
+                    malformed_results.append({
+                        "evidence_ref": None,
+                        "pcap_file": None,
+                        "ok": False,
+                        "reason": "invalid_netmon_attestations_schema",
+                    })
             except (OSError, ValueError):
                 return {
                     "total": 1,
@@ -267,8 +309,15 @@ def verify_netmon_attestations(
                     ],
                 }
 
-    if not entries:
+    if not entries and not malformed_results:
         return {"total": 0, "verified": 0, "failed": 0}
+    if not entries and malformed_results:
+        return {
+            "total": len(malformed_results),
+            "verified": 0,
+            "failed": len(malformed_results),
+            "results": malformed_results,
+        }
 
     from src.netmon.pcap_attestation import verify_pcap_attestation
 
@@ -282,8 +331,8 @@ def verify_netmon_attestations(
     wire_verified = 0
     synthetic_receipts = 0
     unknown_source_receipts = 0
-    failed = 0
-    results: list[dict[str, Any]] = []
+    failed = len(malformed_results)
+    results: list[dict[str, Any]] = list(malformed_results)
 
     for entry in entries:
         att = entry.get("attestation") if isinstance(entry.get("attestation"), Mapping) else entry
@@ -363,7 +412,7 @@ def verify_netmon_attestations(
         })
 
     return {
-        "total": len(entries),
+        "total": len(entries) + len(malformed_results),
         "verified": verified,
         "wire_verified": wire_verified,
         "synthetic_receipts": synthetic_receipts,

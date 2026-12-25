@@ -69,7 +69,12 @@ def _deduplicate_phase4_tests(tests: list[dict]) -> list[dict]:
         except (TypeError, ValueError):
             port = 0
         endpoint = _normalize_dedup_endpoint(entry)
-        key = (ip, port, endpoint, vuln_type)
+        cve_key = (
+            tuple(sorted(str(c).strip().upper() for c in (entry.get("cve_ids") or []) if str(c).strip()))
+            if vuln_type == "known_cve"
+            else ()
+        )
+        key = (ip, port, endpoint, vuln_type, cve_key)
 
         if key not in confirmed_index_by_key:
             confirmed_index_by_key[key] = len(deduped)

@@ -659,9 +659,18 @@ def test_micro_p0_and_option2_chaining_surface_mysql_fallbacks(tmp_path, monkeyp
     # 1. Evaluator O2 write-capability mismatch (Modbus identification cannot verify write GT)
     ev_dir = tmp_path / "eval_modbus"
     ev_dir.mkdir()
+    (ev_dir / "run_meta.json").write_text(
+        json.dumps({
+            "execution_ledger_version": 2,
+            "evidence_contract_version": "lance-4.17",
+            "metric_contract_version": "lance-4.17",
+        }),
+        encoding="utf-8",
+    )
     (ev_dir / "tool_calls.jsonl").write_text(
         json.dumps({
             "phase": 4,
+            "execution_origin": "runner",
             "vuln_id": "VULN-MODBUS",
             "evidence_ref": "tc-modbus-id",
             "tool": "nmap_scan",
@@ -730,6 +739,13 @@ def test_micro_p0_and_option2_chaining_surface_mysql_fallbacks(tmp_path, monkeyp
     assert eval_res.tp_detected_only == 1
     assert eval_res.matches[0]["phase4_verification"] == "capability_mismatch"
     assert eval_res.matches[0]["verification_credit"] < 1.0
+    # Astra Round-5 P0: unified O2 contract across funnel, reconciled, verified_f1, attribution!
+    mr_diag = eval_res.funnel["diagnostics"]["metric_reconciliation"]
+    assert mr_diag["funnel_confirmed_tp"] == 0
+    assert mr_diag["phase4_tp_exploited"] == 0
+    assert mr_diag["reconciled_verified_tp"] == 0
+    assert eval_res.verified_f1 == 0.0
+    assert eval_res.funnel["diagnostics"]["gt_failure_attribution"][0]["outcome"] == "capability_mismatch"
 
     # 2. Negative lexical test: public page mentioning "Node-RED" alone must NOT confirm no_auth
     nr_vuln = {"id": "VULN-NR-PUB", "device_ip": "192.168.100.14", "port": 1880, "service": "http", "type": "no_auth", "endpoint": "/"}

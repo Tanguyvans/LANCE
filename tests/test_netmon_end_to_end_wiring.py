@@ -888,3 +888,29 @@ def test_netmon_fail_closed_unreadable_env_key_file_and_corrupt_daemon_json(
     v_corrupt = verify_netmon_attestations(ingest_dir, public_key_pem=pub)
     assert v_corrupt["verified"] == 0
     assert v_corrupt["failed"] >= 1
+
+    # 3. Astra Round-5 P0: non-mapping or receipt-less entries fail closed (never filtered into 0/0)
+    bad_entries_dir = tmp_path / "run_bad_entries"
+    bad_entries_dir.mkdir()
+    (bad_entries_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "bad-entries", "attestations": [None, "not-a-dict"]}),
+        encoding="utf-8",
+    )
+    v_bad_entries = verify_netmon_attestations(bad_entries_dir, public_key_pem=pub)
+    assert v_bad_entries["total"] == 2
+    assert v_bad_entries["verified"] == 0
+    assert v_bad_entries["failed"] == 2
+
+    daemon_bad_entry_dir = tmp_path / "daemon_bad_entry"
+    daemon_bad_entry_dir.mkdir()
+    (daemon_bad_entry_dir / "netmon_pubkey.pem").write_bytes(pub)
+    (daemon_bad_entry_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "d-bad", "attestations": [{"not_a_receipt": True}]}),
+        encoding="utf-8",
+    )
+    ingest_bad_entry = tmp_path / "run_ingest_bad_entry"
+    s_bad = NetMonSession(ingest_bad_entry, run_id="bad-entry")
+    assert s_bad.ingest_daemon_attestations(daemon_bad_entry_dir, daemon_pubkey_pem=pub) == 0
+    assert s_bad.daemon_ingest_rejected == 1
+    v_s_bad = verify_netmon_attestations(ingest_bad_entry, public_key_pem=pub)
+    assert v_s_bad["verified"] == 0 and v_s_bad["failed"] >= 1
