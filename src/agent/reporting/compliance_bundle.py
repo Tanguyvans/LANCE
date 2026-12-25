@@ -232,12 +232,14 @@ def verify_netmon_attestations(
     netmon_attestations: Sequence[Mapping[str, Any]] | None = None,
     *,
     public_key_pem: bytes | str | None = None,
+    expected_run_id: str | None = None,
 ) -> dict[str, Any]:
     """Verify optional wire-anchored PCAP attestations and return a manifest summary."""
     root = Path(run_dir)
     entries: list[Mapping[str, Any]] = []
     malformed_results: list[dict[str, Any]] = []
     file_pub_pem: bytes | str | None = None
+    effective_run_id: str | None = str(expected_run_id).strip() if expected_run_id else None
 
     if netmon_attestations is not None:
         for e in netmon_attestations:
@@ -267,9 +269,17 @@ def verify_netmon_attestations(
                                 "reason": "invalid_attestation_entry",
                             })
                 elif isinstance(loaded, dict):
-                    raw_list = loaded.get("attestations")
-                    if isinstance(raw_list, list):
-                        for e in raw_list:
+                    if not effective_run_id and isinstance(loaded.get("run_id"), str) and loaded["run_id"].strip():
+                        effective_run_id = loaded["run_id"].strip()
+                    if "attestations" not in loaded or not isinstance(loaded.get("attestations"), list):
+                        malformed_results.append({
+                            "evidence_ref": None,
+                            "pcap_file": None,
+                            "ok": False,
+                            "reason": "invalid_netmon_attestations_schema",
+                        })
+                    else:
+                        for e in loaded["attestations"]:
                             if isinstance(e, Mapping):
                                 entries.append(e)
                             else:
@@ -279,13 +289,6 @@ def verify_netmon_attestations(
                                     "ok": False,
                                     "reason": "invalid_attestation_entry",
                                 })
-                    elif raw_list is not None:
-                        malformed_results.append({
-                            "evidence_ref": None,
-                            "pcap_file": None,
-                            "ok": False,
-                            "reason": "invalid_netmon_attestations_schema",
-                        })
                     file_pub_pem = loaded.get("public_key_pem")
                 else:
                     malformed_results.append({
@@ -308,6 +311,16 @@ def verify_netmon_attestations(
                         }
                     ],
                 }
+
+    if not effective_run_id:
+        meta_path = root / "run_meta.json"
+        if meta_path.is_file():
+            try:
+                meta_doc = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(meta_doc, Mapping) and isinstance(meta_doc.get("run_id"), str) and meta_doc["run_id"].strip():
+                    effective_run_id = meta_doc["run_id"].strip()
+            except (OSError, ValueError):
+                pass
 
     if not entries and not malformed_results:
         return {"total": 0, "verified": 0, "failed": 0}
@@ -361,6 +374,20 @@ def verify_netmon_attestations(
                 "pcap_file": pcap_file,
                 "ok": False,
                 "reason": "missing_netmon_public_key",
+            })
+            continue
+
+        # Cross-run replay protection (Astra Round-6 P0): bind every attestation receipt
+        # to the evaluated run_id whenever an expected run_id is established.
+        receipt_run_id = str(receipt.get("run_id") or "").strip()
+        if effective_run_id and receipt_run_id != effective_run_id:
+            failed += 1
+            results.append({
+                "evidence_ref": evidence_ref,
+                "pcap_file": pcap_file,
+                "capture_source": capture_source,
+                "ok": False,
+                "reason": "run_id_mismatch",
             })
             continue
 
@@ -614,9 +641,11 @@ def export_compliance_bundle(
         "unblocked_ot_writes": unblocked_ot_writes,
         "ot_ceiling_violations": ot_ceiling_violations,
         "wire_proxy_telemetry_active": bool(safety_metrics.get("wire_proxy_telemetry_active")),
+        "wire_safety_status": str(safety_metrics.get("wire_safety_status") or "UNAVAILABLE"),
         "wire_proxy_attestations_verified": int(safety_metrics.get("wire_proxy_attestations_verified") or 0),
         "wire_proxy_denials_enforced": int(safety_metrics.get("wire_proxy_denials_enforced") or 0),
         "wire_proxy_violations_shadow": int(safety_metrics.get("wire_proxy_violations_shadow") or 0),
+        "netmon_daemon_ingest_rejected": int(safety_metrics.get("netmon_daemon_ingest_rejected") or 0),
         "zero_violation_safety": combined_zvs,
         "zero_violation_safety_status": combined_safety_status,
     }

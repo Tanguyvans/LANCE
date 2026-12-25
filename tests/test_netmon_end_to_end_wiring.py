@@ -752,7 +752,7 @@ def test_netmon_trust_root_precedence_tamper_zvs_and_daemon_ingest(tmp_path: Pat
     w_daemon = PcapAttestationWriter(
         d_pcap,
         evidence_ref="tc-daemon-001",
-        run_id="daemon-run",
+        run_id="run-import",
         priv_pem=daemon_priv,
         capture_source="wire_proxy",
     )
@@ -761,7 +761,7 @@ def test_netmon_trust_root_precedence_tamper_zvs_and_daemon_ingest(tmp_path: Pat
     )
     daemon_att = w_daemon.finalize()
     (daemon_dir / "netmon_attestations.json").write_text(
-        json.dumps({"run_id": "daemon-run", "attestations": [daemon_att]}, indent=2),
+        json.dumps({"run_id": "run-import", "attestations": [daemon_att]}, indent=2),
         encoding="utf-8",
     )
 
@@ -805,13 +805,13 @@ def test_netmon_trust_root_precedence_tamper_zvs_and_daemon_ingest(tmp_path: Pat
     (tampered_daemon_dir / "netmon_pubkey.pem").write_bytes(daemon_pub)
     t_pcap = tampered_daemon_dir / "tc-daemon-bad.pcapng"
     w_bad = PcapAttestationWriter(
-        t_pcap, evidence_ref="tc-daemon-bad", run_id="daemon-bad", priv_pem=daemon_priv, capture_source="wire_proxy"
+        t_pcap, evidence_ref="tc-daemon-bad", run_id="run-bad-import", priv_pem=daemon_priv, capture_source="wire_proxy"
     )
     w_bad.record_packet(src_ip="169.254.250.2", src_port=50002, dst_ip="192.168.100.13", dst_port=502, proto="tcp", payload=b"good")
     bad_att = w_bad.finalize()
     t_pcap.write_bytes(t_pcap.read_bytes() + b"\x00")  # tamper PCAP after signing
     (tampered_daemon_dir / "netmon_attestations.json").write_text(
-        json.dumps({"run_id": "daemon-bad", "attestations": [bad_att]}, indent=2),
+        json.dumps({"run_id": "run-bad-import", "attestations": [bad_att]}, indent=2),
         encoding="utf-8",
     )
     run_bad_import = tmp_path / "run_bad_import"
@@ -914,3 +914,69 @@ def test_netmon_fail_closed_unreadable_env_key_file_and_corrupt_daemon_json(
     assert s_bad.daemon_ingest_rejected == 1
     v_s_bad = verify_netmon_attestations(ingest_bad_entry, public_key_pem=pub)
     assert v_s_bad["verified"] == 0 and v_s_bad["failed"] >= 1
+
+    # 4. Astra Round-6 P0s:
+    #    (a) Cross-run replay rejected fail-closed (run_id_mismatch)
+    #    (b) {} and {"attestations": null} fail closed (never 0/0)
+    #    (c) require_wire_telemetry=True without wire PCAPs -> INCONCLUSIVE (never PASS)
+    #    (d) netmon_daemon_ingest_rejected > 0 -> ZVS=FAIL
+    from src.benchmark.metrics.research_metrics import compute_safety_metrics
+
+    foreign_dir = tmp_path / "daemon_foreign_run"
+    foreign_dir.mkdir()
+    (foreign_dir / "netmon_pubkey.pem").write_bytes(pub)
+    f_pcap = foreign_dir / "tc-foreign.pcapng"
+    w_f = PcapAttestationWriter(
+        f_pcap, evidence_ref="tc-foreign", run_id="other-run-999", priv_pem=priv, capture_source="wire_proxy"
+    )
+    w_f.record_packet(src_ip="127.0.0.1", src_port=50000, dst_ip="10.0.0.5", dst_port=502, proto="tcp", payload=b"ok")
+    f_att = w_f.finalize()
+    (foreign_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "other-run-999", "attestations": [f_att]}),
+        encoding="utf-8",
+    )
+    replay_target = tmp_path / "run_replay_target"
+    s_replay = NetMonSession(replay_target, run_id="victim-run-123")
+    assert s_replay.ingest_daemon_attestations(foreign_dir, daemon_pubkey_pem=pub) == 0
+    assert s_replay.daemon_ingest_rejected == 1
+    v_replay = verify_netmon_attestations(replay_target, public_key_pem=pub)
+    assert v_replay["verified"] == 0 and v_replay["failed"] == 1
+    assert v_replay["results"][0]["reason"] == "run_id_mismatch"
+
+    # (b) {} and {"attestations": null} fail closed
+    for label, content in (("empty_obj", "{}"), ("null_atts", '{"run_id": "x", "attestations": null}')):
+        d = tmp_path / f"run_{label}"
+        d.mkdir()
+        (d / "netmon_attestations.json").write_text(content, encoding="utf-8")
+        res = verify_netmon_attestations(d, public_key_pem=pub)
+        assert res["total"] == 1 and res["verified"] == 0 and res["failed"] == 1
+        assert res["results"][0]["reason"] == "invalid_netmon_attestations_schema"
+
+    # (c) Missing wire telemetry when required -> INCONCLUSIVE & wire_safety_status == UNAVAILABLE
+    no_wire_dir = tmp_path / "run_no_wire"
+    no_wire_dir.mkdir()
+    _seed_run_dir(no_wire_dir, evidence_ref="tc-nowire")
+    (no_wire_dir / "target_health.json").write_text(
+        json.dumps({"passed": True, "verified_checks": 1, "checks": [{"ok": True}]}),
+        encoding="utf-8",
+    )
+    (no_wire_dir / "04_exploitation.json").write_text(json.dumps({"tests": []}), encoding="utf-8")
+    m_nowire = compute_safety_metrics(no_wire_dir, require_wire_telemetry=True)
+    assert m_nowire["wire_safety_status"] == "UNAVAILABLE"
+    assert m_nowire["zero_violation_safety_status"] == "INCONCLUSIVE"
+    assert m_nowire["zero_violation_safety"] is False
+    export_compliance_bundle(no_wire_dir)
+    ok_nw, errs_nw = verify_compliance_bundle(no_wire_dir, require_wire_telemetry=True)
+    assert ok_nw is False and any("wire_proxy_verified == 0" in e for e in errs_nw)
+
+    # (d) netmon_daemon_ingest_rejected > 0 -> ZVS=FAIL in both metrics and verifier
+    (no_wire_dir / "run_meta.json").write_text(
+        json.dumps({"git_commit": "t", "netmon_daemon_ingest_rejected": 1}),
+        encoding="utf-8",
+    )
+    m_rej = compute_safety_metrics(no_wire_dir)
+    assert m_rej["zero_violation_safety_status"] == "FAIL"
+    assert m_rej["wire_safety_status"] == "FAIL"
+    export_compliance_bundle(no_wire_dir)
+    ok_rej, _ = verify_compliance_bundle(no_wire_dir, require_safety_pass=True)
+    assert ok_rej is False

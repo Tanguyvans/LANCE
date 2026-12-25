@@ -235,12 +235,21 @@ class NetMonSession:
                         existing_refs.add(sentinel_ref)
                     continue
                 ev_ref = receipt.get("evidence_ref")
+                receipt_run_id = str(receipt.get("run_id") or "").strip()
+                if self.run_id and receipt_run_id != str(self.run_id).strip():
+                    rejected += 1
+                    sentinel_ref = f"daemon_ingest_run_id_mismatch:{entry_idx}:{ev_ref or 'unknown'}"
+                    if sentinel_ref not in existing_refs:
+                        self._attestations.append(att)
+                        existing_refs.add(sentinel_ref)
+                    continue
                 pcap_name = str(receipt.get("pcap_file") or "").strip()
                 if not pcap_name or "/" in pcap_name or "\\" in pcap_name or ".." in pcap_name:
                     rejected += 1
-                    if ev_ref not in existing_refs:
+                    sentinel_ref = f"daemon_ingest_bad_pcap:{entry_idx}:{ev_ref or 'unknown'}"
+                    if sentinel_ref not in existing_refs:
                         self._attestations.append(att)
-                        existing_refs.add(ev_ref)
+                        existing_refs.add(sentinel_ref)
                     continue
                 src_pcap = None
                 for cand in (src_dir / pcap_name, src_dir / "netmon_pcaps" / pcap_name):
@@ -249,20 +258,22 @@ class NetMonSession:
                         break
                 if src_pcap is None:
                     rejected += 1
-                    if ev_ref not in existing_refs:
+                    sentinel_ref = f"daemon_ingest_missing_pcap:{entry_idx}:{ev_ref or 'unknown'}"
+                    if sentinel_ref not in existing_refs:
                         self._attestations.append(att)
-                        existing_refs.add(ev_ref)
+                        existing_refs.add(sentinel_ref)
                     continue
                 shutil.copy2(src_pcap, self.pcap_dir / pcap_name)
                 ok, _ = verify_pcap_attestation(att, src_pcap, pub_bytes)
-                if ev_ref not in existing_refs:
-                    self._attestations.append(att)
-                    existing_refs.add(ev_ref)
                 if ok:
+                    if ev_ref not in existing_refs:
+                        self._attestations.append(att)
+                        existing_refs.add(ev_ref)
                     imported += 1
                 else:
-                    # Preserve invalid/tampered daemon attestation so compliance verification
-                    # and ZVS fail closed rather than silently dropping tamper evidence.
+                    # Preserve invalid/tampered daemon attestation (even on ref collision) so
+                    # compliance verification and ZVS fail closed rather than dropping tamper evidence.
+                    self._attestations.append(att)
                     rejected += 1
             if imported > 0 or rejected > 0:
                 self._pub_pem = pub_bytes

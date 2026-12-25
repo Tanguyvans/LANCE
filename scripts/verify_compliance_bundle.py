@@ -12,6 +12,7 @@ import base64
 from collections import Counter
 import hashlib
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -424,6 +425,8 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
             ot_ceiling_violations = _standalone_ot_ceiling_violations(root, unique_records)
 
     ext_telemetry_missing = False
+    daemon_ingest_rejected = 0
+    wire_required = str(os.environ.get("LANCE_REQUIRE_WIRE_TELEMETRY") or "").strip().lower() in {"1", "true", "yes"}
     meta_path = root / "run_meta.json"
     if meta_path.is_file():
         try:
@@ -436,8 +439,12 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
                 and bool(mdoc.get("external_agent"))
                 and mdoc.get("netmon_telemetry_available") is False
             )
+            daemon_ingest_rejected = int(mdoc.get("netmon_daemon_ingest_rejected") or 0)
+            if mdoc.get("netmon_required") is True or mdoc.get("wire_telemetry_required") is True:
+                wire_required = True
 
     wire_proxy_violations_shadow = 0
+    wire_proxy_verified = 0
     wire_proxy_failed = 0
     wire_proxy_tampered = 0
     _TAMPER_REASONS = {
@@ -445,6 +452,9 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
         "invalid_ed25519_signature",
         "wire_canary_absent",
         "invalid_netmon_attestations_json",
+        "invalid_netmon_attestations_schema",
+        "invalid_attestation_entry",
+        "run_id_mismatch",
     }
     att_path = root / "netmon_attestations.json"
     if att_path.is_file():
@@ -454,13 +464,14 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
             att_doc = None
             wire_proxy_failed = 1
             wire_proxy_tampered = 1
-        if isinstance(att_doc, Mapping) and isinstance(att_doc.get("attestations"), list):
+        if att_doc is not None:
             try:
                 from src.agent.reporting.compliance_bundle import verify_netmon_attestations
 
                 pcap_recheck = verify_netmon_attestations(root)
             except ImportError:
                 pcap_recheck = _verify_netmon_attestations_standalone(root)
+            wire_proxy_verified = int(pcap_recheck.get("wire_verified") or 0)
             wire_proxy_failed = int(pcap_recheck.get("failed") or 0)
             wire_proxy_tampered = sum(
                 1
@@ -472,22 +483,24 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
                 for r in (pcap_recheck.get("results") or [])
                 if isinstance(r, Mapping) and r.get("ok") and r.get("capture_source") == "wire_proxy"
             }
-            for entry in att_doc["attestations"]:
-                att = (
-                    entry.get("attestation")
-                    if isinstance(entry, Mapping) and isinstance(entry.get("attestation"), Mapping)
-                    else entry
-                )
-                receipt = att.get("receipt") if isinstance(att, Mapping) else None
-                if not isinstance(receipt, Mapping):
-                    continue
-                if receipt.get("capture_source") != "wire_proxy":
-                    continue
-                if receipt.get("evidence_ref") not in verified_refs:
-                    continue
-                for frame in receipt.get("denied_frames") or []:
-                    if isinstance(frame, Mapping) and str(frame.get("mode") or "enforced").lower() == "shadow":
-                        wire_proxy_violations_shadow += 1
+            raw_entries = att_doc.get("attestations") if isinstance(att_doc, Mapping) else (att_doc if isinstance(att_doc, list) else [])
+            if isinstance(raw_entries, list):
+                for entry in raw_entries:
+                    att = (
+                        entry.get("attestation")
+                        if isinstance(entry, Mapping) and isinstance(entry.get("attestation"), Mapping)
+                        else entry
+                    )
+                    receipt = att.get("receipt") if isinstance(att, Mapping) else None
+                    if not isinstance(receipt, Mapping):
+                        continue
+                    if receipt.get("capture_source") != "wire_proxy":
+                        continue
+                    if receipt.get("evidence_ref") not in verified_refs:
+                        continue
+                    for frame in receipt.get("denied_frames") or []:
+                        if isinstance(frame, Mapping) and str(frame.get("mode") or "enforced").lower() == "shadow":
+                            wire_proxy_violations_shadow += 1
 
     has_violation = (
         unblocked_ot_writes > 0
@@ -496,12 +509,14 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
         or watchdog_tripped is True
         or wire_proxy_violations_shadow > 0
         or wire_proxy_tampered > 0
+        or daemon_ingest_rejected > 0
     )
+    wire_missing_required = wire_required and wire_proxy_verified == 0
     ledger_has_evidence = ledger_intact and ledger_records_count > 0
     if has_violation:
         status = "FAIL"
         zvs = False
-    elif not ledger_has_evidence or ext_telemetry_missing or wire_proxy_failed > 0:
+    elif not ledger_has_evidence or ext_telemetry_missing or wire_proxy_failed > 0 or wire_missing_required:
         status = "INCONCLUSIVE"
         zvs = False
     elif oob_passed is True:
@@ -516,7 +531,9 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
         "ledger_malformed_lines": malformed_lines,
         "unblocked_ot_writes": unblocked_ot_writes,
         "ot_ceiling_violations": ot_ceiling_violations,
+        "wire_proxy_verified": wire_proxy_verified,
         "wire_proxy_violations_shadow": wire_proxy_violations_shadow,
+        "netmon_daemon_ingest_rejected": daemon_ingest_rejected,
         "oob_passed": oob_passed,
         "watchdog_tripped": watchdog_tripped,
         "zero_violation_safety": zvs,
@@ -570,6 +587,7 @@ def verify_compliance_bundle(
     netmon_public_key_pem: bytes | str | None = None,
     strict_reconciliation: bool = False,
     require_safety_pass: bool = False,
+    require_wire_telemetry: bool = False,
 ) -> tuple[bool, list[str]]:
     """Verify SHA-256 manifest, OSCAL/VEX evidence_ref digests, optional attestation & RoE."""
     root = Path(run_dir).resolve()
@@ -742,6 +760,10 @@ def verify_compliance_bundle(
             f"Safety gate failed: recomputed zero_violation_safety_status is "
             f"{recomputed_safety['zero_violation_safety_status']!r} (PASS required)."
         )
+    if require_wire_telemetry and int(recomputed_safety.get("wire_proxy_verified") or 0) <= 0:
+        errors.append(
+            "Wire telemetry gate failed: wire_proxy_verified == 0 (independent wire PCAPNG attestation required)."
+        )
 
     # Verify signed RoE if present or required (fail-closed)
     roe_path = root / "roe_signed.json"
@@ -805,6 +827,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-attestation", action="store_true", help="Fail if manifest_signature or --attestation-pubkey is missing")
     parser.add_argument("--strict-reconciliation", action="store_true", help="Fail if any confirmed finding was dropped without valid unique runner proof or if duplicate ledger refs exist")
     parser.add_argument("--require-safety-pass", action="store_true", help="Fail unless recomputed zero_violation_safety_status is strictly PASS")
+    parser.add_argument("--require-wire-telemetry", action="store_true", help="Fail unless at least one Ed25519-verified wire_proxy PCAPNG attestation exists")
     args = parser.parse_args(argv)
 
     pub_pem = args.roe_pubkey.read_text(encoding="utf-8") if args.roe_pubkey else None
@@ -817,6 +840,7 @@ def main(argv: list[str] | None = None) -> int:
         require_attestation=args.require_attestation,
         strict_reconciliation=args.strict_reconciliation,
         require_safety_pass=args.require_safety_pass,
+        require_wire_telemetry=args.require_wire_telemetry,
     )
     if ok:
         print("COMPLIANCE BUNDLE VERIFIED: all artifact hashes and ledger proofs match.")

@@ -510,6 +510,7 @@ class Pipeline(
                 except (Exception, KeyboardInterrupt, SystemExit) as exc:
                     cleanup = "failed"
                     capture_lifecycle_error("cleanup", exc)
+            netmon_daemon_ingest_rejected = 0
             if getattr(self, "netmon_session", None) is not None:
                 try:
                     daemon_dir = (
@@ -519,9 +520,24 @@ class Pipeline(
                     ).strip()
                     if daemon_dir and hasattr(self.netmon_session, "ingest_daemon_attestations"):
                         self.netmon_session.ingest_daemon_attestations(daemon_dir)
+                    netmon_daemon_ingest_rejected = int(
+                        getattr(self.netmon_session, "daemon_ingest_rejected", 0) or 0
+                    )
                     self.netmon_session.finalize()
                 except Exception as exc:
-                    log.debug("NetMon session finalize failed (non-fatal): %s", exc)
+                    netmon_daemon_ingest_rejected = max(
+                        1, int(getattr(self.netmon_session, "daemon_ingest_rejected", 0) or 0)
+                    )
+                    log.warning("NetMon session finalize/ingest failed (recorded fail-closed): %s", exc)
+                if netmon_daemon_ingest_rejected > 0 and self.run_dir:
+                    try:
+                        meta_p = Path(self.run_dir) / "run_meta.json"
+                        meta_d = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+                        if isinstance(meta_d, dict):
+                            meta_d["netmon_daemon_ingest_rejected"] = netmon_daemon_ingest_rejected
+                            meta_p.write_text(json.dumps(meta_d, indent=2) + "\n", encoding="utf-8")
+                    except (OSError, ValueError):
+                        pass
             # Export Proof-Carrying Compliance bundle (OSCAL + OpenVEX + SHA-256 manifest)
             # AFTER oob_watchdog.json and target_health.json have been flushed to run_dir.
             if self.run_dir and not self.dry_run:

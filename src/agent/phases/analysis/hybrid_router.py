@@ -487,8 +487,13 @@ def is_phase4_fast_path_refuted(
             elif tool == "nuclei_scan" and valid_int_rc and rc == 0:
                 matches_val = payload.get("matches")
                 findings_val = payload.get("findings")
-                has_matches = bool(matches_val) or bool(findings_val)
-                if not has_matches:
+                explicit_empty_matches = isinstance(matches_val, list) and len(matches_val) == 0
+                explicit_empty_findings = isinstance(findings_val, list) and len(findings_val) == 0
+                has_any_hit = (
+                    (isinstance(matches_val, list) and len(matches_val) > 0)
+                    or (isinstance(findings_val, list) and len(findings_val) > 0)
+                )
+                if (explicit_empty_matches or explicit_empty_findings) and not has_any_hit:
                     has_clean_nuclei_zero_match = True
                 has_clean_probe = True
             elif tool in {"http_get", "http_request", "curl_headers"}:

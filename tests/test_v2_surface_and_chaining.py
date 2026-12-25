@@ -996,3 +996,10 @@ def test_ablation_b_known_cve_fast_path_pruning():
         failed,
         nuclei_ok,
     ) is False
+    # Missing structured matches/findings key in nuclei_scan must NOT be treated as 0-match refutation
+    nuclei_missing_key = [{"tool": "nuclei_scan", "result": json.dumps({"return_code": 0, "stdout": ""})}]
+    assert is_phase4_fast_path_refuted(
+        {"type": "known_cve", "service": "http", "cve_ids": ["CVE-2026-32721"], "details": "LuCI stored XSS in modal"},
+        failed,
+        nuclei_missing_key,
+    ) is False
