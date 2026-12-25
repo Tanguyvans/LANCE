@@ -15,7 +15,10 @@ from src.agent.phases.verification.contract import (
     unconfirmed_with_diagnostics,
 )
 from src.agent.phases.verification.evidence import _exploit_relpath, _tool_records_for_vuln
-from src.agent.exploit_evidence import synthesize_exploit_result
+from src.agent.exploit_evidence import (
+    collect_host_http_baseline_digests,
+    synthesize_exploit_result,
+)
 from src.agent.tools.outcomes import tool_execution_failed
 
 
@@ -150,8 +153,20 @@ def _verify_candidate(run, vuln, tools):
         except Exception as exc:
             error = exc
         observation = _observation(raw, error, tool=name)
+        _host_baselines = (
+            collect_host_http_baseline_digests(
+                run.run_dir,
+                str(vuln.get("device_ip") or ""),
+                vuln.get("port") if isinstance(vuln.get("port"), int) else None,
+            )
+            if str(vuln.get("service") or "").strip().lower() in {"http", "https", "web", ""}
+            else None
+        )
         verdict = synthesize_exploit_result(
-            vuln, _tool_records_for_vuln(run.run_dir, identifier), compact=False,
+            vuln,
+            _tool_records_for_vuln(run.run_dir, identifier),
+            compact=False,
+            extra_baseline_digests=_host_baselines,
         )
         alternative = (
             not host_rate_limited_on_entry
@@ -222,7 +237,21 @@ def verify(run, config, stream_callback=None):
         run.tracker.start_phase(f"rules_verify_{identifier}")
         try:
             _verify_candidate(run, vuln, tools)
-            result = synthesize_exploit_result(vuln, _tool_records_for_vuln(run.run_dir, identifier), compact=False)
+            _host_baselines = (
+                collect_host_http_baseline_digests(
+                    run.run_dir,
+                    str(vuln.get("device_ip") or ""),
+                    vuln.get("port") if isinstance(vuln.get("port"), int) else None,
+                )
+                if str(vuln.get("service") or "").strip().lower() in {"http", "https", "web", ""}
+                else None
+            )
+            result = synthesize_exploit_result(
+                vuln,
+                _tool_records_for_vuln(run.run_dir, identifier),
+                compact=False,
+                extra_baseline_digests=_host_baselines,
+            )
             if unconfirmed_with_diagnostics(run, identifier, result):
                 run._phase4_execution_status = "executed_with_worker_errors"
         finally:

@@ -1638,6 +1638,8 @@ def _extract_api_exec(entries: list[dict], device: dict, svc_name: str) -> list[
     for entry in entries:
         if entry["tool"] != "curl_headers":
             continue
+        if entry.get("http_response_class") == "catch_all_fallback":
+            continue
         url = entry.get("kwargs", {}).get("url", "")
         if "/api/exec" not in url:
             continue
@@ -1664,6 +1666,8 @@ def _extract_web_upload_endpoint(entries: list[dict], device: dict, svc_name: st
         return []
     for entry in entries:
         if entry["tool"] != "curl_headers":
+            continue
+        if entry.get("http_response_class") == "catch_all_fallback":
             continue
         url = entry.get("kwargs", {}).get("url", "")
         if "/upload" not in url:

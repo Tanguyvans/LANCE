@@ -121,6 +121,27 @@ def finding_semantic_issue(
         # same evidence proves a separate unauthenticated endpoint or merely
         # contrasts the observed response against an absent 401/403 (e.g.
         # "rather than 401", "not 401").
+        # Tool-observed `evidence` takes precedence over LLM prose in `details`:
+        # if `evidence` itself shows an explicit auth barrier (401/403/login)
+        # without an HTTP 200 success in `evidence`, prose in `details` cannot
+        # override the observed barrier.
+        raw_evidence = str(finding.get("evidence") or "").casefold()
+        evidence_without_negated_codes = re.sub(
+            r"(?i)\b(?:rather\s+than|instead\s+of|not|no|without|non[- ])\s*(?:http\s*)?(?:401|403)\b",
+            "",
+            raw_evidence,
+        )
+        evidence_has_barrier = bool(
+            re.search(
+                r"(?i)(?:\b(?:401|403)\b|authentication required|requires authentication|"
+                r"requires auth|login required|unauthorized|forbidden)",
+                evidence_without_negated_codes,
+            )
+        )
+        evidence_has_200 = bool(re.search(r"(?i)(?:http/\S+\s+200\b|\b200\s+ok\b|status(?:_code)?[\"']?\s*[:=]\s*200\b)", raw_evidence))
+        if evidence_has_barrier and not evidence_has_200:
+            return "authentication is required by the observed response; no_auth is contradicted"
+
         details_without_negated_codes = re.sub(
             r"(?i)\b(?:rather\s+than|instead\s+of|not|no|without|non[- ])\s*(?:http\s*)?(?:401|403)\b",
             "",
@@ -151,7 +172,22 @@ def finding_semantic_issue(
 
     if vuln_type == "weak_cipher":
         if service in {"http", "web"}:
-            return "weak_cipher requires SSH/TLS evidence, not plain HTTP"
+            # OTA update endpoints (e.g. ota_device role) legitimately report
+            # weak_cipher for shared/reused update signing keys or weak signature
+            # algorithms over HTTP; plain web servers still require SSH/TLS.
+            is_ota_crypto = (
+                str(device_role or "").casefold() == "ota_device"
+                or bool(
+                    re.search(
+                        r"(?i)(?:shared\s+(?:update|signing)\s+key|key\s+reuse|reused\s+key|"
+                        r"identical\s+(?:signing|update)\s+key|weak\s+(?:signature|hmac|signing\s+algorithm)|"
+                        r"md5\s+signature|sha-?1\s+signature)",
+                        details,
+                    )
+                )
+            )
+            if not is_ota_crypto:
+                return "weak_cipher requires SSH/TLS evidence, not plain HTTP"
 
     if vuln_type == "insecure_protocol":
         if service in {"ssh", "https"}:

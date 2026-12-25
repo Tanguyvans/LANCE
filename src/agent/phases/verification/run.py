@@ -24,6 +24,7 @@ from src.agent.phases.verification.evidence import (
     verification_attempted,
 )
 from src.agent.core import runtime
+from src.agent.exploit_evidence import collect_host_http_baseline_digests
 from src.agent.report_evidence import verification_state
 from src.agent.core.executor import EvidenceWriteError, check_execution_limits
 from src.agent.cost_tracker import BudgetExceeded
@@ -438,9 +439,16 @@ class VerificationPhase:
                         })
                     else:
                         try:
+                            _host_baselines = (
+                                collect_host_http_baseline_digests(self.run_dir, device_ip, port)
+                                if service in {"http", "https", "web", ""}
+                                else None
+                            )
                             _rules_verify_candidate(self, vuln, tools_by_name)
                             fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
-                            fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
+                            fp_verdict = runtime._synthesize_exploit_result(
+                                vuln, fp_records, compact=False, extra_baseline_digests=_host_baselines
+                            )
                             fp_had_err = vuln_id in self._phase4_execution_errors
                             fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
                             fp_conclusive = (not fp_had_err) and is_phase4_fast_path_conclusive_type(vuln_type)
@@ -506,7 +514,9 @@ class VerificationPhase:
                                     template_id=",".join(valid_cves[:5]),
                                 )
                                 fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
-                                fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
+                                fp_verdict = runtime._synthesize_exploit_result(
+                                    vuln, fp_records, compact=False, extra_baseline_digests=_host_baselines
+                                )
                                 fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
                                 if not fp_confirmed:
                                     fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
@@ -650,11 +660,12 @@ class VerificationPhase:
                                 if len(ssh_tested_pairs) >= 2 and remaining_pairs and ssh_stop_reason == "throttled":
                                     ssh_partial_fast_path_remaining = remaining_pairs
                                 fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
-                                fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
+                                fp_verdict = runtime._synthesize_exploit_result(
+                                    vuln, fp_records, compact=False, extra_baseline_digests=_host_baselines
+                                )
                                 fp_confirmed = str(fp_verdict.get("status") or "").upper() == "EXPLOITED"
                                 if not fp_confirmed:
                                     fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
-                                fp_refuted = is_phase4_fast_path_refuted(vuln, fp_verdict, fp_records)
 
                             if fp_confirmed or fp_conclusive or fp_refuted:
                                 if is_ssh_default_creds and ssh_clean_auth_denial_only:
@@ -943,8 +954,13 @@ class VerificationPhase:
                             # save. Preserve the observed tool evidence rather
                             # than leaving Phase 4 without a per-vuln artifact.
                             records = _tool_records_for_vuln(self.run_dir, vuln_id)
+                            _dl_baselines = (
+                                collect_host_http_baseline_digests(self.run_dir, device_ip, port)
+                                if service in {"http", "https", "web", ""}
+                                else None
+                            )
                             result = runtime._synthesize_exploit_result(
-                                vuln, records, result_text, compact=False
+                                vuln, records, result_text, compact=False, extra_baseline_digests=_dl_baselines
                             )
                             deliverable_path.parent.mkdir(parents=True, exist_ok=True)
                             deliverable_path.write_text(
@@ -1445,7 +1461,22 @@ class VerificationPhase:
         """Return one entry from fresh traces; model-file/metadata args are ignored."""
         # The model file is retained as a raw artifact only; it is never read
         # as a verdict. Fresh tool traces are the sole source of this entry.
-        semantic_result = runtime._synthesize_exploit_result(vuln, tool_records or [], compact=self._uses_compact_local_moe())
+        _v_svc = str(vuln.get("service") or "").strip().lower()
+        _v_baselines = (
+            collect_host_http_baseline_digests(
+                getattr(self, "run_dir", None),
+                str(vuln.get("device_ip") or ""),
+                vuln.get("port") if isinstance(vuln.get("port"), int) else None,
+            )
+            if _v_svc in {"http", "https", "web", ""}
+            else None
+        )
+        semantic_result = runtime._synthesize_exploit_result(
+            vuln,
+            tool_records or [],
+            compact=self._uses_compact_local_moe(),
+            extra_baseline_digests=_v_baselines,
+        )
         semantic_status = str(semantic_result.get("status", "ERROR")).upper()
         # Tool traces are authoritative for every model verdict, not only a
         # model-positive one.  This prevents a stale FAILED/ERROR generated by

@@ -37,9 +37,9 @@ def capture_context(
                                if node.get("ip") and node.get("id")}
     except Exception as exc:
         log.debug("Attack surface snapshot unavailable: %s", exc)
-    # Only public identity fields are consumed by aggregation/extract_findings.
+    # Only public identity and observed open-port fields are consumed by aggregation/extract_findings.
     nodes = [
-        {key: deepcopy(node[key]) for key in ("id", "ip", "role", "type") if key in node}
+        {key: deepcopy(node[key]) for key in ("id", "ip", "role", "type", "services", "ports") if key in node}
         if isinstance(node, dict) else deepcopy(node)
         for node in nodes
     ]

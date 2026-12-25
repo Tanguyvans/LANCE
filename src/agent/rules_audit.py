@@ -44,7 +44,10 @@ def _read(run_dir: Path, name: str) -> dict:
 
 def device_results(run_dir: Path) -> dict:
     """Confirm findings from the shared evidence evaluator, never report labels."""
-    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.exploit_evidence import (
+        collect_host_http_baseline_digests,
+        synthesize_exploit_result,
+    )
     from src.agent.phases.verification.evidence import _tool_records_for_vuln
 
     topology = public_topology(_read(run_dir, "audit_topology.json"))
@@ -77,7 +80,21 @@ def device_results(run_dir: Path) -> dict:
             finding["verification"] = "not_run"
             if candidate.get("id") in tested:
                 test = tested[candidate["id"]]
-                result = synthesize_exploit_result(candidate, _tool_records_for_vuln(run_dir, candidate["id"]), compact=False)
+                _host_baselines = (
+                    collect_host_http_baseline_digests(
+                        run_dir,
+                        str(candidate.get("device_ip") or ""),
+                        candidate.get("port") if isinstance(candidate.get("port"), int) else None,
+                    )
+                    if str(candidate.get("service") or "").strip().lower() in {"http", "https", "web", ""}
+                    else None
+                )
+                result = synthesize_exploit_result(
+                    candidate,
+                    _tool_records_for_vuln(run_dir, candidate["id"]),
+                    compact=False,
+                    extra_baseline_digests=_host_baselines,
+                )
                 finding["verification"] = {"EXPLOITED": "confirmed", "FAILED": "not_confirmed"}.get(result.get("status"), "error")
                 finding["evidence"] = result.get("evidence", "")
                 diagnostics = [{key: item[key] for key in ("stage", "kind", "reason", "exception_type") if key in item}

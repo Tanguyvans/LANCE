@@ -311,6 +311,35 @@ def normalize_candidates(context: AggregationContext, inputs: AggregationInputs)
                 ),
             )
 
+    device_id_to_ip: dict[str, str] = {}
+    open_ports_by_ip: dict[str, set[int]] = {}
+    for node in context.surface_nodes:
+        if not isinstance(node, dict):
+            continue
+        nid = str(node.get("id") or "").strip()
+        nip = str(node.get("ip") or "").strip()
+        if nid and nip:
+            device_id_to_ip[nid] = nip
+        if nip:
+            ports_set: set[int] = set()
+            for svc in node.get("services") or []:
+                if isinstance(svc, dict) and svc.get("port") is not None:
+                    try:
+                        p_int = int(svc["port"])
+                        if p_int > 0:
+                            ports_set.add(p_int)
+                    except (TypeError, ValueError):
+                        pass
+            for raw_p in node.get("ports") or []:
+                try:
+                    p_int = int(raw_p)
+                    if p_int > 0:
+                        ports_set.add(p_int)
+                except (TypeError, ValueError):
+                    pass
+            if ports_set:
+                open_ports_by_ip[nip] = ports_set
+
     for finding in all_vulns:
         _sanitize_suggested_tools(finding, catalog_names=catalog_tool_names)
         finding["type"] = canonicalize(finding.get("type", ""))
@@ -329,9 +358,25 @@ def normalize_candidates(context: AggregationContext, inputs: AggregationInputs)
         source_kind = str(finding.get("_source_kind") or record.get("source_kind") or "")
         device_id = str(finding.get("device_id") or "")
         device_role = surface_roles.get(device_id, "")
-        if not str(finding.get("device_ip") or finding.get("device_id") or "").strip():
+        if not str(finding.get("device_ip") or "").strip() and device_id in device_id_to_ip:
+            finding["device_ip"] = device_id_to_ip[device_id]
+        target_ip = str(finding.get("device_ip") or "").strip()
+        if not target_ip:
             record["decision"] = "excluded_from_canonical"
-            record["decision_reason"] = "finding lacks a target device and is not testable"
+            record["decision_reason"] = "finding lacks a target device_ip and is not testable"
+            continue
+        f_port = finding.get("port")
+        if (
+            isinstance(f_port, int)
+            and f_port > 0
+            and target_ip in open_ports_by_ip
+            and f_port not in open_ports_by_ip[target_ip]
+            and not source_kind.startswith(("scanner", "pivot", "pki"))
+        ):
+            record["decision"] = "excluded_from_canonical"
+            record["decision_reason"] = (
+                f"claimed port {f_port} is not in the observed open ports for {target_ip}"
+            )
             continue
         semantic_issue = finding_semantic_issue(
             finding,
@@ -376,13 +421,17 @@ def normalize_candidates(context: AggregationContext, inputs: AggregationInputs)
             record["decision"] = "excluded_from_canonical"
             record["decision_reason"] = finding["_cve_structural_issue"]
             continue
-        # Compatibility is a scoring attribute, not an admission gate:
-        # an unverified but well-formed CVE remains schedulable for Phase
-        # 4, while a claim proven incompatible is excluded explicitly.
-        if vuln_type == "known_cve" and finding.get("cve_claim_status") == "incompatible":
+        cve_status = str(finding.get("cve_claim_status") or "")
+        if vuln_type == "known_cve" and cve_status == "incompatible":
             record["decision"] = "excluded_from_canonical"
             record["decision_reason"] = (
                 "CVE claim is explicitly incompatible according to the archived cve_search result"
+            )
+            continue
+        if vuln_type == "known_cve" and cve_status in {"uncertain", "unreviewed_catalog"}:
+            record["decision"] = "excluded_from_canonical"
+            record["decision_reason"] = (
+                f"CVE claim status is {cve_status!r} and lacks verified banner/catalog support"
             )
             continue
         eligible.append(finding)

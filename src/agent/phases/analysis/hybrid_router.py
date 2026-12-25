@@ -493,7 +493,23 @@ def is_phase4_fast_path_refuted(
                     (isinstance(matches_val, list) and len(matches_val) > 0)
                     or (isinstance(findings_val, list) and len(findings_val) > 0)
                 )
-                if (explicit_empty_matches or explicit_empty_findings) and not has_any_hit:
+                rec_args = rec.get("args") if isinstance(rec.get("args"), Mapping) else {}
+                has_template_selector = bool(
+                    str(rec_args.get("template_id") or "").strip()
+                    or str(rec_args.get("tags") or "").strip()
+                    or str(rec_args.get("templates") or "").strip()
+                )
+                stdout_str = str(payload.get("stdout") or "").strip()
+                stderr_low = str(payload.get("stderr") or "").casefold()
+                cli_clean_zero_match = (
+                    has_template_selector
+                    and stdout_str == ""
+                    and not any(
+                        bad in stderr_low
+                        for bad in ("no templates provided", "could not find", "error", "fatal")
+                    )
+                )
+                if ((explicit_empty_matches or explicit_empty_findings) and not has_any_hit) or cli_clean_zero_match:
                     has_clean_nuclei_zero_match = True
                 has_clean_probe = True
             elif tool in {"http_get", "http_request", "curl_headers"}:
@@ -520,6 +536,18 @@ def is_phase4_fast_path_refuted(
             )
             if not active_http_cve:
                 return True
+        # Unanchored non-scoring speculative CVE hypotheses that already had clean
+        # deterministic probes without any active exploit class do not warrant LLM escalation.
+        cve_claim_status = str(vuln.get("cve_claim_status") or "").strip().lower()
+        if (
+            cve_claim_status in {"unverified", "uncertain", "unreviewed_catalog", "conditional"}
+            and vuln.get("accepted_for_scoring") is False
+            and not _re.search(
+                r"\b(?:traversal|file\s+read|lfi|rce|remote\s+code|command\s+execution|command\s+injection|ssrf|sql\s+injection)\b",
+                details_blob,
+            )
+        ):
+            return True
         return False
 
     ssh_rejected_pairs: set[tuple[str, str]] = set()
