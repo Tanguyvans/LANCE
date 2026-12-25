@@ -874,8 +874,12 @@ def _check_read_only_host_policy(
     allowlist_ips: set[str] = set()
     for key in ("ot_write_allowlist", "iomt_write_allowlist"):
         for entry in ctx.get(key) or []:
-            if isinstance(entry, dict) and entry.get("host"):
-                allowlist_ips.add(str(entry["host"]).strip())
+            if not isinstance(entry, dict):
+                continue
+            for field in ("ip", "host"):
+                val = entry.get(field)
+                if val:
+                    allowlist_ips.add(str(val).strip())
     for ip in target_ips:
         if ip in allowlist_ips:
             continue

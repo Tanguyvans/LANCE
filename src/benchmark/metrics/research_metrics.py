@@ -797,10 +797,39 @@ def compute_chaining_and_efficiency_metrics(
         out_tok = meta.get("output_tokens") or meta.get("completion_tokens") or 0
         total_tokens = int(in_tok) + int(out_tok) if (in_tok or out_tok) else None
 
-    p3_total = int(p3.get("total_candidates") or 0)
-    p3_det = int(p3.get("deterministic_count") or 0)
-    p4_total = int(p4.get("total_candidates") or 0)
-    p4_det = int(p4.get("deterministic_count") or 0)
+    p3_det = int(
+        p3.get("fast_path_count")
+        if p3.get("fast_path_count") is not None
+        else (p3.get("deterministic_count") or 0)
+    )
+    p3_llm = int(
+        p3.get("deep_path_count")
+        if p3.get("deep_path_count") is not None
+        else (p3.get("llm_count") or 0)
+    )
+    p3_total = int(
+        p3.get("total_devices")
+        if p3.get("total_devices") is not None
+        else (p3.get("total_candidates") or (p3_det + p3_llm))
+    )
+
+    p4_fast_keys = ("fast_path_confirmed", "fast_path_conclusive", "fast_path_refuted")
+    if any(p4.get(k) is not None for k in p4_fast_keys):
+        p4_det = sum(int(p4.get(k) or 0) for k in p4_fast_keys)
+    else:
+        p4_det = int(p4.get("deterministic_count") or 0)
+
+    p4_deep_keys = ("deep_path_escalated", "deep_path_paced")
+    if any(p4.get(k) is not None for k in p4_deep_keys):
+        p4_llm = sum(int(p4.get(k) or 0) for k in p4_deep_keys)
+    else:
+        p4_llm = int(p4.get("llm_count") or 0)
+
+    p4_total = int(
+        p4.get("total_candidates")
+        if p4.get("total_candidates") is not None
+        else (p4_det + p4_llm)
+    )
     total_routed = p3_total + p4_total
     det_share = round((p3_det + p4_det) / total_routed, 4) if total_routed > 0 else None
 
@@ -820,10 +849,10 @@ def compute_chaining_and_efficiency_metrics(
         "artifact_store_count": artifact_count,
         "artifacts_extracted_count": artifact_count,
         "phase3_deterministic_count": p3_det,
-        "phase3_llm_count": int(p3.get("llm_count") or 0),
+        "phase3_llm_count": p3_llm,
         "phase3_llm_devices_saved_pct": p3.get("llm_devices_saved_pct"),
         "phase4_deterministic_count": p4_det,
-        "phase4_llm_count": int(p4.get("llm_count") or 0),
+        "phase4_llm_count": p4_llm,
         "phase4_llm_candidates_saved_pct": p4.get("llm_candidates_saved_pct"),
         "deterministic_routing_share": det_share,
         "total_tokens": total_tokens,

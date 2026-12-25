@@ -71,6 +71,123 @@ def _normalize_credential_service(value: object) -> object:
     return value
 
 
+def _build_corroborated_pivot_chains(
+    transitions: list[dict],
+    ip_to_id: dict[str, str],
+    pivot_finding_by_ip: dict[str, dict] | None = None,
+    *,
+    max_depth: int = 12,
+    max_chains: int = 64,
+) -> list[dict]:
+    """Reconstruct maximal cycle-free transitive chains from corroborated transitions.
+
+    Every edge in each emitted chain comes strictly from an executor-corroborated
+    origin-aware transition. Emitting maximal paths lets multi-hop chains of
+    length >= 3 be represented alongside 2-hop pivots without fabricating edges.
+    """
+    pivot_finding_by_ip = pivot_finding_by_ip or {}
+    edges_by_pair: dict[tuple[str, str], dict] = {}
+    adj: dict[str, list[str]] = {}
+    in_degree: dict[str, int] = {}
+
+    for tr in transitions or []:
+        if not isinstance(tr, dict):
+            continue
+        src_ip = str(tr.get("source_ip") or "").strip()
+        tgt_ip = str(tr.get("target_ip") or "").strip()
+        if not src_ip or not tgt_ip or src_ip == tgt_ip:
+            continue
+        pair = (src_ip, tgt_ip)
+        if pair in edges_by_pair:
+            continue
+        edges_by_pair[pair] = tr
+        adj.setdefault(src_ip, []).append(tgt_ip)
+        in_degree.setdefault(src_ip, 0)
+        in_degree[tgt_ip] = in_degree.get(tgt_ip, 0) + 1
+
+    if not edges_by_pair:
+        return []
+
+    paths: list[list[str]] = []
+    seen_paths: set[tuple[str, ...]] = set()
+    covered_edges: set[tuple[str, str]] = set()
+
+    def _dfs(path: list[str], visited: set[str]) -> None:
+        if len(paths) >= max_chains:
+            return
+        cur = path[-1]
+        next_hops = [n for n in adj.get(cur, []) if n not in visited]
+        if not next_hops or len(path) >= max_depth:
+            if len(path) >= 2:
+                key = tuple(path)
+                if key not in seen_paths:
+                    seen_paths.add(key)
+                    paths.append(list(path))
+                    for a, b in zip(path, path[1:]):
+                        covered_edges.add((a, b))
+            return
+        for nxt in next_hops:
+            if len(paths) >= max_chains:
+                break
+            visited.add(nxt)
+            path.append(nxt)
+            _dfs(path, visited)
+            path.pop()
+            visited.remove(nxt)
+
+    # Start from all source roots (in-degree == 0), then cover any cycle-only edges.
+    roots = [node for node in adj if in_degree.get(node, 0) == 0]
+    for root in roots:
+        if len(paths) >= max_chains:
+            break
+        _dfs([root], {root})
+
+    for src_ip, tgt_ip in edges_by_pair:
+        if len(paths) >= max_chains:
+            break
+        if (src_ip, tgt_ip) not in covered_edges:
+            _dfs([src_ip, tgt_ip], {src_ip, tgt_ip})
+
+    chains: list[dict] = []
+    for idx, path in enumerate(paths, start=1):
+        hops: list[dict] = []
+        for hop_pos, ip in enumerate(path):
+            is_first = hop_pos == 0
+            is_last = hop_pos == len(path) - 1
+            nxt_ip = None if is_last else path[hop_pos + 1]
+            prev_edge = None if is_first else edges_by_pair.get((path[hop_pos - 1], ip), {})
+            next_edge = None if is_last else edges_by_pair.get((ip, nxt_ip), {})
+            if is_first:
+                access_method = "observed_authenticated_access"
+            else:
+                proto = str((prev_edge or {}).get("protocol") or "ssh")
+                access_method = f"ssh_exec:pivot:{proto}"
+            if is_last:
+                output_summary = str(
+                    (pivot_finding_by_ip.get(ip) or {}).get("description")
+                    or "Corroborated pivot access"
+                )
+            else:
+                nxt_proto = str((next_edge or {}).get("protocol") or "ssh")
+                output_summary = f"Pivoted via {nxt_proto} to {nxt_ip}"
+            hops.append({
+                "hop_index": hop_pos + 1,
+                "device_id": ip_to_id.get(ip, ip),
+                "device_ip": ip,
+                "access_method": access_method,
+                "commands_run": [],
+                "output_summary": output_summary,
+                "pivot_to": nxt_ip,
+            })
+        final_ip = path[-1]
+        chains.append({
+            "id": f"pivot-chain-{idx}",
+            "hops": hops,
+            "crown_jewel_reached": ip_to_id.get(final_ip, final_ip),
+        })
+    return chains
+
+
 class IntrusionPhase:
     """Phase operations using the shared run state; no independent lifecycle."""
 
@@ -159,36 +276,13 @@ class IntrusionPhase:
         data["summary"]["devices_compromised"] = len(devices)
         transitions = observations.get("transitions") or []
         if transitions:
-            chains = []
-            for idx, tr in enumerate(transitions, start=1):
-                src_ip = str(tr["source_ip"])
-                tgt_ip = str(tr["target_ip"])
-                chains.append({
-                    "id": f"pivot-chain-{idx}",
-                    "hops": [
-                        {
-                            "hop_index": 1,
-                            "device_id": ip_to_id.get(src_ip, src_ip),
-                            "device_ip": src_ip,
-                            "access_method": "observed_authenticated_access",
-                            "commands_run": [],
-                            "output_summary": f"Pivoted via {tr.get('protocol', 'ssh')} to {tgt_ip}",
-                            "pivot_to": tgt_ip,
-                        },
-                        {
-                            "hop_index": 2,
-                            "device_id": ip_to_id.get(tgt_ip, tgt_ip),
-                            "device_ip": tgt_ip,
-                            "access_method": f"ssh_exec:pivot:{tr.get('protocol', 'ssh')}",
-                            "commands_run": [],
-                            "output_summary": str((pivot_finding_by_ip.get(tgt_ip) or {}).get("description") or "Corroborated pivot access"),
-                            "pivot_to": None,
-                        },
-                    ],
-                    "crown_jewel_reached": ip_to_id.get(tgt_ip, tgt_ip),
-                })
+            chains = _build_corroborated_pivot_chains(
+                transitions, ip_to_id, pivot_finding_by_ip
+            )
             data["chains"] = chains
-            data["summary"]["total_hops"] = len(transitions)
+            data["summary"]["total_hops"] = sum(
+                max(0, len(c.get("hops", [])) - 1) for c in chains
+            ) or len(transitions)
         data["assessment"] = {
             "status": "recorded", "source": "tool_calls.jsonl",
             "objectives_status": "not_certified",
@@ -598,17 +692,58 @@ class IntrusionPhase:
                             })
                             allowed_credentials.add((user, password))
 
-        devices = list(compromised.values())
         chains: list[dict] = []
-        # Keep individually observed accesses. Graph hints are plans, not
-        # evidence that one access originated from another compromised host.
+        # Reconstruct corroborated multi-hop pivot accesses and transitive chains
+        # directly from runner-executed tool ledger records (never from plan hints).
+        if log_path.exists():
+            try:
+                from src.agent.phases.intrusion.pivot_evidence import extract_corroborated_pivot_observations
+                ledger_records = []
+                for line in log_path.read_text(encoding="utf-8").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        ledger_records.append(json.loads(line))
+                    except Exception:
+                        continue
+                pivot_obs = extract_corroborated_pivot_observations(ledger_records)
+                pivot_finding_by_ip = {
+                    str(f["device_ip"]): f
+                    for f in pivot_obs.get("findings") or []
+                    if isinstance(f, dict) and f.get("device_ip")
+                }
+                for acc in pivot_obs.get("accesses") or []:
+                    pip = str(acc.get("device_ip") or "").strip()
+                    if not pip:
+                        continue
+                    attempted.add(pip)
+                    if pip not in compromised:
+                        pfind = pivot_finding_by_ip.get(pip)
+                        compromised[pip] = {
+                            "device_id": ip_to_id.get(pip, pip),
+                            "device_ip": pip,
+                            "access_method": f"ssh_exec:pivot:{acc.get('service', 'ssh')}",
+                            "access_via": str(acc.get("origin_ip") or "lateral_movement"),
+                            "data_exfiltrated": str((pfind or {}).get("evidence") or "")[:500],
+                            "credentials_found": [],
+                            "evidence_refs": list(acc.get("evidence_refs") or []),
+                        }
+                chains = _build_corroborated_pivot_chains(
+                    pivot_obs.get("edges") or [], ip_to_id, pivot_finding_by_ip
+                )
+            except Exception:
+                pass
+
+        devices = list(compromised.values())
 
         return {
             "summary": {
                 "devices_compromised": len(devices),
                 "devices_attempted": len(attempted | set(compromised)),
                 "credentials_harvested": len(creds),
-                "crown_jewels_reached": [],
+                "crown_jewels_reached": [
+                    c["crown_jewel_reached"] for c in chains if c.get("crown_jewel_reached")
+                ],
                 "total_hops": sum(
                     max(0, len(chain.get("hops", [])) - 1)
                     for chain in chains

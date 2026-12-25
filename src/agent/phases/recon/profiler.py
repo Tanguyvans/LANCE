@@ -20,10 +20,13 @@ UNKNOWN_HOST = "UNKNOWN_HOST"
 _IOMT_PORTS = frozenset({104, 4242, 11112, 2575})
 _IOMT_SERVICES = frozenset({
     "dicom", "hl7", "hl7-mllp", "mllp", "fhir", "orthanc", "pacs", "vrml-multi-use",
+    "biomed", "iomt",
 })
 _IOMT_VENDORS = (
     "orthanc", "dcm4chee", "hapi fhir", "philips", "ge healthcare",
     "drager", "mindray", "baxter", "welch allyn",
+    "biomed", "biomedical", "patient-monitor", "patient_monitor",
+    "iomt", "infusion-pump", "infusion_pump", "medical-device",
 )
 
 _OT_PORTS = frozenset({502, 5020, 1502, 102, 44818, 20000, 2404, 47808, 4840, 1911, 4911})

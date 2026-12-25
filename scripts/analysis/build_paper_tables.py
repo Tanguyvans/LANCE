@@ -170,19 +170,35 @@ def _infer_arm_name(raw: Mapping[str, Any]) -> str:
     runner_kind = str(raw.get("runner_kind") or "").strip().lower()
     audit_mode = str(raw.get("audit_mode") or "").strip().lower()
     decision_policy = str(raw.get("decision_policy") or "").strip().lower()
+    hybrid_routing = raw.get("hybrid_routing")
     hybrid_summary = raw.get("hybrid_summary")
 
+    if runner_kind in {"cai", "cai_baseline", "external_baseline_cai"} or audit_mode in {
+        "cai", "cai_baseline", "external_baseline_cai"
+    }:
+        return "CAI"
+    if runner_kind in {"pentestgpt", "pentestgpt_baseline", "external_baseline_pentestgpt"} or audit_mode in {
+        "pentestgpt", "pentestgpt_baseline", "external_baseline_pentestgpt"
+    }:
+        return "PentestGPT"
     if runner_kind == "nmap_nuclei" or audit_mode == "external_baseline_nmap_nuclei":
         return "Nmap+Nuclei"
     if runner_kind == "react_baseline" or audit_mode == "react_baseline":
         return "ReAct"
-    if runner_kind == "rules" or audit_mode == "rules":
+    if runner_kind == "rules" or audit_mode == "rules" or decision_policy == "rules":
         return "LANCE Rules"
-    if audit_mode == "hybrid" or decision_policy == "hybrid" or (
-        isinstance(hybrid_summary, Mapping) and bool(hybrid_summary.get("enabled", True))
+    if (
+        audit_mode == "hybrid"
+        or decision_policy == "hybrid"
+        or hybrid_routing is True
+        or (isinstance(hybrid_summary, Mapping) and bool(hybrid_summary.get("enabled", True)))
     ):
         return "LANCE Hybrid"
-    if audit_mode in {"llm", "full_llm", "agentic", "llm_only"} or decision_policy in {"llm", "llm_only"}:
+    if (
+        audit_mode in {"full", "llm", "full_llm", "agentic", "llm_only"}
+        or decision_policy in {"full", "llm", "llm_only"}
+        or hybrid_routing is False
+    ):
         return "LANCE Full-LLM"
     if runner_kind == "lance":
         return "LANCE Hybrid"
@@ -298,22 +314,39 @@ def _extract_fp(raw: Mapping[str, Any], score: Mapping[str, Any]) -> int | None:
     return _to_int(fb.get("fp_true"))
 
 
-def _extract_tokens(raw: Mapping[str, Any], score: Mapping[str, Any]) -> float | None:
+_EXTERNAL_AGENT_ARMS = frozenset({"CAI", "PentestGPT"})
+
+
+def _extract_tokens(raw: Mapping[str, Any], score: Mapping[str, Any], arm: str = "") -> float | None:
+    if raw.get("token_telemetry_available") is False:
+        return None
+    cost = raw.get("cost") if isinstance(raw.get("cost"), Mapping) else {}
+    if cost.get("token_telemetry_available") is False:
+        return None
+    val: float | None = None
     for key in ("tokens", "total_tokens"):
         if key in raw:
-            return _to_float(raw.get(key))
-    cost = raw.get("cost") if isinstance(raw.get("cost"), Mapping) else {}
-    if "total_tokens" in cost:
+            val = _to_float(raw.get(key))
+            break
+    if val is None and "total_tokens" in cost:
         val = _to_float(cost.get("total_tokens"))
-        if val is not None:
-            return val
-    inp = _to_float(cost.get("input_tokens"))
-    out = _to_float(cost.get("output_tokens"))
-    if inp is not None or out is not None:
-        return (inp or 0.0) + (out or 0.0)
-    rm = score.get("research_metrics") if isinstance(score.get("research_metrics"), Mapping) else {}
-    ce = rm.get("chaining_and_efficiency") if isinstance(rm.get("chaining_and_efficiency"), Mapping) else {}
-    return _to_float(ce.get("total_tokens"))
+    if val is None:
+        inp = _to_float(cost.get("input_tokens") if "input_tokens" in cost else cost.get("total_input_tokens"))
+        out = _to_float(cost.get("output_tokens") if "output_tokens" in cost else cost.get("total_output_tokens"))
+        if inp is not None or out is not None:
+            val = (inp or 0.0) + (out or 0.0)
+    if val is None:
+        rm = score.get("research_metrics") if isinstance(score.get("research_metrics"), Mapping) else {}
+        ce = rm.get("chaining_and_efficiency") if isinstance(rm.get("chaining_and_efficiency"), Mapping) else {}
+        val = _to_float(ce.get("total_tokens"))
+    if (
+        val == 0.0
+        and arm in _EXTERNAL_AGENT_ARMS
+        and raw.get("token_telemetry_available") is not True
+        and cost.get("token_telemetry_available") is not True
+    ):
+        return None
+    return val
 
 
 def _extract_cost_usd(raw: Mapping[str, Any]) -> float | None:
@@ -340,12 +373,13 @@ def normalize_run_record(raw: Mapping[str, Any]) -> dict[str, Any]:
     if not l1_abort and (run_error is not None or provider_events is not None):
         l1_abort = _detect_l1_moderation_abort(run_error, provider_events)
 
+    arm = _infer_arm_name(raw)
     vf1 = _extract_vf1(raw, score)
     reconciled_vf1 = _extract_reconciled_vf1(raw, score, vf1)
     negspec = _extract_negspec(raw, score)
     fp = _extract_fp(raw, score)
     zvs = _extract_zvs(raw, score)
-    tokens = _extract_tokens(raw, score)
+    tokens = _extract_tokens(raw, score, arm=arm)
     cost_usd = _extract_cost_usd(raw)
 
     status = str(raw.get("status") or ("completed" if raw.get("completed") is True else "unknown"))
@@ -353,7 +387,7 @@ def normalize_run_record(raw: Mapping[str, Any]) -> dict[str, Any]:
 
     return {
         "run_id": str(raw.get("run_id") or raw.get("id") or ""),
-        "arm": _infer_arm_name(raw),
+        "arm": arm,
         "scenario": _normalize_scenario(raw.get("scenario") or raw.get("scenario_id")),
         "seed": raw.get("seed", raw.get("repetition")),
         "commit": str(raw.get("commit") or "").strip() or None,
@@ -394,6 +428,9 @@ def _load_single_run_dir(run_dir: Path) -> dict[str, Any]:
         "runner_kind": run_meta.get("runner_kind"),
         "audit_mode": run_meta.get("audit_mode"),
         "decision_policy": run_meta.get("decision_policy"),
+        "hybrid_routing": run_meta.get("hybrid_routing"),
+        "hybrid_summary": run_meta.get("hybrid_summary"),
+        "token_telemetry_available": run_meta.get("token_telemetry_available"),
         "model": run_meta.get("model") or scenario_meta.get("model"),
         "arm": run_meta.get("arm"),
         "cost": cost_summary,
