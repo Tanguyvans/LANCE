@@ -117,5 +117,8 @@ def test_recorded_intrusion_report_includes_corroborated_pivot_devices_and_chain
     assert REF_PIVOT in devs["192.168.137.15"]["evidence_refs"]
     assert report["summary"]["devices_compromised"] == 3
     assert report["summary"]["total_hops"] == 2
-    assert len(report["chains"]) == 2
+    assert len(report["chains"]) == 1
+    assert [h["device_ip"] for h in report["chains"][0]["hops"]] == [
+        "192.168.100.11", "192.168.135.12", "192.168.137.15"
+    ]
     assert report["assessment"]["transition_evidence_available"] is True

@@ -512,7 +512,7 @@ class TestExpectedTools:
 
     def test_tool_count(self):
         tools = load_all_tools()
-        assert len(tools) == 44
+        assert len(tools) == 46
 
     def test_expected_names(self):
         names = {t["name"] for t in load_all_tools()}
@@ -537,6 +537,7 @@ class TestExpectedTools:
         expected_new_python = {
             "python_exec", "http_request", "tcp_send", "udp_send", "mtls_request",
             "tls_inspect", "decode_value", "mqtt_ws_listen", "mqtt_acl_probe",
+            "archive_inspect", "crypto_compute",
         }
         expected = (
             expected_sw | expected_exploit | expected_hw
