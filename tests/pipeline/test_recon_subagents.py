@@ -178,8 +178,9 @@ def test_batch_contract_scopes_ledger_to_its_nodes():
     by_name = {tool["name"]: tool["function"] for tool in tools}
     # The second node is outside this batch ledger: covering it is allowed
     # (wider scans are fine) but never required for this batch's save.
+    from src.config import DEVICE_DEFAULT_PORTS
     by_name["nmap_scan"](
-        target="192.0.2.1", ports="22,23,80,443,8080,8291", skip_discovery=True)
+        target="192.0.2.1", ports=DEVICE_DEFAULT_PORTS["router"], skip_discovery=True)
     save = json.loads(by_name["save_deliverable"](
         filename="02_recon_batch_01.json", content="{}"))
     assert save.get("ok") is not False
