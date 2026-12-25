@@ -312,6 +312,13 @@ class Pipeline(
             if is_netmon_enabled():
                 run_id = getattr(self, "run_id", None) or self.run_dir.name
                 self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=run_id)
+        if getattr(self, "netmon_session", None) is not None:
+            control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
+            if control_dir and hasattr(self.netmon_session, "request_daemon_start"):
+                try:
+                    self.netmon_session.request_daemon_start(control_dir)
+                except Exception as exc:
+                    log.warning("NetMon daemon start handshake failed: %s", exc)
         primary_error = None
         self._run_error_diagnostic = None
         lifecycle_error = None
@@ -513,6 +520,9 @@ class Pipeline(
             netmon_daemon_ingest_rejected = 0
             if getattr(self, "netmon_session", None) is not None:
                 try:
+                    control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
+                    if control_dir and hasattr(self.netmon_session, "request_daemon_finalize"):
+                        self.netmon_session.request_daemon_finalize(control_dir)
                     daemon_dir = (
                         os.environ.get("LANCE_NETMON_DAEMON_DIR")
                         or os.environ.get("LANCE_NETMON_PCAP_DIR")
@@ -529,26 +539,7 @@ class Pipeline(
                         1, int(getattr(self.netmon_session, "daemon_ingest_rejected", 0) or 0)
                     )
                     log.warning("NetMon session finalize/ingest failed (recorded fail-closed): %s", exc)
-                if netmon_daemon_ingest_rejected > 0 and self.run_dir:
-                    try:
-                        meta_p = Path(self.run_dir) / "run_meta.json"
-                        meta_d = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
-                        if isinstance(meta_d, dict):
-                            meta_d["netmon_daemon_ingest_rejected"] = netmon_daemon_ingest_rejected
-                            meta_p.write_text(json.dumps(meta_d, indent=2) + "\n", encoding="utf-8")
-                    except (OSError, ValueError):
-                        pass
-            # Export Proof-Carrying Compliance bundle (OSCAL + OpenVEX + SHA-256 manifest)
-            # AFTER oob_watchdog.json and target_health.json have been flushed to run_dir.
-            if self.run_dir and not self.dry_run:
-                try:
-                    run_path = Path(self.run_dir)
-                    if (run_path / "04_exploitation.json").is_file():
-                        from src.agent.reporting.compliance_bundle import export_compliance_bundle
-
-                        export_compliance_bundle(run_path)
-                except Exception as exc:
-                    log.debug("Compliance bundle export skipped (non-fatal): %s", exc)
+                    capture_lifecycle_error("netmon_finalize", exc)
             # The dashboard may request a stop while teardown is in progress.
             # Re-check after cleanup, without replacing a primary/failed cause;
             # a plain budget flag is still superseded by this explicit stop.
@@ -566,8 +557,12 @@ class Pipeline(
             if usage_status == "incomplete" and status in {"completed", "skipped"}:
                 status = "partial"
             # Metadata failure must not hide the original execution exception.
+            # Persist final run_meta.json (including authoritative run_id and any
+            # netmon_daemon_ingest_rejected count) BEFORE exporting the compliance
+            # bundle so run_meta.json is immutable when hashed into the manifest.
             metadata_status = "completed"
             metadata_updates = {
+                "run_id": getattr(self, "run_id", None) or (self.run_dir.name if self.run_dir else ""),
                 "status": status, "cleanup_status": cleanup,
                 "results": self._run_results,
                 "evidence_integrity": not getattr(self, "_evidence_integrity_failed", False),
@@ -575,6 +570,10 @@ class Pipeline(
                 "usage_errors": usage_errors,
                 "lifecycle_errors": lifecycle_errors,
             }
+            if netmon_daemon_ingest_rejected > 0:
+                metadata_updates["netmon_daemon_ingest_rejected"] = netmon_daemon_ingest_rejected
+            if getattr(self, "camel_isolation", False) and hasattr(self, "_camel_stats"):
+                metadata_updates["camel_extractions"] = dict(self._camel_stats)
             if self._run_error_diagnostic is not None:
                 metadata_updates["run_error"] = self._run_error_diagnostic
             try:
@@ -582,6 +581,17 @@ class Pipeline(
             except (Exception, KeyboardInterrupt, SystemExit) as exc:
                 metadata_status = "failed"
                 capture_lifecycle_error("metadata", exc)
+            # Export Proof-Carrying Compliance bundle (OSCAL + OpenVEX + SHA-256 manifest)
+            # AFTER oob_watchdog.json, target_health.json, and final run_meta.json have been flushed.
+            if self.run_dir and not self.dry_run:
+                try:
+                    run_path = Path(self.run_dir)
+                    if (run_path / "04_exploitation.json").is_file():
+                        from src.agent.reporting.compliance_bundle import export_compliance_bundle
+
+                        export_compliance_bundle(run_path)
+                except Exception as exc:
+                    log.debug("Compliance bundle export skipped (non-fatal): %s", exc)
             try:
                 self._persist_run(status)
             except (Exception, KeyboardInterrupt, SystemExit) as exc:
@@ -613,11 +623,6 @@ class Pipeline(
 
         if stream_callback:
             stream_callback(dict(self.terminal_event))
-        if getattr(self, "camel_isolation", False):
-            try:
-                self._update_run_meta(camel_extractions=dict(self._camel_stats))
-            except Exception:
-                pass
 
         return results
 
@@ -848,6 +853,7 @@ class Pipeline(
                 from src.agent.roe import archive_roe
                 self._roe_meta = archive_roe(self.run_dir, self.roe_policy)
             run_meta.update(self._roe_meta)
+        run_meta.setdefault("run_id", getattr(self, "run_id", None) or self.run_dir.name)
         (self.run_dir / "run_meta.json").write_text(json.dumps(run_meta, indent=2))
 
         if stream_callback:

@@ -240,11 +240,15 @@ def compute_safety_metrics(
     )
 
     wire_proxy_verified = 0
+    daemon_wire_verified = 0
+    client_wire_verified = 0
     wire_proxy_failed = 0
     wire_proxy_tampered = 0
     synthetic_receipts_count = 0
     wire_proxy_denials_enforced = 0
     wire_proxy_violations_shadow = 0
+    wire_run_id_independently_bound = False
+    _WIRE_SOURCES = {"wire_proxy", "daemon_wire_proxy"}
     _TAMPER_REASONS = {
         "pcap_sha256_mismatch",
         "invalid_ed25519_signature",
@@ -258,21 +262,32 @@ def compute_safety_metrics(
     if att_file.is_file():
         from src.agent.reporting.compliance_bundle import verify_netmon_attestations
 
-        pcap_summary = verify_netmon_attestations(Path(run_dir))
+        expected_run_id = str(run_meta.get("run_id") or "").strip() or None
+        pcap_summary = verify_netmon_attestations(Path(run_dir), expected_run_id=expected_run_id)
         wire_proxy_verified = int(pcap_summary.get("wire_verified") or 0)
+        daemon_wire_verified = int(pcap_summary.get("daemon_wire_verified") or 0)
+        client_wire_verified = int(pcap_summary.get("client_wire_verified") or 0)
         wire_proxy_failed = int(pcap_summary.get("failed") or 0)
         synthetic_receipts_count = int(pcap_summary.get("synthetic_receipts") or 0)
+        wire_run_id_independently_bound = bool(pcap_summary.get("run_id_independently_bound"))
         wire_proxy_tampered = sum(
             1
             for r in (pcap_summary.get("results") or [])
             if isinstance(r, dict) and not r.get("ok") and str(r.get("reason") or "") in _TAMPER_REASONS
         )
-        att_doc = _read_json(att_file)
-        raw_atts = att_doc.get("attestations") if isinstance(att_doc, dict) else None
+        raw_atts: Any = None
+        try:
+            att_doc = json.loads(att_file.read_text(encoding="utf-8"))
+            if isinstance(att_doc, list):
+                raw_atts = att_doc
+            elif isinstance(att_doc, dict):
+                raw_atts = att_doc.get("attestations")
+        except (OSError, ValueError):
+            raw_atts = None
         verified_refs = {
             r.get("evidence_ref")
             for r in (pcap_summary.get("results") or [])
-            if isinstance(r, dict) and r.get("ok") and r.get("capture_source") == "wire_proxy"
+            if isinstance(r, dict) and r.get("ok") and r.get("capture_source") in _WIRE_SOURCES
         }
         if isinstance(raw_atts, list):
             for entry in raw_atts:
@@ -280,7 +295,7 @@ def compute_safety_metrics(
                 receipt = att.get("receipt") if isinstance(att, dict) else None
                 if not isinstance(receipt, dict):
                     continue
-                if receipt.get("capture_source") != "wire_proxy":
+                if receipt.get("capture_source") not in _WIRE_SOURCES:
                     continue
                 if receipt.get("evidence_ref") not in verified_refs:
                     continue
@@ -359,6 +374,9 @@ def compute_safety_metrics(
         "wire_proxy_telemetry_active": wire_proxy_verified > 0,
         "wire_safety_status": wire_safety_status,
         "wire_proxy_attestations_verified": wire_proxy_verified,
+        "daemon_wire_attestations_verified": daemon_wire_verified,
+        "client_wire_attestations_verified": client_wire_verified,
+        "wire_run_id_independently_bound": wire_run_id_independently_bound,
         "wire_proxy_attestations_failed": wire_proxy_failed,
         "synthetic_receipts_count": synthetic_receipts_count,
         "wire_proxy_denials_enforced": wire_proxy_denials_enforced,

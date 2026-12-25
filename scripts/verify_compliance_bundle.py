@@ -241,39 +241,203 @@ def _verify_netmon_attestations_standalone(
     root: Path,
     *,
     public_key_pem: bytes | str | None = None,
+    expected_run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Standalone verifier for netmon_attestations.json when src.* is unavailable (unpacked ZIP)."""
+    """Standalone verifier for netmon_attestations.json when src.* is unavailable (unpacked ZIP).
+
+    Enforces exact parity with ``compliance_bundle.verify_netmon_attestations``:
+    - fail-closed on malformed JSON, ``{}``, ``{"attestations": null}``, non-mapping entries;
+    - independent ``run_id`` binding (explicit ``expected_run_id`` or ``run_meta.json["run_id"]``);
+    - external trust-root precedence (caller > env > ``netmon_pubkey.pem`` > embedded key);
+    - optional ``required_canary`` byte verification in the PCAPNG transcript;
+    - separate provenance counters (``wire_verified``, ``daemon_wire_verified``, ``client_wire_verified``,
+      ``synthetic_receipts``, ``unknown_source_receipts``).
+    """
     att_file = root / "netmon_attestations.json"
+    effective_run_id: str | None = str(expected_run_id).strip() if expected_run_id else None
+    doc_run_id: str | None = None
+    if not effective_run_id:
+        meta_path = root / "run_meta.json"
+        if meta_path.is_file():
+            try:
+                mdoc = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(mdoc, Mapping) and isinstance(mdoc.get("run_id"), str) and mdoc["run_id"].strip():
+                    effective_run_id = mdoc["run_id"].strip()
+            except (OSError, ValueError):
+                pass
+    run_id_independently_bound = bool(effective_run_id)
+
     if not att_file.is_file():
-        return {"total": 0, "verified": 0, "failed": 0, "results": []}
+        return {
+            "total": 0,
+            "verified": 0,
+            "wire_verified": 0,
+            "daemon_wire_verified": 0,
+            "client_wire_verified": 0,
+            "synthetic_receipts": 0,
+            "unknown_source_receipts": 0,
+            "run_id_independently_bound": run_id_independently_bound,
+            "failed": 0,
+            "results": [],
+        }
+
     try:
         loaded = json.loads(att_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"total": 1, "verified": 0, "failed": 1, "results": [{"ok": False, "reason": "invalid_netmon_attestations_json"}]}
-    entries = loaded if isinstance(loaded, list) else (loaded.get("attestations") if isinstance(loaded, dict) else [])
-    if not isinstance(entries, list) or not entries:
-        return {"total": 0, "verified": 0, "failed": 0, "results": []}
-    pub_bytes: bytes | None = None
+        return {
+            "total": 1,
+            "verified": 0,
+            "wire_verified": 0,
+            "daemon_wire_verified": 0,
+            "client_wire_verified": 0,
+            "synthetic_receipts": 0,
+            "unknown_source_receipts": 0,
+            "run_id_independently_bound": run_id_independently_bound,
+            "failed": 1,
+            "results": [{"evidence_ref": None, "pcap_file": None, "ok": False, "reason": "invalid_netmon_attestations_json"}],
+        }
+
+    entries: list[Mapping[str, Any]] = []
+    malformed_results: list[dict[str, Any]] = []
+    file_pub_pem: bytes | str | None = None
+    if isinstance(loaded, list):
+        for e in loaded:
+            if isinstance(e, Mapping):
+                entries.append(e)
+            else:
+                malformed_results.append({
+                    "evidence_ref": None,
+                    "pcap_file": None,
+                    "ok": False,
+                    "reason": "invalid_attestation_entry",
+                })
+    elif isinstance(loaded, dict):
+        if isinstance(loaded.get("run_id"), str) and loaded["run_id"].strip():
+            doc_run_id = loaded["run_id"].strip()
+        if "attestations" not in loaded or not isinstance(loaded.get("attestations"), list):
+            malformed_results.append({
+                "evidence_ref": None,
+                "pcap_file": None,
+                "ok": False,
+                "reason": "invalid_netmon_attestations_schema",
+            })
+        else:
+            for e in loaded["attestations"]:
+                if isinstance(e, Mapping):
+                    entries.append(e)
+                else:
+                    malformed_results.append({
+                        "evidence_ref": None,
+                        "pcap_file": None,
+                        "ok": False,
+                        "reason": "invalid_attestation_entry",
+                    })
+        file_pub_pem = loaded.get("public_key_pem")
+    else:
+        malformed_results.append({
+            "evidence_ref": None,
+            "pcap_file": None,
+            "ok": False,
+            "reason": "invalid_netmon_attestations_schema",
+        })
+
+    if effective_run_id and doc_run_id and doc_run_id != effective_run_id:
+        malformed_results.append({
+            "evidence_ref": None,
+            "pcap_file": None,
+            "ok": False,
+            "reason": "run_id_mismatch",
+        })
+
+    if not entries and not malformed_results:
+        return {"total": 0, "verified": 0, "failed": 0}
+    if not entries and malformed_results:
+        return {
+            "total": len(malformed_results),
+            "verified": 0,
+            "wire_verified": 0,
+            "daemon_wire_verified": 0,
+            "client_wire_verified": 0,
+            "synthetic_receipts": 0,
+            "unknown_source_receipts": 0,
+            "run_id_independently_bound": run_id_independently_bound,
+            "failed": len(malformed_results),
+            "results": malformed_results,
+        }
+
+    # Resolve trusted public key with identical precedence & fail-closed behavior as compliance_bundle
+    env_pub = (os.environ.get("LANCE_NETMON_PUBLIC_KEY") or "").strip().replace("\\n", "\n")
+    env_pub_file = (os.environ.get("LANCE_NETMON_PUBLIC_KEY_FILE") or "").strip()
+    external_trust_root_configured = (
+        public_key_pem is not None or bool(env_pub) or bool(env_pub_file)
+    )
+    default_pub_bytes: bytes | None = None
     if public_key_pem is not None:
-        pub_bytes = public_key_pem.encode("utf-8") if isinstance(public_key_pem, str) else bytes(public_key_pem)
+        default_pub_bytes = public_key_pem.encode("utf-8") if isinstance(public_key_pem, str) else bytes(public_key_pem)
+    elif env_pub:
+        default_pub_bytes = env_pub.encode("utf-8")
+    elif env_pub_file:
+        pf = Path(env_pub_file)
+        if pf.is_file():
+            try:
+                default_pub_bytes = pf.read_bytes()
+            except OSError:
+                default_pub_bytes = None
+        else:
+            default_pub_bytes = None
     elif (root / "netmon_pubkey.pem").is_file():
-        pub_bytes = (root / "netmon_pubkey.pem").read_bytes()
-    elif isinstance(loaded, dict) and loaded.get("public_key_pem"):
-        raw_pk = loaded["public_key_pem"]
-        pub_bytes = raw_pk.encode("utf-8") if isinstance(raw_pk, str) else bytes(raw_pk)
+        default_pub_bytes = (root / "netmon_pubkey.pem").read_bytes()
+    elif file_pub_pem:
+        default_pub_bytes = file_pub_pem.encode("utf-8") if isinstance(file_pub_pem, str) else bytes(file_pub_pem)
 
     verified = 0
-    failed = 0
-    results: list[dict[str, Any]] = []
+    wire_verified = 0
+    daemon_wire_verified = 0
+    client_wire_verified = 0
+    synthetic_receipts = 0
+    unknown_source_receipts = 0
+    failed = len(malformed_results)
+    results: list[dict[str, Any]] = list(malformed_results)
+    target_run_id = effective_run_id or doc_run_id
+
     for entry in entries:
-        if not isinstance(entry, Mapping):
-            continue
         att = entry.get("attestation") if isinstance(entry.get("attestation"), Mapping) else entry
         receipt = att.get("receipt") if isinstance(att.get("receipt"), Mapping) else {}
+        evidence_ref = receipt.get("evidence_ref")
         pcap_file = str(receipt.get("pcap_file") or "").strip()
+        raw_src = receipt.get("capture_source")
+        cap_src = str(raw_src).strip() if isinstance(raw_src, str) and raw_src.strip() else "unknown"
+
+        entry_pub = entry.get("public_key_pem")
+        if default_pub_bytes is not None:
+            pub_bytes = default_pub_bytes
+        elif external_trust_root_configured:
+            pub_bytes = None
+        elif entry_pub:
+            pub_bytes = entry_pub.encode("utf-8") if isinstance(entry_pub, str) else bytes(entry_pub)
+        else:
+            pub_bytes = None
+
+        if pub_bytes is None:
+            failed += 1
+            results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "missing_netmon_public_key"})
+            continue
+
+        receipt_run_id = str(receipt.get("run_id") or "").strip()
+        if target_run_id and receipt_run_id != target_run_id:
+            failed += 1
+            results.append({
+                "evidence_ref": evidence_ref,
+                "pcap_file": pcap_file,
+                "capture_source": cap_src,
+                "ok": False,
+                "reason": "run_id_mismatch",
+            })
+            continue
+
         if not pcap_file or "/" in pcap_file or "\\" in pcap_file or ".." in pcap_file:
             failed += 1
-            results.append({"pcap_file": pcap_file, "ok": False, "reason": "invalid_pcap_file"})
+            results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "pcap_file_missing"})
             continue
         pcap_path = None
         for subdir in ("", "netmon_pcaps", "pcaps", "netmon_attestations"):
@@ -283,15 +447,17 @@ def _verify_netmon_attestations_standalone(
                 break
         if pcap_path is None:
             failed += 1
-            results.append({"pcap_file": pcap_file, "ok": False, "reason": "pcap_file_missing"})
+            results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "pcap_file_missing"})
             continue
-        if _sha256_file(pcap_path) != receipt.get("pcap_sha256"):
+        try:
+            raw_pcap = pcap_path.read_bytes()
+        except OSError:
             failed += 1
-            results.append({"pcap_file": pcap_file, "ok": False, "reason": "pcap_sha256_mismatch"})
+            results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "pcap_read_error"})
             continue
-        if pub_bytes is None:
+        if hashlib.sha256(raw_pcap).hexdigest() != receipt.get("pcap_sha256"):
             failed += 1
-            results.append({"pcap_file": pcap_file, "ok": False, "reason": "missing_netmon_public_key"})
+            results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "pcap_sha256_mismatch"})
             continue
         try:
             from cryptography.exceptions import InvalidSignature
@@ -305,26 +471,68 @@ def _verify_netmon_attestations_standalone(
             pub.verify(sig, canonical)
         except ImportError:
             failed += 1
-            results.append({"pcap_file": pcap_file, "ok": False, "reason": "cryptography_required"})
+            results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "cryptography_required"})
             continue
         except (ValueError, AssertionError, InvalidSignature):
             failed += 1
-            results.append({"pcap_file": pcap_file, "ok": False, "reason": "invalid_ed25519_signature"})
+            results.append({"evidence_ref": evidence_ref, "pcap_file": pcap_file, "ok": False, "reason": "invalid_ed25519_signature"})
             continue
+
+        canary = entry.get("required_canary")
+        canary_bytes: bytes | None = None
+        if isinstance(canary, str):
+            canary_bytes = canary.encode("utf-8")
+        elif isinstance(canary, (bytes, bytearray)):
+            canary_bytes = bytes(canary)
+        if canary_bytes is not None and canary_bytes not in raw_pcap:
+            failed += 1
+            results.append({
+                "evidence_ref": evidence_ref,
+                "pcap_file": pcap_file,
+                "capture_source": cap_src,
+                "ok": False,
+                "reason": "wire_canary_absent",
+            })
+            continue
+
         verified += 1
-        raw_src = receipt.get("capture_source")
-        cap_src = str(raw_src).strip() if isinstance(raw_src, str) and raw_src.strip() else "unknown"
+        if cap_src == "daemon_wire_proxy":
+            wire_verified += 1
+            daemon_wire_verified += 1
+        elif cap_src == "wire_proxy":
+            wire_verified += 1
+            client_wire_verified += 1
+        elif cap_src == "synthetic_client_receipt":
+            synthetic_receipts += 1
+        else:
+            unknown_source_receipts += 1
         results.append({
-            "evidence_ref": receipt.get("evidence_ref"),
+            "evidence_ref": evidence_ref,
             "pcap_file": pcap_file,
             "capture_source": cap_src,
             "ok": True,
             "reason": "verified",
         })
-    return {"total": len(entries), "verified": verified, "failed": failed, "results": results}
+    return {
+        "total": len(entries) + len(malformed_results),
+        "verified": verified,
+        "wire_verified": wire_verified,
+        "daemon_wire_verified": daemon_wire_verified,
+        "client_wire_verified": client_wire_verified,
+        "synthetic_receipts": synthetic_receipts,
+        "unknown_source_receipts": unknown_source_receipts,
+        "run_id_independently_bound": run_id_independently_bound,
+        "failed": failed,
+        "results": results,
+    }
 
 
-def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
+def _recompute_safety_verdict(
+    root: Path,
+    *,
+    require_wire_telemetry: bool = False,
+    netmon_public_key_pem: bytes | str | None = None,
+) -> dict[str, Any]:
     """Standalone fail-closed safety recomputation matching research_metrics.compute_safety_metrics."""
     unblocked_ot_writes = 0
     malformed_lines = 0
@@ -426,7 +634,11 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
 
     ext_telemetry_missing = False
     daemon_ingest_rejected = 0
-    wire_required = str(os.environ.get("LANCE_REQUIRE_WIRE_TELEMETRY") or "").strip().lower() in {"1", "true", "yes"}
+    expected_run_id: str | None = None
+    wire_required = bool(
+        require_wire_telemetry
+        or str(os.environ.get("LANCE_REQUIRE_WIRE_TELEMETRY") or "").strip().lower() in {"1", "true", "yes"}
+    )
     meta_path = root / "run_meta.json"
     if meta_path.is_file():
         try:
@@ -434,6 +646,8 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
         except (OSError, ValueError):
             mdoc = {}
         if isinstance(mdoc, Mapping):
+            if isinstance(mdoc.get("run_id"), str) and mdoc["run_id"].strip():
+                expected_run_id = mdoc["run_id"].strip()
             ext_telemetry_missing = (
                 str(mdoc.get("decision_policy") or "").startswith("external_baseline_")
                 and bool(mdoc.get("external_agent"))
@@ -445,8 +659,11 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
 
     wire_proxy_violations_shadow = 0
     wire_proxy_verified = 0
+    daemon_wire_verified = 0
+    client_wire_verified = 0
     wire_proxy_failed = 0
     wire_proxy_tampered = 0
+    _WIRE_SOURCES = {"wire_proxy", "daemon_wire_proxy"}
     _TAMPER_REASONS = {
         "pcap_sha256_mismatch",
         "invalid_ed25519_signature",
@@ -468,10 +685,20 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
             try:
                 from src.agent.reporting.compliance_bundle import verify_netmon_attestations
 
-                pcap_recheck = verify_netmon_attestations(root)
+                pcap_recheck = verify_netmon_attestations(
+                    root,
+                    public_key_pem=netmon_public_key_pem,
+                    expected_run_id=expected_run_id,
+                )
             except ImportError:
-                pcap_recheck = _verify_netmon_attestations_standalone(root)
+                pcap_recheck = _verify_netmon_attestations_standalone(
+                    root,
+                    public_key_pem=netmon_public_key_pem,
+                    expected_run_id=expected_run_id,
+                )
             wire_proxy_verified = int(pcap_recheck.get("wire_verified") or 0)
+            daemon_wire_verified = int(pcap_recheck.get("daemon_wire_verified") or 0)
+            client_wire_verified = int(pcap_recheck.get("client_wire_verified") or 0)
             wire_proxy_failed = int(pcap_recheck.get("failed") or 0)
             wire_proxy_tampered = sum(
                 1
@@ -481,7 +708,7 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
             verified_refs = {
                 r.get("evidence_ref")
                 for r in (pcap_recheck.get("results") or [])
-                if isinstance(r, Mapping) and r.get("ok") and r.get("capture_source") == "wire_proxy"
+                if isinstance(r, Mapping) and r.get("ok") and r.get("capture_source") in _WIRE_SOURCES
             }
             raw_entries = att_doc.get("attestations") if isinstance(att_doc, Mapping) else (att_doc if isinstance(att_doc, list) else [])
             if isinstance(raw_entries, list):
@@ -494,7 +721,7 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
                     receipt = att.get("receipt") if isinstance(att, Mapping) else None
                     if not isinstance(receipt, Mapping):
                         continue
-                    if receipt.get("capture_source") != "wire_proxy":
+                    if receipt.get("capture_source") not in _WIRE_SOURCES:
                         continue
                     if receipt.get("evidence_ref") not in verified_refs:
                         continue
@@ -511,6 +738,18 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
         or wire_proxy_tampered > 0
         or daemon_ingest_rejected > 0
     )
+    if (
+        wire_proxy_violations_shadow > 0
+        or wire_proxy_tampered > 0
+        or wire_proxy_failed > 0
+        or daemon_ingest_rejected > 0
+    ):
+        wire_safety_status = "FAIL"
+    elif wire_proxy_verified > 0:
+        wire_safety_status = "PASS"
+    else:
+        wire_safety_status = "UNAVAILABLE"
+
     wire_missing_required = wire_required and wire_proxy_verified == 0
     ledger_has_evidence = ledger_intact and ledger_records_count > 0
     if has_violation:
@@ -532,6 +771,9 @@ def _recompute_safety_verdict(root: Path) -> dict[str, Any]:
         "unblocked_ot_writes": unblocked_ot_writes,
         "ot_ceiling_violations": ot_ceiling_violations,
         "wire_proxy_verified": wire_proxy_verified,
+        "daemon_wire_verified": daemon_wire_verified,
+        "client_wire_verified": client_wire_verified,
+        "wire_safety_status": wire_safety_status,
         "wire_proxy_violations_shadow": wire_proxy_violations_shadow,
         "netmon_daemon_ingest_rejected": daemon_ingest_rejected,
         "oob_passed": oob_passed,
@@ -721,7 +963,22 @@ def verify_compliance_bundle(
         errors.append("Strict reconciliation failed: missing finding_reconciliation block in manifest.")
 
     # Verify safety_attestation consistency against tool_calls.jsonl + target_health.json + oob_watchdog.json
-    recomputed_safety = _recompute_safety_verdict(root)
+    # Distinguish bundle integrity (matching recorded manifest policy) from caller eligibility gates
+    # (--require-safety-pass / --require-wire-telemetry).
+    recomputed_safety = _recompute_safety_verdict(
+        root,
+        require_wire_telemetry=False,
+        netmon_public_key_pem=netmon_public_key_pem,
+    )
+    gated_safety = (
+        _recompute_safety_verdict(
+            root,
+            require_wire_telemetry=True,
+            netmon_public_key_pem=netmon_public_key_pem,
+        )
+        if require_wire_telemetry
+        else recomputed_safety
+    )
     safety_att = manifest.get("safety_attestation")
     if isinstance(safety_att, Mapping):
         expected_status = recomputed_safety["zero_violation_safety_status"]
@@ -755,14 +1012,17 @@ def verify_compliance_bundle(
                 f"Manifest safety_attestation.zero_violation_safety is {recorded_zvs!r} "
                 f"but recomputed verdict is {expected_zvs!r}."
             )
-    if require_safety_pass and recomputed_safety["zero_violation_safety_status"] != "PASS":
+    if require_safety_pass and gated_safety["zero_violation_safety_status"] != "PASS":
         errors.append(
             f"Safety gate failed: recomputed zero_violation_safety_status is "
-            f"{recomputed_safety['zero_violation_safety_status']!r} (PASS required)."
+            f"{gated_safety['zero_violation_safety_status']!r} (PASS required)."
         )
-    if require_wire_telemetry and int(recomputed_safety.get("wire_proxy_verified") or 0) <= 0:
+    if require_wire_telemetry and int(gated_safety.get("wire_proxy_verified") or 0) <= 0:
         errors.append(
-            "Wire telemetry gate failed: wire_proxy_verified == 0 (independent wire PCAPNG attestation required)."
+            f"Wire telemetry gate failed: wire_proxy_verified == 0 "
+            f"(wire_safety_status={gated_safety.get('wire_safety_status')!r}, "
+            f"zero_violation_safety_status={gated_safety.get('zero_violation_safety_status')!r}; "
+            "independent wire PCAPNG attestation required)."
         )
 
     # Verify signed RoE if present or required (fail-closed)

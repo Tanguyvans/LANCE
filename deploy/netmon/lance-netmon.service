@@ -16,6 +16,7 @@ Environment=LANCE_NETMON_TARGET_HOST=192.168.100.1
 Environment=LANCE_NETMON_TARGET_PORT=502
 Environment=LANCE_NETMON_PROTOCOL_PORT=502
 Environment=LANCE_NETMON_PCAP_DIR=/var/lib/lance-netmon/pcaps
+Environment=LANCE_NETMON_CONTROL_DIR=/var/lib/lance-netmon/control
 EnvironmentFile=-/etc/lance-netmon/netmon.env
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN
@@ -23,7 +24,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/lance-netmon
-ExecStart=/usr/bin/python3 -m src.netmon.cli --mode ${LANCE_NETMON_MODE} --listen-host ${LANCE_NETMON_LISTEN_HOST} --listen-port ${LANCE_NETMON_LISTEN_PORT} --target-host ${LANCE_NETMON_TARGET_HOST} --target-port ${LANCE_NETMON_TARGET_PORT} --protocol-port ${LANCE_NETMON_PROTOCOL_PORT} --pcap-dir ${LANCE_NETMON_PCAP_DIR}
+ExecStart=/usr/bin/python3 -m src.netmon.cli --mode ${LANCE_NETMON_MODE} --listen-host ${LANCE_NETMON_LISTEN_HOST} --listen-port ${LANCE_NETMON_LISTEN_PORT} --target-host ${LANCE_NETMON_TARGET_HOST} --target-port ${LANCE_NETMON_TARGET_PORT} --protocol-port ${LANCE_NETMON_PROTOCOL_PORT} --pcap-dir ${LANCE_NETMON_PCAP_DIR} --control-dir ${LANCE_NETMON_CONTROL_DIR}
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGINT

@@ -7,6 +7,7 @@ import re
 import shutil
 import socket
 import threading
+import time
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -138,6 +139,46 @@ class NetMonSession:
         self._wire_log = log_obj
         return log_obj
 
+    def _daemon_control_exchange(
+        self,
+        control_dir: Path | str,
+        action: str,
+        *,
+        timeout_s: float = 5.0,
+    ) -> dict[str, Any] | None:
+        """Send an atomic per-run lifecycle request (.req -> .ack) to lance-netmon."""
+        ctrl = Path(control_dir)
+        ctrl.mkdir(parents=True, exist_ok=True)
+        stem = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(self.run_id))[:80] or "run"
+        req_path = ctrl / f"{action}_{stem}.req"
+        ack_path = ctrl / f"{action}_{stem}.ack"
+        ack_path.unlink(missing_ok=True)
+        tmp_req = req_path.with_suffix(".req.tmp")
+        tmp_req.write_text(
+            json.dumps({"action": action, "run_id": str(self.run_id)}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        tmp_req.replace(req_path)
+        deadline = time.monotonic() + max(0.2, float(timeout_s))
+        while time.monotonic() < deadline:
+            if ack_path.is_file():
+                try:
+                    ack = json.loads(ack_path.read_text(encoding="utf-8"))
+                    ack_path.unlink(missing_ok=True)
+                    return ack if isinstance(ack, dict) else None
+                except (OSError, ValueError):
+                    pass
+            time.sleep(0.05)
+        return None
+
+    def request_daemon_start(self, control_dir: Path | str, *, timeout_s: float = 5.0) -> dict[str, Any] | None:
+        """Notify a continuously running lance-netmon daemon to bind a fresh PCAPNG to ``self.run_id``."""
+        return self._daemon_control_exchange(control_dir, "start", timeout_s=timeout_s)
+
+    def request_daemon_finalize(self, control_dir: Path | str, *, timeout_s: float = 5.0) -> dict[str, Any] | None:
+        """Notify lance-netmon to flush, sign, and rotate the PCAPNG attestation for ``self.run_id``."""
+        return self._daemon_control_exchange(control_dir, "finalize", timeout_s=timeout_s)
+
     def ingest_daemon_attestations(
         self,
         daemon_dir: Path | str,
@@ -153,7 +194,9 @@ class NetMonSession:
         trust root directly.
         """
         src_dir = Path(daemon_dir)
-        att_file = src_dir / "netmon_attestations.json"
+        stem = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(self.run_id))[:80] or "run"
+        per_run_att = src_dir / f"netmon_attestations_{stem}.json"
+        att_file = per_run_att if per_run_att.is_file() else (src_dir / "netmon_attestations.json")
         if not att_file.is_file():
             return 0
 
@@ -235,12 +278,19 @@ class NetMonSession:
                         existing_refs.add(sentinel_ref)
                     continue
                 ev_ref = receipt.get("evidence_ref")
+
+                def _rejected_copy(sentinel: str, err_reason: str) -> dict[str, Any]:
+                    cloned = dict(att)
+                    cloned["ingest_sentinel_ref"] = sentinel
+                    cloned["ingest_error"] = err_reason
+                    return cloned
+
                 receipt_run_id = str(receipt.get("run_id") or "").strip()
                 if self.run_id and receipt_run_id != str(self.run_id).strip():
                     rejected += 1
                     sentinel_ref = f"daemon_ingest_run_id_mismatch:{entry_idx}:{ev_ref or 'unknown'}"
                     if sentinel_ref not in existing_refs:
-                        self._attestations.append(att)
+                        self._attestations.append(_rejected_copy(sentinel_ref, "run_id_mismatch"))
                         existing_refs.add(sentinel_ref)
                     continue
                 pcap_name = str(receipt.get("pcap_file") or "").strip()
@@ -248,7 +298,7 @@ class NetMonSession:
                     rejected += 1
                     sentinel_ref = f"daemon_ingest_bad_pcap:{entry_idx}:{ev_ref or 'unknown'}"
                     if sentinel_ref not in existing_refs:
-                        self._attestations.append(att)
+                        self._attestations.append(_rejected_copy(sentinel_ref, "invalid_pcap_file"))
                         existing_refs.add(sentinel_ref)
                     continue
                 src_pcap = None
@@ -260,7 +310,7 @@ class NetMonSession:
                     rejected += 1
                     sentinel_ref = f"daemon_ingest_missing_pcap:{entry_idx}:{ev_ref or 'unknown'}"
                     if sentinel_ref not in existing_refs:
-                        self._attestations.append(att)
+                        self._attestations.append(_rejected_copy(sentinel_ref, "pcap_file_missing"))
                         existing_refs.add(sentinel_ref)
                     continue
                 shutil.copy2(src_pcap, self.pcap_dir / pcap_name)
@@ -271,9 +321,11 @@ class NetMonSession:
                         existing_refs.add(ev_ref)
                     imported += 1
                 else:
-                    # Preserve invalid/tampered daemon attestation (even on ref collision) so
-                    # compliance verification and ZVS fail closed rather than dropping tamper evidence.
-                    self._attestations.append(att)
+                    # Preserve invalid/tampered daemon attestation with unique sentinel ref so
+                    # compliance verification and ZVS fail closed without dropping tamper evidence.
+                    sentinel_ref = f"daemon_ingest_invalid_sig:{entry_idx}:{ev_ref or 'unknown'}"
+                    self._attestations.append(_rejected_copy(sentinel_ref, "attestation_verification_failed"))
+                    existing_refs.add(sentinel_ref)
                     rejected += 1
             if imported > 0 or rejected > 0:
                 self._pub_pem = pub_bytes

@@ -93,6 +93,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Append-only signed wire_events.jsonl path consumed by NetMonSession (falls back to LANCE_NETMON_WIRE_LOG).",
     )
     parser.add_argument(
+        "--control-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Optional directory watched for per-run lifecycle requests "
+            "(start_<run_id>.req / finalize_<run_id>.req -> .ack) without restarting the daemon."
+        ),
+    )
+    parser.add_argument(
         "--violations-log",
         type=Path,
         default=None,
@@ -148,6 +157,7 @@ async def _serve(args: argparse.Namespace) -> int:
             evidence_ref=args.evidence_ref,
             run_id=args.run_id,
             priv_pem=priv_pem,
+            capture_source="daemon_wire_proxy",
         )
 
     wire_log: WireCaptureLog | None = None
@@ -169,6 +179,92 @@ async def _serve(args: argparse.Namespace) -> int:
         wire_log=wire_log,
     )
 
+    control_dir: Path | None = args.control_dir
+    if control_dir is None:
+        env_ctrl = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
+        if env_ctrl:
+            control_dir = Path(env_ctrl)
+
+    current_run_id = args.run_id
+
+    def _safe_run_stem(value: str) -> str:
+        return "".join(c if c.isalnum() or c in "._-" else "_" for c in value)[:80] or "netmon-daemon"
+
+    async def _watch_control_dir() -> None:
+        nonlocal pcap_writer, current_run_id
+        if control_dir is None or pcap_dir is None or priv_pem is None:
+            return
+        control_dir.mkdir(parents=True, exist_ok=True)
+        while not stop_event.is_set():
+            try:
+                for req_path in sorted(control_dir.glob("*.req")):
+                    try:
+                        req = json.loads(req_path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        req_path.unlink(missing_ok=True)
+                        continue
+                    action = str(req.get("action") or "").strip().lower()
+                    req_run_id = str(req.get("run_id") or "").strip()
+                    stem = _safe_run_stem(req_run_id or current_run_id)
+                    ack_path = req_path.with_suffix(".ack")
+                    if action == "start" and req_run_id:
+                        current_run_id = req_run_id
+                        new_writer = PcapAttestationWriter(
+                            pcap_dir / f"{stem}.pcapng",
+                            evidence_ref=f"daemon:{stem}",
+                            run_id=req_run_id,
+                            priv_pem=priv_pem,
+                            capture_source="daemon_wire_proxy",
+                        )
+                        pcap_writer = new_writer
+                        proxy.pcap_writer = new_writer
+                        ack_doc = {"status": "started", "run_id": req_run_id, "pcap_file": f"{stem}.pcapng"}
+                    elif action == "finalize":
+                        target_run = req_run_id or current_run_id
+                        if pcap_writer is not None:
+                            if req_run_id and pcap_writer.run_id != req_run_id:
+                                pcap_writer.run_id = req_run_id
+                            attestation = pcap_writer.finalize()
+                            out_doc = {"run_id": target_run, "attestations": [attestation]}
+                            tmp_att = pcap_dir / "netmon_attestations.json.tmp"
+                            tmp_att.write_text(json.dumps(out_doc, indent=2) + "\n", encoding="utf-8")
+                            tmp_att.replace(pcap_dir / "netmon_attestations.json")
+                            per_run_att = pcap_dir / f"netmon_attestations_{stem}.json"
+                            per_run_att.write_text(json.dumps(out_doc, indent=2) + "\n", encoding="utf-8")
+                            receipt = attestation.get("receipt") or {}
+                            ack_doc = {
+                                "status": "finalized",
+                                "run_id": target_run,
+                                "pcap_file": receipt.get("pcap_file"),
+                                "packet_count": receipt.get("packet_count", 0),
+                                "denied_count": receipt.get("denied_count", 0),
+                            }
+                            # Rotate fresh writer for subsequent runs
+                            fresh_writer = PcapAttestationWriter(
+                                pcap_dir / f"{args.evidence_ref}.pcapng",
+                                evidence_ref=args.evidence_ref,
+                                run_id=args.run_id,
+                                priv_pem=priv_pem,
+                                capture_source="daemon_wire_proxy",
+                            )
+                            pcap_writer = fresh_writer
+                            proxy.pcap_writer = fresh_writer
+                            current_run_id = args.run_id
+                        else:
+                            ack_doc = {"status": "no_writer", "run_id": target_run}
+                    else:
+                        ack_doc = {"status": "ignored", "action": action, "run_id": req_run_id}
+                    tmp_ack = ack_path.with_suffix(".ack.tmp")
+                    tmp_ack.write_text(json.dumps(ack_doc, indent=2) + "\n", encoding="utf-8")
+                    tmp_ack.replace(ack_path)
+                    req_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=0.1)
+            except asyncio.TimeoutError:
+                pass
+
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -184,15 +280,22 @@ async def _serve(args: argparse.Namespace) -> int:
         f"-> {target_desc} (mode={args.mode})",
         flush=True,
     )
+    ctrl_task = asyncio.create_task(_watch_control_dir()) if control_dir is not None else None
     try:
         await stop_event.wait()
     finally:
+        if ctrl_task is not None:
+            ctrl_task.cancel()
+            try:
+                await ctrl_task
+            except asyncio.CancelledError:
+                pass
         await proxy.stop()
         if pcap_writer is not None and pcap_dir is not None:
             attestation = pcap_writer.finalize()
             att_path = pcap_dir / "netmon_attestations.json"
             att_path.write_text(
-                json.dumps({"run_id": args.run_id, "attestations": [attestation]}, indent=2) + "\n",
+                json.dumps({"run_id": current_run_id, "attestations": [attestation]}, indent=2) + "\n",
                 encoding="utf-8",
             )
         if args.violations_log is not None:

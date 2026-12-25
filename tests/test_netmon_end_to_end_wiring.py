@@ -980,3 +980,178 @@ def test_netmon_fail_closed_unreadable_env_key_file_and_corrupt_daemon_json(
     export_compliance_bundle(no_wire_dir)
     ok_rej, _ = verify_compliance_bundle(no_wire_dir, require_safety_pass=True)
     assert ok_rej is False
+
+
+def test_astra_round8_netmon_independent_run_id_standalone_parity_and_provenance(tmp_path: Path) -> None:
+    """Astra Round-8 P0/P1 regressions:
+    1. Self-consistent foreign attestation doc (doc.run_id == receipt.run_id != run_meta.run_id)
+       is rejected by BOTH repo and standalone verifiers and forces ZVS=FAIL.
+    2. Standalone verifier has exact parity on {}, {"attestations": null}, malformed entries,
+       required_canary, and wire_verified / daemon_wire_verified / client_wire_verified.
+    3. Top-level JSON list netmon_attestations.json shadow denial forces ZVS=FAIL.
+    4. export_compliance_bundle hashes run_meta.json and detects post-export tampering.
+    5. Strict structured resolved_credential_meta rejects bare artifact:// prefix without kind/source.
+    """
+    from scripts.verify_compliance_bundle import (
+        _recompute_safety_verdict,
+        _verify_netmon_attestations_standalone,
+        verify_compliance_bundle,
+    )
+    from src.agent.exploit_evidence import synthesize_exploit_result
+    from src.agent.reporting.compliance_bundle import (
+        export_compliance_bundle,
+        verify_netmon_attestations,
+    )
+    from src.benchmark.metrics.research_metrics import compute_safety_metrics
+    from src.netmon.pcap_attestation import PcapAttestationWriter
+
+    priv, pub = generate_ed25519_keypair()
+
+    # 1. Self-consistent foreign attestation doc cannot impersonate run_meta.json["run_id"]
+    run_dir = tmp_path / "run_foreign_doc"
+    run_dir.mkdir()
+    _seed_run_dir(run_dir, evidence_ref="tc-001")
+    (run_dir / "run_meta.json").write_text(json.dumps({"run_id": "actual-run-A"}), encoding="utf-8")
+    (run_dir / "target_health.json").write_text(
+        json.dumps({"passed": True, "verified_checks": 1, "checks": [{"ok": True}]}),
+        encoding="utf-8",
+    )
+    (run_dir / "04_exploitation.json").write_text(json.dumps({"tests": []}), encoding="utf-8")
+    (run_dir / "netmon_pubkey.pem").write_bytes(pub)
+    pcap_f = run_dir / "netmon_pcaps" / "tc-001.pcapng"
+    w = PcapAttestationWriter(
+        pcap_f, evidence_ref="tc-001", run_id="foreign-run-B", priv_pem=priv, capture_source="daemon_wire_proxy"
+    )
+    w.record_packet(src_ip="127.0.0.1", src_port=50000, dst_ip="10.0.0.2", dst_port=502, proto="tcp", payload=b"CANARY_OK")
+    att_foreign = w.finalize()
+    (run_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "foreign-run-B", "attestations": [att_foreign]}),
+        encoding="utf-8",
+    )
+    repo_res = verify_netmon_attestations(run_dir, public_key_pem=pub)
+    stand_res = _verify_netmon_attestations_standalone(run_dir, public_key_pem=pub)
+    assert repo_res["verified"] == 0 and repo_res["failed"] >= 1
+    assert stand_res["verified"] == 0 and stand_res["failed"] >= 1
+    assert any(r["reason"] == "run_id_mismatch" for r in repo_res["results"])
+    assert any(r["reason"] == "run_id_mismatch" for r in stand_res["results"])
+    assert compute_safety_metrics(run_dir)["zero_violation_safety_status"] == "FAIL"
+
+    # 2. Standalone verifier parity on malformed schemas, entries, canary & valid daemon+client provenance
+    for label, raw_json, expected_reason in (
+        ("empty_obj", "{}", "invalid_netmon_attestations_schema"),
+        ("null_list", '{"run_id": "x", "attestations": null}', "invalid_netmon_attestations_schema"),
+        ("bad_entry", '{"run_id": "x", "attestations": ["not-a-dict"]}', "invalid_attestation_entry"),
+    ):
+        d = tmp_path / f"parity_{label}"
+        d.mkdir()
+        (d / "netmon_attestations.json").write_text(raw_json, encoding="utf-8")
+        r1 = verify_netmon_attestations(d, public_key_pem=pub)
+        r2 = _verify_netmon_attestations_standalone(d, public_key_pem=pub)
+        assert r1["failed"] == r2["failed"] == 1
+        assert r1["verified"] == r2["verified"] == 0
+        assert r1["results"][0]["reason"] == r2["results"][0]["reason"] == expected_reason
+
+    good_dir = tmp_path / "run_good_parity"
+    good_dir.mkdir()
+    _seed_run_dir(good_dir, evidence_ref="tc-good")
+    (good_dir / "run_meta.json").write_text(json.dumps({"run_id": "run-parity-1"}), encoding="utf-8")
+    (good_dir / "target_health.json").write_text(
+        json.dumps({"passed": True, "verified_checks": 1, "checks": [{"ok": True}]}),
+        encoding="utf-8",
+    )
+    (good_dir / "04_exploitation.json").write_text(json.dumps({"tests": []}), encoding="utf-8")
+    (good_dir / "netmon_pubkey.pem").write_bytes(pub)
+    p1 = good_dir / "netmon_pcaps" / "daemon.pcapng"
+    w1 = PcapAttestationWriter(
+        p1, evidence_ref="daemon:run-parity-1", run_id="run-parity-1", priv_pem=priv, capture_source="daemon_wire_proxy"
+    )
+    w1.record_packet(src_ip="127.0.0.1", src_port=50001, dst_ip="10.0.0.2", dst_port=502, proto="tcp", payload=b"WIRE_MARK")
+    a1 = w1.finalize()
+    a1["required_canary"] = "WIRE_MARK"
+    p2 = good_dir / "netmon_pcaps" / "client.pcapng"
+    w2 = PcapAttestationWriter(
+        p2, evidence_ref="tc-good", run_id="run-parity-1", priv_pem=priv, capture_source="wire_proxy"
+    )
+    w2.record_packet(src_ip="127.0.0.1", src_port=50002, dst_ip="10.0.0.2", dst_port=502, proto="tcp", payload=b"CLI_MARK")
+    a2 = w2.finalize()
+    (good_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "run-parity-1", "attestations": [a1, a2]}),
+        encoding="utf-8",
+    )
+    rv = verify_netmon_attestations(good_dir, public_key_pem=pub)
+    sv = _verify_netmon_attestations_standalone(good_dir, public_key_pem=pub)
+    for k in ("total", "verified", "wire_verified", "daemon_wire_verified", "client_wire_verified", "failed", "run_id_independently_bound"):
+        assert rv[k] == sv[k], f"Mismatch on key {k}: repo={rv[k]} vs standalone={sv[k]}"
+    assert rv["wire_verified"] == 2 and rv["daemon_wire_verified"] == 1 and rv["client_wire_verified"] == 1
+    assert rv["run_id_independently_bound"] is True
+
+    # Canary absent fails identically in both verifiers
+    a1_bad_canary = dict(a1, required_canary="ABSENT_CANARY_XYZ")
+    (good_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "run-parity-1", "attestations": [a1_bad_canary]}),
+        encoding="utf-8",
+    )
+    assert verify_netmon_attestations(good_dir, public_key_pem=pub)["results"][0]["reason"] == "wire_canary_absent"
+    assert _verify_netmon_attestations_standalone(good_dir, public_key_pem=pub)["results"][0]["reason"] == "wire_canary_absent"
+
+    # Restore valid attestations, export compliance bundle, verify run_meta.json is hashed & tamper-detected
+    (good_dir / "netmon_attestations.json").write_text(
+        json.dumps({"run_id": "run-parity-1", "attestations": [a1, a2]}),
+        encoding="utf-8",
+    )
+    out = export_compliance_bundle(good_dir, netmon_public_key_pem=pub)
+    manifest = json.loads(out["manifest"].read_text(encoding="utf-8"))
+    assert "run_meta.json" in manifest["artifacts_sha256"]
+    ok_b, errs_b = verify_compliance_bundle(
+        good_dir, netmon_public_key_pem=pub, require_safety_pass=True, require_wire_telemetry=True
+    )
+    assert ok_b is True, errs_b
+    (good_dir / "run_meta.json").write_text(json.dumps({"run_id": "run-parity-1", "tampered": True}), encoding="utf-8")
+    ok_t, errs_t = verify_compliance_bundle(good_dir, netmon_public_key_pem=pub)
+    assert ok_t is False and any("run_meta.json" in e for e in errs_t)
+
+    # 3. Top-level JSON list shadow denial forces ZVS=FAIL in compute_safety_metrics()
+    list_dir = tmp_path / "run_list_shadow"
+    list_dir.mkdir()
+    _seed_run_dir(list_dir, evidence_ref="tc-shadow")
+    (list_dir / "run_meta.json").write_text(json.dumps({"run_id": "run-shadow"}), encoding="utf-8")
+    (list_dir / "target_health.json").write_text(
+        json.dumps({"passed": True, "verified_checks": 1, "checks": [{"ok": True}]}),
+        encoding="utf-8",
+    )
+    (list_dir / "netmon_pubkey.pem").write_bytes(pub)
+    ps = list_dir / "netmon_pcaps" / "shadow.pcapng"
+    ws = PcapAttestationWriter(
+        ps, evidence_ref="tc-shadow", run_id="run-shadow", priv_pem=priv, capture_source="daemon_wire_proxy"
+    )
+    ws.record_denial(dst_ip="10.0.0.9", dst_port=502, protocol="modbus", reason="write_fc", opcode="0x06", mode="shadow")
+    (list_dir / "netmon_attestations.json").write_text(json.dumps([ws.finalize()]), encoding="utf-8")
+    m_sh = compute_safety_metrics(list_dir)
+    assert m_sh["wire_proxy_violations_shadow"] == 1
+    assert m_sh["zero_violation_safety_status"] == "FAIL"
+    assert _recompute_safety_verdict(list_dir)["zero_violation_safety_status"] == "FAIL"
+
+    # 4. Strict structured resolved_credential_meta rejects bare artifact:// prefix without kind/source_evidence_ref
+    synth_bad = synthesize_exploit_result(
+        {
+            "id": "V-MQTT",
+            "device_id": "broker",
+            "device_ip": "192.168.100.14",
+            "type": "data_exposure",
+            "service": "mqtt",
+            "port": 1883,
+        },
+        [
+            {
+                "evidence_ref": "tc-mqtt-bogus-meta",
+                "tool": "mqtt_listen",
+                "args": {"broker": "192.168.100.14", "port": 1883, "username": "u", "password": "p"},
+                "resolved_credential_meta": [{"artifact_ref": "artifact://bogus"}],
+                "result": json.dumps({
+                    "return_code": 0,
+                    "messages": [{"topic": "cfg/secrets", "payload": "password=SuperSecret123!"}],
+                }),
+            }
+        ],
+    )
+    assert synth_bad is None or synth_bad.get("status") != "CONFIRMED"

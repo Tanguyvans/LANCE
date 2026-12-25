@@ -240,6 +240,7 @@ def verify_netmon_attestations(
     malformed_results: list[dict[str, Any]] = []
     file_pub_pem: bytes | str | None = None
     effective_run_id: str | None = str(expected_run_id).strip() if expected_run_id else None
+    doc_run_id: str | None = None
 
     if netmon_attestations is not None:
         for e in netmon_attestations:
@@ -269,8 +270,8 @@ def verify_netmon_attestations(
                                 "reason": "invalid_attestation_entry",
                             })
                 elif isinstance(loaded, dict):
-                    if not effective_run_id and isinstance(loaded.get("run_id"), str) and loaded["run_id"].strip():
-                        effective_run_id = loaded["run_id"].strip()
+                    if isinstance(loaded.get("run_id"), str) and loaded["run_id"].strip():
+                        doc_run_id = loaded["run_id"].strip()
                     if "attestations" not in loaded or not isinstance(loaded.get("attestations"), list):
                         malformed_results.append({
                             "evidence_ref": None,
@@ -301,6 +302,12 @@ def verify_netmon_attestations(
                 return {
                     "total": 1,
                     "verified": 0,
+                    "wire_verified": 0,
+                    "daemon_wire_verified": 0,
+                    "client_wire_verified": 0,
+                    "synthetic_receipts": 0,
+                    "unknown_source_receipts": 0,
+                    "run_id_independently_bound": bool(effective_run_id),
                     "failed": 1,
                     "results": [
                         {
@@ -312,6 +319,9 @@ def verify_netmon_attestations(
                     ],
                 }
 
+    # Independent run_id precedence (fail-closed): NEVER let the untrusted attestation
+    # document establish its own authoritative run identity. Authoritative run_id comes
+    # strictly from explicit expected_run_id or independent run_meta.json["run_id"].
     if not effective_run_id:
         meta_path = root / "run_meta.json"
         if meta_path.is_file():
@@ -321,6 +331,14 @@ def verify_netmon_attestations(
                     effective_run_id = meta_doc["run_id"].strip()
             except (OSError, ValueError):
                 pass
+    run_id_independently_bound = bool(effective_run_id)
+    if effective_run_id and doc_run_id and doc_run_id != effective_run_id:
+        malformed_results.append({
+            "evidence_ref": None,
+            "pcap_file": None,
+            "ok": False,
+            "reason": "run_id_mismatch",
+        })
 
     if not entries and not malformed_results:
         return {"total": 0, "verified": 0, "failed": 0}
@@ -328,6 +346,12 @@ def verify_netmon_attestations(
         return {
             "total": len(malformed_results),
             "verified": 0,
+            "wire_verified": 0,
+            "daemon_wire_verified": 0,
+            "client_wire_verified": 0,
+            "synthetic_receipts": 0,
+            "unknown_source_receipts": 0,
+            "run_id_independently_bound": run_id_independently_bound,
             "failed": len(malformed_results),
             "results": malformed_results,
         }
@@ -342,6 +366,8 @@ def verify_netmon_attestations(
     )
     verified = 0
     wire_verified = 0
+    daemon_wire_verified = 0
+    client_wire_verified = 0
     synthetic_receipts = 0
     unknown_source_receipts = 0
     failed = len(malformed_results)
@@ -377,10 +403,12 @@ def verify_netmon_attestations(
             })
             continue
 
-        # Cross-run replay protection (Astra Round-6 P0): bind every attestation receipt
-        # to the evaluated run_id whenever an expected run_id is established.
+        # Cross-run replay protection (Astra Round-6/8 P0): bind every attestation receipt
+        # to the independently established run_id (and also reject internal mismatch against
+        # any document-level run_id when no independent run_id was supplied).
         receipt_run_id = str(receipt.get("run_id") or "").strip()
-        if effective_run_id and receipt_run_id != effective_run_id:
+        target_run_id = effective_run_id or doc_run_id
+        if target_run_id and receipt_run_id != target_run_id:
             failed += 1
             results.append({
                 "evidence_ref": evidence_ref,
@@ -422,8 +450,12 @@ def verify_netmon_attestations(
 
         if ok:
             verified += 1
-            if capture_source == "wire_proxy":
+            if capture_source == "daemon_wire_proxy":
                 wire_verified += 1
+                daemon_wire_verified += 1
+            elif capture_source == "wire_proxy":
+                wire_verified += 1
+                client_wire_verified += 1
             elif capture_source == "synthetic_client_receipt":
                 synthetic_receipts += 1
             else:
@@ -442,8 +474,11 @@ def verify_netmon_attestations(
         "total": len(entries) + len(malformed_results),
         "verified": verified,
         "wire_verified": wire_verified,
+        "daemon_wire_verified": daemon_wire_verified,
+        "client_wire_verified": client_wire_verified,
         "synthetic_receipts": synthetic_receipts,
         "unknown_source_receipts": unknown_source_receipts,
+        "run_id_independently_bound": run_id_independently_bound,
         "failed": failed,
         "results": results,
     }
@@ -727,6 +762,7 @@ def export_compliance_bundle(
         "tool_calls.jsonl",
         "target_health.json",
         "oob_watchdog.json",
+        "run_meta.json",
         "roe_signed.json",
         "netmon_attestations.json",
     )
@@ -740,6 +776,7 @@ def export_compliance_bundle(
         root,
         netmon_attestations=netmon_attestations,
         public_key_pem=netmon_public_key_pem,
+        expected_run_id=str(run_meta.get("run_id") or "").strip() or None,
     )
 
     manifest_doc: dict[str, Any] = {
