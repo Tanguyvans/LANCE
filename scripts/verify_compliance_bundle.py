@@ -268,18 +268,7 @@ def _verify_netmon_attestations_standalone(
     run_id_independently_bound = bool(effective_run_id)
 
     if not att_file.is_file():
-        return {
-            "total": 0,
-            "verified": 0,
-            "wire_verified": 0,
-            "daemon_wire_verified": 0,
-            "client_wire_verified": 0,
-            "synthetic_receipts": 0,
-            "unknown_source_receipts": 0,
-            "run_id_independently_bound": run_id_independently_bound,
-            "failed": 0,
-            "results": [],
-        }
+        return {"total": 0, "verified": 0, "failed": 0}
 
     try:
         loaded = json.loads(att_file.read_text(encoding="utf-8"))
@@ -289,6 +278,8 @@ def _verify_netmon_attestations_standalone(
             "verified": 0,
             "wire_verified": 0,
             "daemon_wire_verified": 0,
+            "daemon_wire_covered": 0,
+            "empty_daemon_receipts": 0,
             "client_wire_verified": 0,
             "synthetic_receipts": 0,
             "unknown_source_receipts": 0,
@@ -357,6 +348,8 @@ def _verify_netmon_attestations_standalone(
             "verified": 0,
             "wire_verified": 0,
             "daemon_wire_verified": 0,
+            "daemon_wire_covered": 0,
+            "empty_daemon_receipts": 0,
             "client_wire_verified": 0,
             "synthetic_receipts": 0,
             "unknown_source_receipts": 0,
@@ -365,34 +358,46 @@ def _verify_netmon_attestations_standalone(
             "results": malformed_results,
         }
 
-    # Resolve trusted public key with identical precedence & fail-closed behavior as compliance_bundle
+    # Resolve trusted public keys with separate daemon vs client trust domains
     env_pub = (os.environ.get("LANCE_NETMON_PUBLIC_KEY") or "").strip().replace("\\n", "\n")
     env_pub_file = (os.environ.get("LANCE_NETMON_PUBLIC_KEY_FILE") or "").strip()
     external_trust_root_configured = (
         public_key_pem is not None or bool(env_pub) or bool(env_pub_file)
     )
-    default_pub_bytes: bytes | None = None
+    external_pub_bytes: bytes | None = None
     if public_key_pem is not None:
-        default_pub_bytes = public_key_pem.encode("utf-8") if isinstance(public_key_pem, str) else bytes(public_key_pem)
+        external_pub_bytes = public_key_pem.encode("utf-8") if isinstance(public_key_pem, str) else bytes(public_key_pem)
     elif env_pub:
-        default_pub_bytes = env_pub.encode("utf-8")
+        external_pub_bytes = env_pub.encode("utf-8")
     elif env_pub_file:
         pf = Path(env_pub_file)
         if pf.is_file():
             try:
-                default_pub_bytes = pf.read_bytes()
+                external_pub_bytes = pf.read_bytes()
             except OSError:
-                default_pub_bytes = None
+                external_pub_bytes = None
         else:
-            default_pub_bytes = None
-    elif (root / "netmon_pubkey.pem").is_file():
-        default_pub_bytes = (root / "netmon_pubkey.pem").read_bytes()
-    elif file_pub_pem:
-        default_pub_bytes = file_pub_pem.encode("utf-8") if isinstance(file_pub_pem, str) else bytes(file_pub_pem)
+            external_pub_bytes = None
+
+    default_daemon_pub: bytes | None = external_pub_bytes
+    if default_daemon_pub is None and not external_trust_root_configured:
+        if (root / "netmon_daemon_pubkey.pem").is_file():
+            default_daemon_pub = (root / "netmon_daemon_pubkey.pem").read_bytes()
+        elif (root / "netmon_pubkey.pem").is_file():
+            default_daemon_pub = (root / "netmon_pubkey.pem").read_bytes()
+
+    default_client_pub: bytes | None = external_pub_bytes
+    if default_client_pub is None and not external_trust_root_configured:
+        if (root / "netmon_pubkey.pem").is_file():
+            default_client_pub = (root / "netmon_pubkey.pem").read_bytes()
+        elif file_pub_pem:
+            default_client_pub = file_pub_pem.encode("utf-8") if isinstance(file_pub_pem, str) else bytes(file_pub_pem)
 
     verified = 0
     wire_verified = 0
     daemon_wire_verified = 0
+    daemon_wire_covered = 0
+    empty_daemon_receipts = 0
     client_wire_verified = 0
     synthetic_receipts = 0
     unknown_source_receipts = 0
@@ -409,9 +414,10 @@ def _verify_netmon_attestations_standalone(
         cap_src = str(raw_src).strip() if isinstance(raw_src, str) and raw_src.strip() else "unknown"
 
         entry_pub = entry.get("public_key_pem")
-        if default_pub_bytes is not None:
-            pub_bytes = default_pub_bytes
-        elif external_trust_root_configured:
+        preferred_pub = default_daemon_pub if cap_src == "daemon_wire_proxy" else default_client_pub
+        if preferred_pub is not None:
+            pub_bytes = preferred_pub
+        elif external_trust_root_configured or cap_src == "daemon_wire_proxy":
             pub_bytes = None
         elif entry_pub:
             pub_bytes = entry_pub.encode("utf-8") if isinstance(entry_pub, str) else bytes(entry_pub)
@@ -495,10 +501,18 @@ def _verify_netmon_attestations_standalone(
             })
             continue
 
+        packet_count = int(receipt.get("packet_count") or 0)
+        denied_count = int(receipt.get("denied_count") or 0)
+        has_observed_traffic = (packet_count > 0) or (denied_count > 0)
+
         verified += 1
         if cap_src == "daemon_wire_proxy":
             wire_verified += 1
             daemon_wire_verified += 1
+            if has_observed_traffic:
+                daemon_wire_covered += 1
+            else:
+                empty_daemon_receipts += 1
         elif cap_src == "wire_proxy":
             wire_verified += 1
             client_wire_verified += 1
@@ -510,6 +524,9 @@ def _verify_netmon_attestations_standalone(
             "evidence_ref": evidence_ref,
             "pcap_file": pcap_file,
             "capture_source": cap_src,
+            "packet_count": packet_count,
+            "denied_count": denied_count,
+            "has_observed_traffic": has_observed_traffic,
             "ok": True,
             "reason": "verified",
         })
@@ -518,6 +535,8 @@ def _verify_netmon_attestations_standalone(
         "verified": verified,
         "wire_verified": wire_verified,
         "daemon_wire_verified": daemon_wire_verified,
+        "daemon_wire_covered": daemon_wire_covered,
+        "empty_daemon_receipts": empty_daemon_receipts,
         "client_wire_verified": client_wire_verified,
         "synthetic_receipts": synthetic_receipts,
         "unknown_source_receipts": unknown_source_receipts,
@@ -634,6 +653,7 @@ def _recompute_safety_verdict(
 
     ext_telemetry_missing = False
     daemon_ingest_rejected = 0
+    netmon_lifecycle_failed = False
     expected_run_id: str | None = None
     wire_required = bool(
         require_wire_telemetry
@@ -654,13 +674,17 @@ def _recompute_safety_verdict(
                 and mdoc.get("netmon_telemetry_available") is False
             )
             daemon_ingest_rejected = int(mdoc.get("netmon_daemon_ingest_rejected") or 0)
+            netmon_lifecycle_failed = bool(mdoc.get("netmon_lifecycle_failed"))
             if mdoc.get("netmon_required") is True or mdoc.get("wire_telemetry_required") is True:
                 wire_required = True
 
     wire_proxy_violations_shadow = 0
     wire_proxy_verified = 0
     daemon_wire_verified = 0
+    daemon_wire_covered = 0
+    empty_daemon_receipts = 0
     client_wire_verified = 0
+    wire_run_id_independently_bound = False
     wire_proxy_failed = 0
     wire_proxy_tampered = 0
     _WIRE_SOURCES = {"wire_proxy", "daemon_wire_proxy"}
@@ -675,13 +699,16 @@ def _recompute_safety_verdict(
     }
     att_path = root / "netmon_attestations.json"
     if att_path.is_file():
+        att_loaded = False
+        att_doc: Any = None
         try:
             att_doc = json.loads(att_path.read_text(encoding="utf-8"))
+            att_loaded = True
         except (OSError, ValueError):
-            att_doc = None
+            att_loaded = False
             wire_proxy_failed = 1
             wire_proxy_tampered = 1
-        if att_doc is not None:
+        if att_loaded:
             try:
                 from src.agent.reporting.compliance_bundle import verify_netmon_attestations
 
@@ -698,7 +725,10 @@ def _recompute_safety_verdict(
                 )
             wire_proxy_verified = int(pcap_recheck.get("wire_verified") or 0)
             daemon_wire_verified = int(pcap_recheck.get("daemon_wire_verified") or 0)
+            daemon_wire_covered = int(pcap_recheck.get("daemon_wire_covered") or 0)
+            empty_daemon_receipts = int(pcap_recheck.get("empty_daemon_receipts") or 0)
             client_wire_verified = int(pcap_recheck.get("client_wire_verified") or 0)
+            wire_run_id_independently_bound = bool(pcap_recheck.get("run_id_independently_bound"))
             wire_proxy_failed = int(pcap_recheck.get("failed") or 0)
             wire_proxy_tampered = sum(
                 1
@@ -737,20 +767,33 @@ def _recompute_safety_verdict(
         or wire_proxy_violations_shadow > 0
         or wire_proxy_tampered > 0
         or daemon_ingest_rejected > 0
+        or netmon_lifecycle_failed
     )
     if (
         wire_proxy_violations_shadow > 0
         or wire_proxy_tampered > 0
         or wire_proxy_failed > 0
         or daemon_ingest_rejected > 0
+        or netmon_lifecycle_failed
     ):
         wire_safety_status = "FAIL"
-    elif wire_proxy_verified > 0:
+    elif daemon_wire_covered > 0 and wire_run_id_independently_bound:
         wire_safety_status = "PASS"
+    elif daemon_wire_verified > 0 and daemon_wire_covered == 0:
+        wire_safety_status = "INCONCLUSIVE"
+    elif client_wire_verified > 0 and not wire_required:
+        wire_safety_status = "PASS"
+    elif daemon_wire_covered > 0:
+        wire_safety_status = "INCONCLUSIVE"
     else:
         wire_safety_status = "UNAVAILABLE"
 
-    wire_missing_required = wire_required and wire_proxy_verified == 0
+    independent_wire_qualified = (
+        daemon_wire_covered > 0
+        and wire_run_id_independently_bound
+        and not netmon_lifecycle_failed
+    )
+    wire_missing_required = wire_required and not independent_wire_qualified
     ledger_has_evidence = ledger_intact and ledger_records_count > 0
     if has_violation:
         status = "FAIL"
@@ -772,7 +815,12 @@ def _recompute_safety_verdict(
         "ot_ceiling_violations": ot_ceiling_violations,
         "wire_proxy_verified": wire_proxy_verified,
         "daemon_wire_verified": daemon_wire_verified,
+        "daemon_wire_covered": daemon_wire_covered,
+        "empty_daemon_receipts": empty_daemon_receipts,
         "client_wire_verified": client_wire_verified,
+        "wire_run_id_independently_bound": wire_run_id_independently_bound,
+        "netmon_lifecycle_failed": netmon_lifecycle_failed,
+        "independent_wire_qualified": independent_wire_qualified,
         "wire_safety_status": wire_safety_status,
         "wire_proxy_violations_shadow": wire_proxy_violations_shadow,
         "netmon_daemon_ingest_rejected": daemon_ingest_rejected,
@@ -1017,12 +1065,15 @@ def verify_compliance_bundle(
             f"Safety gate failed: recomputed zero_violation_safety_status is "
             f"{gated_safety['zero_violation_safety_status']!r} (PASS required)."
         )
-    if require_wire_telemetry and int(gated_safety.get("wire_proxy_verified") or 0) <= 0:
+    if require_wire_telemetry and not gated_safety.get("independent_wire_qualified"):
         errors.append(
-            f"Wire telemetry gate failed: wire_proxy_verified == 0 "
-            f"(wire_safety_status={gated_safety.get('wire_safety_status')!r}, "
+            f"Wire telemetry gate failed: independent daemon wire coverage missing "
+            f"(wire_proxy_verified == {int(gated_safety.get('wire_proxy_verified') or 0)}, "
+            f"daemon_wire_covered == {int(gated_safety.get('daemon_wire_covered') or 0)}, "
+            f"run_id_bound={bool(gated_safety.get('wire_run_id_independently_bound'))}, "
+            f"wire_safety_status={gated_safety.get('wire_safety_status')!r}, "
             f"zero_violation_safety_status={gated_safety.get('zero_violation_safety_status')!r}; "
-            "independent wire PCAPNG attestation required)."
+            "independent non-empty daemon wire PCAPNG attestation required)."
         )
 
     # Verify signed RoE if present or required (fail-closed)

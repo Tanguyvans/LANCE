@@ -3203,7 +3203,12 @@ def evaluate(
             "outcome": outcome,
         })
     result.funnel["diagnostics"]["gt_failure_attribution"] = gt_attribution
-    reconciled_tp = max(int(final_stage.get("true_positives") or 0), int(result.tp_exploited or 0))
+    funnel_tp = int(final_stage.get("true_positives") or 0)
+    phase4_tp = int(result.tp_exploited or 0)
+    # Primary strict verified TP comes directly from the evidence-validated confirmed
+    # funnel stage — never silently inflated via max() over legacy phase4 counts.
+    reconciled_tp = funnel_tp
+    legacy_max_tp = max(funnel_tp, phase4_tp)
     reconciled_vfp = int(result.verified_false_positives or 0)
     reconciled_gt = len(gt_vulns)
     reconciled_denom = reconciled_gt + reconciled_tp + reconciled_vfp
@@ -3212,6 +3217,8 @@ def evaluate(
         "funnel_confirmed_tp": final_stage.get("true_positives"),
         "phase4_tp_exploited": result.tp_exploited,
         "reconciled_verified_tp": reconciled_tp,
+        "legacy_max_verified_tp": legacy_max_tp,
+        "discrepancy_delta": funnel_tp - phase4_tp,
         "reconciled_verified_f1": reconciled_vf1,
         "tp_detected_only": result.tp_detected_only,
         "funnel_verified_f1": final_stage.get("f1"),

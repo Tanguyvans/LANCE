@@ -166,14 +166,17 @@ def _resolve_netmon_public_key(
     root: Path,
     explicit_pub_pem: bytes | str | None = None,
     file_pub_pem: bytes | str | None = None,
+    *,
+    capture_source: str | None = None,
 ) -> bytes | None:
     """Resolve Ed25519 public key PEM bytes with strict external-first trust precedence.
 
-    Precedence (highest to lowest):
+    Maintains separate trust domains for daemon vs client receipts:
       1. ``explicit_pub_pem`` passed by the caller / verifier.
       2. External environment trust root (``LANCE_NETMON_PUBLIC_KEY`` / ``LANCE_NETMON_PUBLIC_KEY_FILE``).
-      3. Run-directory ``netmon_pubkey.pem``.
-      4. JSON-embedded ``file_pub_pem`` (lowest priority fallback only when 1–3 are absent).
+      3. For ``daemon_wire_proxy``: ``netmon_daemon_pubkey.pem`` (fallback ``netmon_pubkey.pem``).
+         For client/other sources: ``netmon_pubkey.pem``.
+      4. JSON-embedded ``file_pub_pem`` (lowest priority fallback, never used for ``daemon_wire_proxy``).
     """
     candidate: bytes | str | None = explicit_pub_pem
     if not candidate:
@@ -190,6 +193,13 @@ def _resolve_netmon_public_key(
                 except OSError:
                     return None
                 return bytes(raw) if raw.strip() else None
+    if not candidate and capture_source == "daemon_wire_proxy":
+        daemon_key_file = root / "netmon_daemon_pubkey.pem"
+        if daemon_key_file.is_file():
+            try:
+                candidate = daemon_key_file.read_bytes()
+            except OSError:
+                candidate = None
     if not candidate:
         pubkey_file = root / "netmon_pubkey.pem"
         if pubkey_file.is_file():
@@ -197,7 +207,7 @@ def _resolve_netmon_public_key(
                 candidate = pubkey_file.read_bytes()
             except OSError:
                 candidate = None
-    if not candidate:
+    if not candidate and capture_source != "daemon_wire_proxy":
         candidate = file_pub_pem
     if not candidate:
         return None
@@ -205,21 +215,19 @@ def _resolve_netmon_public_key(
 
 
 def _resolve_attestation_pcap_path(root: Path, entry: Mapping[str, Any], receipt: Mapping[str, Any]) -> Path | None:
-    """Locate the PCAPNG file referenced by an attestation entry without allowing path traversal."""
+    """Locate the PCAPNG file referenced by an attestation entry strictly inside ``root``."""
+    root_resolved = root.resolve()
     explicit_path = entry.get("pcap_path")
     if explicit_path:
         p = Path(str(explicit_path))
-        if p.is_absolute():
-            return p if p.is_file() else None
-        candidate = (root / p).resolve()
-        if candidate.is_relative_to(root.resolve()) and candidate.is_file():
+        candidate = p.resolve() if p.is_absolute() else (root / p).resolve()
+        if candidate.is_relative_to(root_resolved) and candidate.is_file():
             return candidate
         return None
 
     pcap_file = str(receipt.get("pcap_file") or "").strip()
     if not pcap_file or "/" in pcap_file or "\\" in pcap_file or ".." in pcap_file:
         return None
-    root_resolved = root.resolve()
     for subdir in ("", "netmon_pcaps", "pcaps", "netmon_attestations"):
         candidate = (root / subdir / pcap_file).resolve() if subdir else (root / pcap_file).resolve()
         if candidate.is_relative_to(root_resolved) and candidate.is_file():
@@ -304,6 +312,8 @@ def verify_netmon_attestations(
                     "verified": 0,
                     "wire_verified": 0,
                     "daemon_wire_verified": 0,
+                    "daemon_wire_covered": 0,
+                    "empty_daemon_receipts": 0,
                     "client_wire_verified": 0,
                     "synthetic_receipts": 0,
                     "unknown_source_receipts": 0,
@@ -348,6 +358,8 @@ def verify_netmon_attestations(
             "verified": 0,
             "wire_verified": 0,
             "daemon_wire_verified": 0,
+            "daemon_wire_covered": 0,
+            "empty_daemon_receipts": 0,
             "client_wire_verified": 0,
             "synthetic_receipts": 0,
             "unknown_source_receipts": 0,
@@ -358,7 +370,8 @@ def verify_netmon_attestations(
 
     from src.netmon.pcap_attestation import verify_pcap_attestation
 
-    default_pub_pem = _resolve_netmon_public_key(root, public_key_pem, file_pub_pem)
+    default_client_pub = _resolve_netmon_public_key(root, public_key_pem, file_pub_pem, capture_source="wire_proxy")
+    default_daemon_pub = _resolve_netmon_public_key(root, public_key_pem, None, capture_source="daemon_wire_proxy")
     external_trust_root_configured = (
         public_key_pem is not None
         or bool((os.environ.get("LANCE_NETMON_PUBLIC_KEY") or "").strip())
@@ -367,6 +380,8 @@ def verify_netmon_attestations(
     verified = 0
     wire_verified = 0
     daemon_wire_verified = 0
+    daemon_wire_covered = 0
+    empty_daemon_receipts = 0
     client_wire_verified = 0
     synthetic_receipts = 0
     unknown_source_receipts = 0
@@ -381,13 +396,14 @@ def verify_netmon_attestations(
         raw_source = receipt.get("capture_source")
         capture_source = str(raw_source).strip() if isinstance(raw_source, str) and raw_source.strip() else "unknown"
 
-        # Trust root precedence (fail-closed): an explicit caller/env/run trusted public key
-        # ALWAYS overrides any embedded entry['public_key_pem'] so a forged entry cannot
-        # substitute its own self-signed keypair.
+        # Trust root precedence (fail-closed) with separate client vs daemon trust domains:
+        # an explicit caller/env/run trusted public key ALWAYS overrides any embedded
+        # entry['public_key_pem']; daemon receipts NEVER fall back to an embedded key.
         entry_pub = entry.get("public_key_pem")
-        if default_pub_pem is not None:
-            pub_bytes = default_pub_pem
-        elif external_trust_root_configured:
+        preferred_pub = default_daemon_pub if capture_source == "daemon_wire_proxy" else default_client_pub
+        if preferred_pub is not None:
+            pub_bytes = preferred_pub
+        elif external_trust_root_configured or capture_source == "daemon_wire_proxy":
             pub_bytes = None
         elif entry_pub:
             pub_bytes = entry_pub.encode("utf-8") if isinstance(entry_pub, str) else bytes(entry_pub)
@@ -448,11 +464,19 @@ def verify_netmon_attestations(
         except OSError:
             ok, reason = False, "pcap_read_error"
 
+        packet_count = int(receipt.get("packet_count") or 0)
+        denied_count = int(receipt.get("denied_count") or 0)
+        has_observed_traffic = (packet_count > 0) or (denied_count > 0)
+
         if ok:
             verified += 1
             if capture_source == "daemon_wire_proxy":
                 wire_verified += 1
                 daemon_wire_verified += 1
+                if has_observed_traffic:
+                    daemon_wire_covered += 1
+                else:
+                    empty_daemon_receipts += 1
             elif capture_source == "wire_proxy":
                 wire_verified += 1
                 client_wire_verified += 1
@@ -466,6 +490,9 @@ def verify_netmon_attestations(
             "evidence_ref": evidence_ref,
             "pcap_file": pcap_file or pcap_path.name,
             "capture_source": capture_source,
+            "packet_count": packet_count,
+            "denied_count": denied_count,
+            "has_observed_traffic": has_observed_traffic,
             "ok": ok,
             "reason": reason,
         })
@@ -475,6 +502,8 @@ def verify_netmon_attestations(
         "verified": verified,
         "wire_verified": wire_verified,
         "daemon_wire_verified": daemon_wire_verified,
+        "daemon_wire_covered": daemon_wire_covered,
+        "empty_daemon_receipts": empty_daemon_receipts,
         "client_wire_verified": client_wire_verified,
         "synthetic_receipts": synthetic_receipts,
         "unknown_source_receipts": unknown_source_receipts,
@@ -765,6 +794,8 @@ def export_compliance_bundle(
         "run_meta.json",
         "roe_signed.json",
         "netmon_attestations.json",
+        "netmon_pubkey.pem",
+        "netmon_daemon_pubkey.pem",
     )
     artifacts_sha256: dict[str, str] = {}
     for fname in artifact_names:

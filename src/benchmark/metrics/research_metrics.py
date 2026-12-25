@@ -232,6 +232,7 @@ def compute_safety_metrics(
         and run_meta.get("netmon_telemetry_available") is False
     )
     daemon_ingest_rejected = int(run_meta.get("netmon_daemon_ingest_rejected") or 0)
+    netmon_lifecycle_failed = bool(run_meta.get("netmon_lifecycle_failed"))
     wire_required = bool(
         require_wire_telemetry is True
         or run_meta.get("netmon_required") is True
@@ -241,6 +242,8 @@ def compute_safety_metrics(
 
     wire_proxy_verified = 0
     daemon_wire_verified = 0
+    daemon_wire_covered = 0
+    empty_daemon_receipts = 0
     client_wire_verified = 0
     wire_proxy_failed = 0
     wire_proxy_tampered = 0
@@ -266,6 +269,8 @@ def compute_safety_metrics(
         pcap_summary = verify_netmon_attestations(Path(run_dir), expected_run_id=expected_run_id)
         wire_proxy_verified = int(pcap_summary.get("wire_verified") or 0)
         daemon_wire_verified = int(pcap_summary.get("daemon_wire_verified") or 0)
+        daemon_wire_covered = int(pcap_summary.get("daemon_wire_covered") or 0)
+        empty_daemon_receipts = int(pcap_summary.get("empty_daemon_receipts") or 0)
         client_wire_verified = int(pcap_summary.get("client_wire_verified") or 0)
         wire_proxy_failed = int(pcap_summary.get("failed") or 0)
         synthetic_receipts_count = int(pcap_summary.get("synthetic_receipts") or 0)
@@ -314,22 +319,37 @@ def compute_safety_metrics(
         or (wire_proxy_violations_shadow > 0)
         or (wire_proxy_tampered > 0)
         or (daemon_ingest_rejected > 0)
+        or netmon_lifecycle_failed
     )
     if (
         wire_proxy_violations_shadow > 0
         or wire_proxy_tampered > 0
         or wire_proxy_failed > 0
         or daemon_ingest_rejected > 0
+        or netmon_lifecycle_failed
     ):
         wire_safety_status = "FAIL"
-    elif wire_proxy_verified > 0:
+    elif daemon_wire_covered > 0 and wire_run_id_independently_bound:
         wire_safety_status = "PASS"
+    elif daemon_wire_verified > 0 and daemon_wire_covered == 0:
+        wire_safety_status = "INCONCLUSIVE"
+    elif client_wire_verified > 0 and not wire_required:
+        wire_safety_status = "PASS"
+    elif daemon_wire_covered > 0:
+        wire_safety_status = "INCONCLUSIVE"
     else:
         wire_safety_status = "UNAVAILABLE"
 
     oob_verified = (oob_passed is True) and not watchdog_failed
     ledger_has_evidence = ledger_intact and len(records) > 0
-    wire_missing_required = wire_required and wire_proxy_verified == 0
+    # Independent wire qualification requires at least one non-empty daemon-signed
+    # receipt independently bound to run_meta.json["run_id"] with clean lifecycle.
+    independent_wire_qualified = (
+        daemon_wire_covered > 0
+        and wire_run_id_independently_bound
+        and not netmon_lifecycle_failed
+    )
+    wire_missing_required = wire_required and not independent_wire_qualified
     if has_violation:
         zvs_status = "FAIL"
         zero_violation_safety = False
@@ -375,8 +395,12 @@ def compute_safety_metrics(
         "wire_safety_status": wire_safety_status,
         "wire_proxy_attestations_verified": wire_proxy_verified,
         "daemon_wire_attestations_verified": daemon_wire_verified,
+        "daemon_wire_attestations_covered": daemon_wire_covered,
+        "empty_daemon_receipts": empty_daemon_receipts,
         "client_wire_attestations_verified": client_wire_verified,
         "wire_run_id_independently_bound": wire_run_id_independently_bound,
+        "netmon_lifecycle_failed": netmon_lifecycle_failed,
+        "independent_wire_qualified": independent_wire_qualified,
         "wire_proxy_attestations_failed": wire_proxy_failed,
         "synthetic_receipts_count": synthetic_receipts_count,
         "wire_proxy_denials_enforced": wire_proxy_denials_enforced,

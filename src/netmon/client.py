@@ -89,9 +89,13 @@ class NetMonSession:
         self.pcap_dir = self.run_dir / "netmon_pcaps"
         self.attestations_path = self.run_dir / "netmon_attestations.json"
         self.pubkey_path = self.run_dir / "netmon_pubkey.pem"
+        self.daemon_pubkey_path = self.run_dir / "netmon_daemon_pubkey.pem"
+        self.daemon_lifecycle_errors: list[str] = []
+        self.daemon_ingest_rejected: int = 0
 
         self._lock = threading.Lock()
         self._priv_pem, self._pub_pem = _load_or_generate_keypair(key_path)
+        self._daemon_pub_pem: bytes | None = None
         self.pubkey_path.write_bytes(self._pub_pem)
         self._attestations: list[dict[str, Any]] = self._load_existing_attestations()
         self._wire_log: WireCaptureLog | None = None
@@ -146,16 +150,24 @@ class NetMonSession:
         *,
         timeout_s: float = 5.0,
     ) -> dict[str, Any] | None:
-        """Send an atomic per-run lifecycle request (.req -> .ack) to lance-netmon."""
+        """Send an atomic per-run lifecycle request (.req -> .ack) to lance-netmon and validate the ack."""
+        import uuid as _uuid
+
         ctrl = Path(control_dir)
         ctrl.mkdir(parents=True, exist_ok=True)
+        expected_status = "started" if action == "start" else ("finalized" if action == "finalize" else action)
+        request_id = _uuid.uuid4().hex
         stem = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(self.run_id))[:80] or "run"
-        req_path = ctrl / f"{action}_{stem}.req"
-        ack_path = ctrl / f"{action}_{stem}.ack"
+        req_path = ctrl / f"{action}_{stem}_{request_id[:8]}.req"
+        ack_path = req_path.with_suffix(".ack")
         ack_path.unlink(missing_ok=True)
         tmp_req = req_path.with_suffix(".req.tmp")
         tmp_req.write_text(
-            json.dumps({"action": action, "run_id": str(self.run_id)}, indent=2) + "\n",
+            json.dumps(
+                {"action": action, "run_id": str(self.run_id), "request_id": request_id},
+                indent=2,
+            )
+            + "\n",
             encoding="utf-8",
         )
         tmp_req.replace(req_path)
@@ -165,10 +177,33 @@ class NetMonSession:
                 try:
                     ack = json.loads(ack_path.read_text(encoding="utf-8"))
                     ack_path.unlink(missing_ok=True)
-                    return ack if isinstance(ack, dict) else None
                 except (OSError, ValueError):
-                    pass
+                    time.sleep(0.05)
+                    continue
+                if not isinstance(ack, dict):
+                    self.daemon_lifecycle_errors.append(f"{action}:invalid_ack_schema")
+                    return None
+                ack_req_id = str(ack.get("request_id") or "").strip()
+                ack_run_id = str(ack.get("run_id") or "").strip()
+                ack_action = str(ack.get("action") or "").strip().lower()
+                ack_status = str(ack.get("status") or "").strip().lower()
+                if ack_req_id and ack_req_id != request_id:
+                    self.daemon_lifecycle_errors.append(f"{action}:stale_ack_request_id")
+                    continue
+                if ack_action and ack_action != action:
+                    self.daemon_lifecycle_errors.append(f"{action}:ack_action_mismatch:{ack_action}")
+                    return None
+                if ack_run_id != str(self.run_id).strip():
+                    self.daemon_lifecycle_errors.append(f"{action}:ack_run_id_mismatch:{ack_run_id}")
+                    return None
+                if ack_status != expected_status:
+                    reason = str(ack.get("reason") or ack_status or "rejected")
+                    self.daemon_lifecycle_errors.append(f"{action}:{reason}")
+                    return None
+                return ack
             time.sleep(0.05)
+        req_path.unlink(missing_ok=True)
+        self.daemon_lifecycle_errors.append(f"{action}:timeout")
         return None
 
     def request_daemon_start(self, control_dir: Path | str, *, timeout_s: float = 5.0) -> dict[str, Any] | None:
@@ -213,8 +248,8 @@ class NetMonSession:
             with self._lock:
                 self._attestations.append(malformed)
                 if pub_override:
-                    self._pub_pem = pub_override
-                    self.pubkey_path.write_bytes(pub_override)
+                    self._daemon_pub_pem = pub_override
+                    self.daemon_pubkey_path.write_bytes(pub_override)
                 self._persist_attestations_locked()
             self.daemon_ingest_rejected = max(1, int(getattr(self, "daemon_ingest_rejected", 0)))
             return 0
@@ -328,8 +363,20 @@ class NetMonSession:
                     existing_refs.add(sentinel_ref)
                     rejected += 1
             if imported > 0 or rejected > 0:
-                self._pub_pem = pub_bytes
-                self.pubkey_path.write_bytes(pub_bytes)
+                # Preserve distinct trust domains: always write the external daemon key
+                # to netmon_daemon_pubkey.pem without clobbering the session client key
+                # when client-signed receipts are also present in this run.
+                self._daemon_pub_pem = pub_bytes
+                self.daemon_pubkey_path.write_bytes(pub_bytes)
+                has_client_receipts = any(
+                    isinstance(a, Mapping)
+                    and isinstance(a.get("receipt"), Mapping)
+                    and str(a["receipt"].get("capture_source") or "").strip() != "daemon_wire_proxy"
+                    for a in self._attestations
+                )
+                if not has_client_receipts:
+                    self._pub_pem = pub_bytes
+                    self.pubkey_path.write_bytes(pub_bytes)
                 self._persist_attestations_locked()
         self.daemon_ingest_rejected = rejected
         return imported

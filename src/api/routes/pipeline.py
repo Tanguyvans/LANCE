@@ -434,19 +434,19 @@ def _evaluate_single_run(pipeline: Any, req: StartRequest) -> dict[str, Any]:
         }
         if reason:
             summary["reason"] = reason
+        manifest_file = run_dir / "06_compliance_manifest.json"
+        if manifest_file.is_file():
+            try:
+                import hashlib
+                summary["compliance_manifest_sha256"] = hashlib.sha256(
+                    manifest_file.read_bytes()
+                ).hexdigest()
+            except OSError:
+                pass
+        # Keep run_meta.json immutable once the compliance bundle has been exported:
+        # evaluation_summary.json and evaluation.json are the authoritative post-run
+        # evaluation artifacts.
         _write_private_json(run_dir / "evaluation_summary.json", summary)
-        try:
-            pipeline._update_run_meta({
-                "evaluation": {
-                    "status": status,
-                    "metrics": metrics,
-                    **({"reason": reason} if reason else {}),
-                }
-            })
-        except Exception:
-            # Evaluation reporting must never turn a completed run into a
-            # failed pipeline if metadata persistence is unavailable.
-            pass
         return event
 
     if req.runner_kind == "rules":
@@ -1165,23 +1165,20 @@ def _batch_thread(req: BatchRequest):
                     camel_isolation=req.camel_isolation,
                     roe_policy=batch_roe_policy,
                     manage_scenario=True,
-                )
-                _state["run_dir"] = str(pipeline.run_dir)
-                run_results = pipeline.run(
-                    stream_callback=make_callback(sid),
-                    stop_event=_state.get("stop_event"),
-                )
-                try:
-                    pipeline._update_run_meta({
+                    initial_run_meta={
                         "batch": {
                             "batch_id": batch_id,
                             "batch_index": idx,
                             "batch_total": total,
                             "scenario_id": sid,
                         }
-                    })
-                except Exception:
-                    pass
+                    },
+                )
+                _state["run_dir"] = str(pipeline.run_dir)
+                run_results = pipeline.run(
+                    stream_callback=make_callback(sid),
+                    stop_event=_state.get("stop_event"),
+                )
             except Exception as exc:
                 failed_run_dir = getattr(pipeline, "run_dir", None)
                 tracker = getattr(pipeline, "tracker", None)

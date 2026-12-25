@@ -492,19 +492,16 @@ def run_batch(
                 blind=blind,
                 benchmark_split=benchmark_split,
                 execution_profile=execution_profile,
-            )
-            run_results = pipeline.run()
-            try:
-                pipeline._update_run_meta({
+                initial_run_meta={
                     "batch": {
                         "batch_id": batch_id,
                         "batch_index": idx,
                         "batch_total": len(scenario_ids),
                         "scenario_id": sid,
                     }
-                })
-            except Exception:
-                pass
+                },
+            )
+            run_results = pipeline.run()
         except Exception as exc:
             failed_run_dir = getattr(pipeline, "run_dir", None)
             tracker = getattr(pipeline, "tracker", None)

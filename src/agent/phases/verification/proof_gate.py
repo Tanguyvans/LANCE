@@ -112,14 +112,14 @@ def check_differential_poc(
         "new_exploit_marker": new_marker,
     }
 
-    if new_marker and (poc["status_code"] is None or poc["status_code"] not in {400, 401, 403, 404, 429}):
-        return {"distinguishable": True, "reason": "exploit_marker_absent_in_control", "delta": delta}
     if not both_statuses_known:
         return {
             "distinguishable": False,
             "reason": "missing_http_status_in_differential_pair",
             "delta": delta,
         }
+    if new_marker and poc["status_code"] not in {400, 401, 403, 404, 429}:
+        return {"distinguishable": True, "reason": "exploit_marker_absent_in_control", "delta": delta}
     if status_diff and poc["status_code"] not in {400, 401, 403, 404, 429}:
         return {"distinguishable": True, "reason": "status_code_transition", "delta": delta}
     if not same_body and len_delta >= 48 and rel_delta >= 0.15 and poc["status_code"] not in {400, 401, 403, 404, 429}:

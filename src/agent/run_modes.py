@@ -507,20 +507,21 @@ class LanceRunner:
         try:
             return self.pipeline.run(stream_callback=stream_callback, stop_event=stop_event)
         finally:
-            self._tag()
             if self.runner_kind == "rules":
                 from src.agent.rules_audit import write_summary
                 try:
                     write_summary(self.pipeline.run_dir)
-                except Exception:
-                    # A derived summary must never replace the audit's failure.
+                except Exception as exc:
+                    # A derived summary must never replace the audit's failure,
+                    # and must never mutate run_meta.json after compliance bundle export.
                     log.exception("Could not write the rules audit summary")
-                    updater = getattr(self.pipeline, "_update_run_meta", None)
-                    if callable(updater):
-                        try:
-                            updater({"rules_summary_status": "failed"})
-                        except Exception:
-                            log.exception("Could not record rules summary failure")
+                    try:
+                        (Path(self.pipeline.run_dir) / "rules_summary_error.json").write_text(
+                            json.dumps({"rules_summary_status": "failed", "error": str(exc)}, indent=2),
+                            encoding="utf-8",
+                        )
+                    except Exception:
+                        log.exception("Could not record rules summary failure sidecar")
 
 
 @contextmanager
@@ -585,12 +586,15 @@ def make_runner(
             # Interactive rules audits run without a default action or time
             # ceiling; explicit limits stay available when a caller needs one.
         from src.agent.pipeline import Pipeline
+        init_meta = dict(pipeline_kwargs.pop("initial_run_meta", None) or {})
+        init_meta.setdefault("runner_kind", kind)
         pipeline = Pipeline(
             provider=provider, scenario_id=scenario_id,
             target_network=target_network, excluded_ips=excluded_ips,
             max_cost_usd=max_cost_usd,
             max_tool_calls=max_tool_calls, max_duration_s=max_duration_s,
             execution_profile=execution_profile, output_dir=output_dir,
+            initial_run_meta=init_meta,
             **pipeline_kwargs,
         )
         return LanceRunner(pipeline, kind)

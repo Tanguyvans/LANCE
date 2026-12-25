@@ -29,7 +29,8 @@ def test_rules_scoring_is_explicitly_not_applicable_and_never_reads_oracle(tmp_p
     event = _evaluate_single_run(pipeline, StartRequest(runner_kind="rules", scenario_id="1"))
     assert event["status"] == "not_applicable" and event["metrics"] is None
     assert json.loads((tmp_path / "evaluation_summary.json").read_text())["status"] == "not_applicable"
-    assert pipeline.meta_updates[-1]["evaluation"]["status"] == "not_applicable"
+    # Post-run evaluation must NOT mutate run_meta.json (preserves compliance manifest SHA-256).
+    assert pipeline.meta_updates == []
     assert not (tmp_path / "evaluation.json").exists()
 
 

@@ -171,7 +171,8 @@ class PairRunner:
                           audit_inventory=inventory, execution_profile="full", phases=[3, 4],
                           max_tool_calls=self.config["max_tool_calls"], max_duration_s=self.config["max_duration_s"],
                           max_cost_usd=self.config["max_cost_usd"],
-                          comparison_unlimited=(self.config["max_duration_s"] is None and self.config["max_cost_usd"] is None))
+                          comparison_unlimited=(self.config["max_duration_s"] is None and self.config["max_cost_usd"] is None),
+                          initial_run_meta={"comparison_id": self.id, "comparison_arm": policy})
         self.data["arms"][policy] = worker.run_dir.name
         self.save()
 
@@ -180,10 +181,7 @@ class PairRunner:
             if value.get("type") not in {"pipeline_done", "runner_done"} and self.callback:
                 self.callback({**value, "comparison_id": self.id, "comparison_arm": policy,
                                "run_dir": str(worker.run_dir)})
-        try:
-            worker.run(stream_callback=event, stop_event=stop_event)
-        finally:
-            worker._update_run_meta({"comparison_id": self.id, "comparison_arm": policy})
+        worker.run(stream_callback=event, stop_event=stop_event)
         return worker.run_dir
 
     def run(self, *, callback, stop_event):

@@ -112,6 +112,7 @@ class Pipeline(
         roe_policy: dict | None = None,  # Verified Ed25519 signed RoE policy from src.agent.roe.verify_roe()
         camel_isolation: bool = False,  # Opt-in Dual-LLM / CaMeL provenance isolation for untrusted outputs
         quarantined_llm=None,  # Optional tool-less Q-LLM callable(system, user) -> str
+        initial_run_meta: dict | None = None,  # Pre-execution metadata frozen into run_meta.json before export
     ):
         from src.agent.audit_experiment import validate_configuration
         self.rules_scenario_audit = (
@@ -192,6 +193,7 @@ class Pipeline(
         self.target_network = target_network
         self.roe_policy = dict(roe_policy) if isinstance(roe_policy, dict) else None
         self._roe_meta: dict = {}
+        self._initial_run_meta: dict = dict(initial_run_meta) if isinstance(initial_run_meta, dict) else {}
         self.camel_isolation = bool(
             camel_isolation
             or (os.environ.get("LANCE_CAMEL_ISOLATION", "") or "").strip().lower() in {"1", "true", "yes", "on"}
@@ -312,12 +314,24 @@ class Pipeline(
             if is_netmon_enabled():
                 run_id = getattr(self, "run_id", None) or self.run_dir.name
                 self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=run_id)
+        netmon_lifecycle_errors: list[str] = []
         if getattr(self, "netmon_session", None) is not None:
             control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
             if control_dir and hasattr(self.netmon_session, "request_daemon_start"):
                 try:
-                    self.netmon_session.request_daemon_start(control_dir)
+                    start_ack = self.netmon_session.request_daemon_start(control_dir)
+                    expected_id = str(getattr(self.netmon_session, "run_id", "") or "").strip()
+                    if (
+                        not isinstance(start_ack, dict)
+                        or start_ack.get("status") != "started"
+                        or (expected_id and str(start_ack.get("run_id") or "").strip() != expected_id)
+                    ):
+                        err_msg = f"daemon_start_rejected:{start_ack!r}"
+                        netmon_lifecycle_errors.append(err_msg)
+                        log.warning("NetMon daemon start handshake rejected (fail-closed): %s", err_msg)
                 except Exception as exc:
+                    err_msg = f"daemon_start_exception:{exc}"
+                    netmon_lifecycle_errors.append(err_msg)
                     log.warning("NetMon daemon start handshake failed: %s", exc)
         primary_error = None
         self._run_error_diagnostic = None
@@ -522,7 +536,16 @@ class Pipeline(
                 try:
                     control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
                     if control_dir and hasattr(self.netmon_session, "request_daemon_finalize"):
-                        self.netmon_session.request_daemon_finalize(control_dir)
+                        fin_ack = self.netmon_session.request_daemon_finalize(control_dir)
+                        expected_id = str(getattr(self.netmon_session, "run_id", "") or "").strip()
+                        if (
+                            not isinstance(fin_ack, dict)
+                            or fin_ack.get("status") != "finalized"
+                            or (expected_id and str(fin_ack.get("run_id") or "").strip() != expected_id)
+                        ):
+                            err_msg = f"daemon_finalize_rejected:{fin_ack!r}"
+                            netmon_lifecycle_errors.append(err_msg)
+                            log.warning("NetMon daemon finalize handshake rejected (fail-closed): %s", err_msg)
                     daemon_dir = (
                         os.environ.get("LANCE_NETMON_DAEMON_DIR")
                         or os.environ.get("LANCE_NETMON_PCAP_DIR")
@@ -533,11 +556,15 @@ class Pipeline(
                     netmon_daemon_ingest_rejected = int(
                         getattr(self.netmon_session, "daemon_ingest_rejected", 0) or 0
                     )
+                    for le in getattr(self.netmon_session, "daemon_lifecycle_errors", None) or []:
+                        if le not in netmon_lifecycle_errors:
+                            netmon_lifecycle_errors.append(str(le))
                     self.netmon_session.finalize()
                 except Exception as exc:
                     netmon_daemon_ingest_rejected = max(
                         1, int(getattr(self.netmon_session, "daemon_ingest_rejected", 0) or 0)
                     )
+                    netmon_lifecycle_errors.append(f"daemon_finalize_exception:{exc}")
                     log.warning("NetMon session finalize/ingest failed (recorded fail-closed): %s", exc)
                     capture_lifecycle_error("netmon_finalize", exc)
             # The dashboard may request a stop while teardown is in progress.
@@ -572,6 +599,9 @@ class Pipeline(
             }
             if netmon_daemon_ingest_rejected > 0:
                 metadata_updates["netmon_daemon_ingest_rejected"] = netmon_daemon_ingest_rejected
+            if netmon_lifecycle_errors:
+                metadata_updates["netmon_lifecycle_failed"] = True
+                metadata_updates["netmon_lifecycle_errors"] = list(netmon_lifecycle_errors)
             if getattr(self, "camel_isolation", False) and hasattr(self, "_camel_stats"):
                 metadata_updates["camel_extractions"] = dict(self._camel_stats)
             if self._run_error_diagnostic is not None:
@@ -854,7 +884,17 @@ class Pipeline(
                 self._roe_meta = archive_roe(self.run_dir, self.roe_policy)
             run_meta.update(self._roe_meta)
         run_meta.setdefault("run_id", getattr(self, "run_id", None) or self.run_dir.name)
-        (self.run_dir / "run_meta.json").write_text(json.dumps(run_meta, indent=2))
+        meta_path = self.run_dir / "run_meta.json"
+        existing_meta: dict = {}
+        if meta_path.is_file():
+            try:
+                loaded_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_meta, dict):
+                    existing_meta = loaded_meta
+            except (OSError, ValueError):
+                existing_meta = {}
+        merged_meta = {**existing_meta, **getattr(self, "_initial_run_meta", {}), **run_meta}
+        meta_path.write_text(json.dumps(merged_meta, indent=2), encoding="utf-8")
 
         if stream_callback:
             stream_callback({
