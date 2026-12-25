@@ -371,7 +371,7 @@ def extract_web_surface(
                     if joined:
                         orig["candidate_urls"].add(joined)
 
-            # 2. OpenAPI / Swagger JSON
+            # 2. OpenAPI / Swagger JSON + generic JSON path/artifact catalogs
             if ctype == "application/json" or body.lstrip().startswith("{"):
                 c_paths, t_paths, o_hints = _parse_openapi_paths(body)
                 for h in o_hints:
@@ -382,6 +382,40 @@ def extract_web_surface(
                     joined = _same_origin_join(url, cp, device_ip)
                     if joined:
                         orig["candidate_urls"].add(joined)
+                try:
+                    jobj = json.loads(body)
+                except ValueError:
+                    jobj = None
+                if isinstance(jobj, dict):
+                    _JSON_PATH_KEYS = (
+                        "endpoints", "routes", "paths", "firmware_images",
+                        "artifacts", "downloads", "files", "links", "urls",
+                    )
+                    extracted_jpaths: list[str] = []
+                    for jk in _JSON_PATH_KEYS:
+                        val = jobj.get(jk)
+                        if isinstance(val, list):
+                            for elem in val[:32]:
+                                if isinstance(elem, str) and (elem.startswith("/") or elem.startswith("http")):
+                                    extracted_jpaths.append(elem)
+                                elif isinstance(elem, dict):
+                                    for subk in ("url", "path", "href", "endpoint", "download_url", "file"):
+                                        sv = elem.get(subk)
+                                        if isinstance(sv, str) and (sv.startswith("/") or sv.startswith("http")):
+                                            extracted_jpaths.append(sv)
+                        elif isinstance(val, dict):
+                            for subk, sv in list(val.items())[:32]:
+                                if isinstance(subk, str) and subk.startswith("/"):
+                                    extracted_jpaths.append(subk)
+                                if isinstance(sv, str) and (sv.startswith("/") or sv.startswith("http")):
+                                    extracted_jpaths.append(sv)
+                    for jp_raw in extracted_jpaths:
+                        if "{" in jp_raw or "<" in jp_raw:
+                            orig["template_routes"].add(jp_raw)
+                        else:
+                            joined = _same_origin_join(url, jp_raw, device_ip)
+                            if joined:
+                                orig["candidate_urls"].add(joined)
 
             # 3. HTML attributes (href/src/action)
             is_js = path.lower().endswith(".js") or "javascript" in ctype

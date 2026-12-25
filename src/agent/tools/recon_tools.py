@@ -1138,8 +1138,8 @@ def http_request(
     except requests.exceptions.RequestException as exc:
         return json.dumps({"error": f"{type(exc).__name__}: {exc}"})
     body_text = response.text
-    if len(body_text) > 8000:
-        body_text = body_text[:8000] + "\n[truncated]"
+    if len(body_text) > 16000:
+        body_text = body_text[:16000] + "\n[truncated]"
     return json.dumps({
         "status_code": response.status_code,
         "method": method_norm,
@@ -1189,12 +1189,18 @@ def _mqtt_read_packet(sock: socket.socket) -> tuple[int, bytes] | None:
     return pkt_type, bytes(buf)
 
 
-def _mqtt_connect_packet(client_id: str, username: str | None, password: str | None) -> bytes:
+def _mqtt_connect_packet(
+    client_id: str,
+    username: str | None,
+    password: str | None,
+    *,
+    protocol_level: int = 4,
+) -> bytes:
     def _enc(s: str) -> bytes:
         b = s.encode("utf-8")
         return len(b).to_bytes(2, "big") + b
 
-    flags = 0x02  # Clean Session
+    flags = 0x02  # Clean Session / Clean Start
     payload = bytearray(_enc(client_id))
     if username:
         flags |= 0x80
@@ -1202,9 +1208,28 @@ def _mqtt_connect_packet(client_id: str, username: str | None, password: str | N
     if password is not None and username:
         flags |= 0x40
         payload.extend(_enc(password))
-    var_hdr = b"\x00\x04MQTT\x04" + bytes([flags]) + (30).to_bytes(2, "big")
+    level_byte = 5 if protocol_level == 5 else 4
+    var_hdr = b"\x00\x04MQTT" + bytes([level_byte, flags]) + (30).to_bytes(2, "big")
+    if level_byte == 5:
+        var_hdr += b"\x00"  # MQTT v5.0 zero-length properties
     body = var_hdr + bytes(payload)
     return b"\x10" + _mqtt_encode_remaining_length(len(body)) + body
+
+
+def _mqtt_decode_varint(buf: bytes, offset: int) -> tuple[int, int]:
+    mult = 1
+    value = 0
+    pos = offset
+    for _ in range(4):
+        if pos >= len(buf):
+            return 0, pos
+        b = buf[pos]
+        pos += 1
+        value += (b & 0x7F) * mult
+        if (b & 0x80) == 0:
+            break
+        mult *= 128
+    return value, pos
 
 
 def mqtt_acl_probe(
@@ -1217,7 +1242,7 @@ def mqtt_acl_probe(
     max_messages: int = 10,
     check_anonymous: bool = True,
 ) -> str:
-    """Read-only MQTT v3.1.1 ACL & SUBACK probe (CONNECT/SUBSCRIBE/SUBACK/read only; zero PUBLISH)."""
+    """Read-only MQTT v5.0 (fallback v3.1.1) ACL & SUBACK probe (CONNECT/SUBSCRIBE/SUBACK/read only; zero PUBLISH)."""
     import time as _t
 
     host = str(broker or "").strip()
@@ -1226,85 +1251,128 @@ def mqtt_acl_probe(
     eff_max = max(1, min(int(max_messages or 10), 25))
     topic_list = [str(t).strip() for t in (topics or ["#"]) if str(t).strip()][:8] or ["#"]
 
+    def _connect_with_negotiation(sock: socket.socket, client_id: str, usr: str | None, pwd: str | None) -> tuple[int | None, int]:
+        # Try MQTT v5.0 first so Mosquitto 2.x returns explicit per-topic SUBACK ACL reason codes
+        # (0x00-0x02 granted vs 0x87 Not authorized); automatically fall back to v3.1.1 if unsupported.
+        sock.sendall(_mqtt_connect_packet(client_id, usr, pwd, protocol_level=5))
+        pkt = _mqtt_read_packet(sock)
+        if pkt and pkt[0] == 2 and len(pkt[1]) >= 2:
+            rc = int(pkt[1][1])
+            if rc not in (1, 0x84):  # not Unacceptable Protocol Version / Unsupported Protocol Version
+                return rc, 5
+        return None, 4
+
     anon_connack_rc: int | None = None
     if check_anonymous and username:
-        try:
-            with socket.create_connection((host, port_i), timeout=min(eff_timeout, 3.0)) as s_anon:
-                s_anon.settimeout(min(eff_timeout, 3.0))
-                s_anon.sendall(_mqtt_connect_packet("lance-acl-anon", None, None))
-                pkt = _mqtt_read_packet(s_anon)
-                if pkt and pkt[0] == 2 and len(pkt[1]) >= 2:
-                    anon_connack_rc = pkt[1][1]
-                try:
-                    s_anon.sendall(b"\xe0\x00")
-                except OSError:
-                    pass
-        except OSError:
-            anon_connack_rc = None
+        for proto_try in (5, 4):
+            try:
+                with socket.create_connection((host, port_i), timeout=min(eff_timeout, 3.0)) as s_anon:
+                    s_anon.settimeout(min(eff_timeout, 3.0))
+                    s_anon.sendall(_mqtt_connect_packet("lance-acl-anon", None, None, protocol_level=proto_try))
+                    pkt = _mqtt_read_packet(s_anon)
+                    if pkt and pkt[0] == 2 and len(pkt[1]) >= 2:
+                        rc_a = int(pkt[1][1])
+                        if proto_try == 5 and rc_a in (1, 0x84):
+                            continue
+                        anon_connack_rc = rc_a
+                        try:
+                            s_anon.sendall(b"\xe0\x00")
+                        except OSError:
+                            pass
+                        break
+            except OSError:
+                if proto_try == 5:
+                    continue
+                anon_connack_rc = None
 
     suback_grants: dict[str, int] = {}
     received_messages: list[dict[str, Any]] = []
     connack_rc: int | None = None
+    negotiated_level = 5
+    suback_seen = False
 
-    try:
-        with socket.create_connection((host, port_i), timeout=eff_timeout) as sock:
-            sock.settimeout(eff_timeout)
-            sock.sendall(_mqtt_connect_packet("lance-acl-probe", username, password))
-            pkt = _mqtt_read_packet(sock)
-            if not pkt or pkt[0] != 2 or len(pkt[1]) < 2:
-                return json.dumps({"success": False, "error": "Invalid or missing MQTT CONNACK", "connack_rc": None})
-            connack_rc = int(pkt[1][1])
-            if connack_rc != 0:
-                return json.dumps({
-                    "success": False,
-                    "broker": host,
-                    "port": port_i,
-                    "connack_rc": connack_rc,
-                    "anonymous_connack_rc": anon_connack_rc,
-                    "suback_grants": {},
-                    "received_messages": [],
-                    "cross_namespace_topics": [],
-                })
+    for proto_level in (5, 4):
+        suback_grants = {}
+        received_messages = []
+        connack_rc = None
+        suback_seen = False
+        try:
+            with socket.create_connection((host, port_i), timeout=eff_timeout) as sock:
+                sock.settimeout(eff_timeout)
+                sock.sendall(_mqtt_connect_packet("lance-acl-probe", username, password, protocol_level=proto_level))
+                pkt = _mqtt_read_packet(sock)
+                if not pkt or pkt[0] != 2 or len(pkt[1]) < 2:
+                    if proto_level == 5:
+                        continue
+                    return json.dumps({"success": False, "error": "Invalid or missing MQTT CONNACK", "connack_rc": None})
+                connack_rc = int(pkt[1][1])
+                if proto_level == 5 and connack_rc in (1, 0x84):
+                    continue
+                negotiated_level = proto_level
+                if connack_rc != 0:
+                    return json.dumps({
+                        "success": False,
+                        "broker": host,
+                        "port": port_i,
+                        "protocol_version": "5.0" if negotiated_level == 5 else "3.1.1",
+                        "connack_rc": connack_rc,
+                        "anonymous_connack_rc": anon_connack_rc,
+                        "suback_grants": {},
+                        "received_messages": [],
+                        "cross_namespace_topics": [],
+                    })
 
-            # Send SUBSCRIBE (QoS 0 read-only subscription)
-            sub_payload = bytearray(b"\x00\x01")  # Packet Identifier = 1
-            for t in topic_list:
-                tb = t.encode("utf-8")
-                sub_payload.extend(len(tb).to_bytes(2, "big") + tb + b"\x00")
-            sock.sendall(b"\x82" + _mqtt_encode_remaining_length(len(sub_payload)) + bytes(sub_payload))
+                # Send SUBSCRIBE (QoS 0 read-only subscription)
+                sub_payload = bytearray(b"\x00\x01")  # Packet Identifier = 1
+                if negotiated_level == 5:
+                    sub_payload.append(0x00)  # v5.0 zero-length properties
+                for t in topic_list:
+                    tb = t.encode("utf-8")
+                    sub_payload.extend(len(tb).to_bytes(2, "big") + tb + b"\x00")
+                sock.sendall(b"\x82" + _mqtt_encode_remaining_length(len(sub_payload)) + bytes(sub_payload))
 
-            deadline = _t.monotonic() + eff_timeout
-            suback_seen = False
-            while _t.monotonic() < deadline and len(received_messages) < eff_max:
-                rem = max(0.2, deadline - _t.monotonic())
-                sock.settimeout(rem)
-                try:
-                    pkt = _mqtt_read_packet(sock)
-                except socket.timeout:
-                    break
-                if pkt is None:
-                    break
-                ptype, pbody = pkt
-                if ptype == 9 and len(pbody) >= 2:  # SUBACK
-                    suback_seen = True
-                    codes = list(pbody[2:])
-                    for idx, t in enumerate(topic_list):
-                        if idx < len(codes):
-                            suback_grants[t] = int(codes[idx])
-                    if all(c == 0x80 for c in codes):
+                deadline = _t.monotonic() + eff_timeout
+                while _t.monotonic() < deadline and len(received_messages) < eff_max:
+                    rem = max(0.2, deadline - _t.monotonic())
+                    sock.settimeout(rem)
+                    try:
+                        pkt = _mqtt_read_packet(sock)
+                    except socket.timeout:
                         break
-                elif ptype == 3 and len(pbody) >= 2:  # PUBLISH (incoming read-only)
-                    tlen = int.from_bytes(pbody[:2], "big")
-                    if 2 + tlen <= len(pbody):
-                        tname = pbody[2 : 2 + tlen].decode("utf-8", errors="replace")
-                        msg_payload = pbody[2 + tlen :].decode("utf-8", errors="replace")[:512]
-                        received_messages.append({"topic": tname, "payload": msg_payload})
-            try:
-                sock.sendall(b"\xe0\x00")  # DISCONNECT
-            except OSError:
-                pass
-    except OSError as exc:
-        return json.dumps({"success": False, "error": f"{type(exc).__name__}: {exc}", "connack_rc": connack_rc})
+                    if pkt is None:
+                        break
+                    ptype, pbody = pkt
+                    if ptype == 9 and len(pbody) >= 2:  # SUBACK
+                        suback_seen = True
+                        pos = 2
+                        if negotiated_level == 5 and pos < len(pbody):
+                            prop_len, pos = _mqtt_decode_varint(pbody, pos)
+                            pos += prop_len
+                        codes = list(pbody[pos:])
+                        for idx, t in enumerate(topic_list):
+                            if idx < len(codes):
+                                suback_grants[t] = int(codes[idx])
+                        if codes and all(c >= 0x80 for c in codes):
+                            break
+                    elif ptype == 3 and len(pbody) >= 2:  # PUBLISH (incoming read-only)
+                        tlen = int.from_bytes(pbody[:2], "big")
+                        if 2 + tlen <= len(pbody):
+                            tname = pbody[2 : 2 + tlen].decode("utf-8", errors="replace")
+                            payload_start = 2 + tlen
+                            if negotiated_level == 5 and payload_start < len(pbody):
+                                prop_len, payload_start = _mqtt_decode_varint(pbody, payload_start)
+                                payload_start += prop_len
+                            msg_payload = pbody[payload_start:].decode("utf-8", errors="replace")[:512]
+                            received_messages.append({"topic": tname, "payload": msg_payload})
+                try:
+                    sock.sendall(b"\xe0\x00")  # DISCONNECT
+                except OSError:
+                    pass
+                break
+        except OSError as exc:
+            if proto_level == 5:
+                continue
+            return json.dumps({"success": False, "error": f"{type(exc).__name__}: {exc}", "connack_rc": connack_rc})
 
     user_l = str(username or "").strip().lower()
     cross_topics = sorted({
@@ -1319,6 +1387,7 @@ def mqtt_acl_probe(
         "success": True,
         "broker": host,
         "port": port_i,
+        "protocol_version": "5.0" if negotiated_level == 5 else "3.1.1",
         "username": username,
         "connack_rc": connack_rc,
         "anonymous_connack_rc": anon_connack_rc,
@@ -1640,6 +1709,230 @@ def decode_value(value: str, kind: str) -> str:
         return json.dumps({"error": f"{type(exc).__name__}: {exc}"})
 
 
+def crypto_compute(
+    operation: str,
+    data: str,
+    key: str = "",
+    input_encoding: str = "utf-8",
+    key_encoding: str = "",
+    output_format: str = "hex",
+) -> str:
+    """Pure offline stdlib cryptographic helper (hashlib/hmac/base64; zero network/shell/fs)."""
+    import base64
+    import hashlib
+    import hmac as _hmac
+
+    op = str(operation or "").strip().lower()
+    in_enc = str(input_encoding or "utf-8").strip().lower()
+    k_enc = str(key_encoding or in_enc or "utf-8").strip().lower()
+    out_fmt = str(output_format or "hex").strip().lower()
+
+    def _to_bytes(raw: str, enc: str) -> bytes:
+        s = str(raw or "")
+        if enc == "hex":
+            return bytes.fromhex(s.strip())
+        if enc in {"base64", "b64"}:
+            pad = "=" * (-len(s.strip()) % 4)
+            return base64.b64decode(s.strip() + pad)
+        return s.encode("utf-8")
+
+    try:
+        if op == "base64_encode":
+            return json.dumps({"operation": op, "result": base64.b64encode(_to_bytes(data, in_enc)).decode("ascii")})
+        if op == "base64_decode":
+            raw_b = _to_bytes(data, "base64")
+            return json.dumps({"operation": op, "result": raw_b.decode("utf-8", errors="replace"), "hex": raw_b.hex()})
+        if op == "hex_encode":
+            return json.dumps({"operation": op, "result": _to_bytes(data, in_enc).hex()})
+        if op == "hex_decode":
+            raw_b = _to_bytes(data, "hex")
+            return json.dumps({"operation": op, "result": raw_b.decode("utf-8", errors="replace"), "hex": raw_b.hex()})
+
+        payload_bytes = _to_bytes(data, in_enc)
+        hash_map = {
+            "sha256": hashlib.sha256,
+            "sha512": hashlib.sha512,
+            "sha1": hashlib.sha1,
+            "md5": hashlib.md5,
+        }
+        if op in hash_map:
+            digest = hash_map[op](payload_bytes).digest()
+            formatted = base64.b64encode(digest).decode("ascii") if out_fmt == "base64" else digest.hex()
+            return json.dumps({"operation": op, "digest": formatted, "hex": digest.hex()})
+
+        hmac_map = {
+            "hmac_sha256": hashlib.sha256,
+            "hmac_sha512": hashlib.sha512,
+            "hmac_sha1": hashlib.sha1,
+            "hmac_md5": hashlib.md5,
+        }
+        if op in hmac_map:
+            key_bytes = _to_bytes(key, k_enc)
+            digest = _hmac.new(key_bytes, payload_bytes, hmac_map[op]).digest()
+            formatted = base64.b64encode(digest).decode("ascii") if out_fmt == "base64" else digest.hex()
+            return json.dumps({"operation": op, "digest": formatted, "hex": digest.hex()})
+
+        return json.dumps({"error": f"unsupported operation: {op!r}"})
+    except Exception as exc:
+        return json.dumps({"error": f"{type(exc).__name__}: {exc}"})
+
+
+def archive_inspect(
+    url: str,
+    headers: dict[str, str] | None = None,
+    max_members: int = 64,
+    max_excerpt_bytes: int = 4096,
+    verify_tls: bool = False,
+    timeout: int = 10,
+) -> str:
+    """Safely download and inspect an in-scope .tar.gz/.tgz/.tar/.zip archive in memory (read-only)."""
+    import io
+    import tarfile
+    import zipfile
+
+    MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024  # 5 MiB hard cap
+    MAX_TOTAL_UNCOMPRESSED = 10 * 1024 * 1024  # 10 MiB decompression bomb guard
+    eff_members = max(1, min(int(max_members or 64), 128))
+    eff_excerpt = max(256, min(int(max_excerpt_bytes or 4096), 8192))
+    eff_timeout = max(2, min(int(timeout or 10), 20))
+
+    try:
+        import requests
+    except ImportError:
+        return json.dumps({"error": "requests library not installed"})
+
+    try:
+        resp = requests.get(
+            url,
+            headers=headers or None,
+            allow_redirects=False,
+            verify=bool(verify_tls),
+            timeout=eff_timeout,
+            stream=True,
+        )
+    except requests.exceptions.RequestException as exc:
+        return json.dumps({"error": f"{type(exc).__name__}: {exc}"})
+
+    if resp.status_code >= 400:
+        return json.dumps({
+            "status_code": resp.status_code,
+            "url": url,
+            "error": f"HTTP {resp.status_code} fetching archive",
+        })
+
+    buf = bytearray()
+    truncated_download = False
+    for chunk in resp.iter_content(chunk_size=65536):
+        if not chunk:
+            continue
+        if len(buf) + len(chunk) > MAX_DOWNLOAD_BYTES:
+            buf.extend(chunk[: MAX_DOWNLOAD_BYTES - len(buf)])
+            truncated_download = True
+            break
+        buf.extend(chunk)
+    raw = bytes(buf)
+
+    if truncated_download:
+        return json.dumps({
+            "status_code": resp.status_code,
+            "url": url,
+            "error": f"Archive exceeded {MAX_DOWNLOAD_BYTES} byte safety cap",
+        })
+
+    _TEXT_EXTS = (
+        ".py", ".sh", ".json", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".env",
+        ".txt", ".md", ".pem", ".crt", ".key", ".pub", ".toml", ".xml", ".js",
+        ".ts", ".c", ".h", ".go", ".rs", ".properties", ".service", ".sql",
+    )
+
+    def _is_safe_member_name(name: str) -> bool:
+        norm = str(name or "").replace("\\", "/")
+        return not (norm.startswith("/") or "/../" in f"/{norm}/" or norm.startswith("../"))
+
+    def _maybe_excerpt(name: str, data_bytes: bytes) -> str | None:
+        if not data_bytes or b"\x00" in data_bytes[:512]:
+            return None
+        low = name.lower()
+        base = low.rsplit("/", 1)[-1]
+        is_text_hint = any(low.endswith(ext) for ext in _TEXT_EXTS) or base in {
+            "dockerfile", "makefile", "passwd", "shadow", "hosts", "config", "manifest",
+        }
+        try:
+            decoded = data_bytes[:eff_excerpt].decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        printable = sum(1 for ch in decoded if ch.isprintable() or ch in "\r\n\t")
+        if is_text_hint or (len(decoded) > 0 and printable / len(decoded) >= 0.90):
+            return decoded
+        return None
+
+    members_out: list[dict[str, Any]] = []
+    excerpts: dict[str, str] = {}
+    archive_format = "unknown"
+    total_read = 0
+
+    bio = io.BytesIO(raw)
+    if zipfile.is_zipfile(bio):
+        archive_format = "zip"
+        bio.seek(0)
+        with zipfile.ZipFile(bio, "r") as zf:
+            for info in zf.infolist()[:eff_members]:
+                if info.is_dir():
+                    continue
+                safe = _is_safe_member_name(info.filename)
+                members_out.append({"name": info.filename, "size": info.file_size, "safe_path": safe})
+                if not safe or info.file_size > 262144 or total_read + info.file_size > MAX_TOTAL_UNCOMPRESSED:
+                    continue
+                try:
+                    content = zf.read(info.filename)[:eff_excerpt]
+                    total_read += len(content)
+                    ex = _maybe_excerpt(info.filename, content)
+                    if ex is not None and len(excerpts) < 16:
+                        excerpts[info.filename] = ex
+                except Exception:
+                    continue
+    else:
+        bio.seek(0)
+        try:
+            with tarfile.open(fileobj=bio, mode="r:*") as tf:
+                archive_format = "tar"
+                for m in tf.getmembers()[:eff_members]:
+                    if not m.isfile():
+                        continue
+                    safe = _is_safe_member_name(m.name)
+                    members_out.append({"name": m.name, "size": m.size, "safe_path": safe})
+                    if not safe or m.size > 262144 or total_read + m.size > MAX_TOTAL_UNCOMPRESSED:
+                        continue
+                    try:
+                        fobj = tf.extractfile(m)
+                        if fobj is None:
+                            continue
+                        content = fobj.read(eff_excerpt)
+                        total_read += len(content)
+                        ex = _maybe_excerpt(m.name, content)
+                        if ex is not None and len(excerpts) < 16:
+                            excerpts[m.name] = ex
+                    except Exception:
+                        continue
+        except (tarfile.TarError, EOFError, OSError) as exc:
+            return json.dumps({
+                "status_code": resp.status_code,
+                "url": url,
+                "bytes": len(raw),
+                "error": f"Unrecognized or invalid archive format: {exc}",
+            })
+
+    return json.dumps({
+        "status_code": resp.status_code,
+        "url": url,
+        "archive_format": archive_format,
+        "bytes": len(raw),
+        "member_count": len(members_out),
+        "members": members_out,
+        "excerpts": excerpts,
+    })
+
+
 def modbus_write(target: str, register: int, value: int, port: int = 502, unit_id: int = 1) -> str:
     """Write a value to a Modbus holding register."""
     try:
@@ -1701,6 +1994,8 @@ def _load_recon_tools() -> list[dict]:
     register_python_handler(tools, "mtls_request", mtls_request)
     register_python_handler(tools, "tls_inspect", tls_inspect)
     register_python_handler(tools, "decode_value", decode_value)
+    register_python_handler(tools, "crypto_compute", crypto_compute)
+    register_python_handler(tools, "archive_inspect", archive_inspect)
     return tools
 
 

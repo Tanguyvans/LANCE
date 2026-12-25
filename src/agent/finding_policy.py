@@ -178,7 +178,9 @@ def finding_semantic_issue(
             has_crypto_signal = bool(
                 re.search(
                     r"(?i)(?:shared\s+(?:update|signing)\s+key|key\s+reuse|reused\s+key|"
-                    r"identical\s+(?:signing|update)\s+key|weak\s+(?:signature|hmac|signing\s+algorithm)|"
+                    r"identical\s+(?:signing|update)\s+key|weak\s+(?:signature|hmac|signing\s+algorithm|kdf)|"
+                    r"derived\s+(?:signing\s+)?key|key\s+derivation|deterministic\s+(?:hmac|key|signature)|"
+                    r"hardcoded\s+salt|predictable\s+(?:key|hmac|signature)|"
                     r"md5\s+signature|sha-?1\s+signature)",
                     details,
                 )

@@ -97,9 +97,24 @@ def detect_rate_limit(result: Any) -> dict[str, Any] | None:
                 for k, v in headers.items():
                     if str(k).lower() == "retry-after":
                         try:
-                            retry_after = min(15, max(1, int(str(v).strip())))
+                            retry_after = min(15, max(1, int(float(str(v).strip()))))
                         except ValueError:
                             retry_after = 2
+            if retry_after is None:
+                body_obj = obj.get("body")
+                if isinstance(body_obj, str) and body_obj.lstrip().startswith("{"):
+                    try:
+                        body_obj = json.loads(body_obj)
+                    except ValueError:
+                        body_obj = None
+                for container in (obj, body_obj if isinstance(body_obj, dict) else {}):
+                    for rk in ("retry_after_seconds", "retry_after", "retryAfter"):
+                        rv = container.get(rk)
+                        if isinstance(rv, (int, float)) and not isinstance(rv, bool) and rv > 0:
+                            retry_after = min(15, max(1, int(rv)))
+                            break
+                    if retry_after is not None:
+                        break
             return {"rate_limited": True, "retry_after_s": retry_after or 2}
         # If structured JSON with a non-429 HTTP status, do not fall through to text regex
         if code is not None:
@@ -160,10 +175,15 @@ class LiveCircuitBreaker:
                     prev = self._host_rate_limits.get(host_key)
                     hits = (int(prev["hits"]) + 1) if prev else 1
                     prev_next = float(prev["next_allowed_monotonic"]) if prev else 0.0
+                    effective_wait = (
+                        retry_after
+                        if hits == 1
+                        else min(15.0, retry_after * (1.5 ** min(hits - 1, 3)))
+                    )
                     self._host_rate_limits[host_key] = {
                         "hits": hits,
                         "retry_after_s": retry_after,
-                        "next_allowed_monotonic": max(prev_next, now + retry_after),
+                        "next_allowed_monotonic": max(prev_next, now + effective_wait),
                     }
             signals["rate_limit"] = rl
         _, ipi = sanitize_untrusted_output(str(result or ""))

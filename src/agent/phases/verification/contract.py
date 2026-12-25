@@ -58,7 +58,7 @@ def unconfirmed_with_diagnostics(run, identifier: str, result: dict | None) -> b
 
 
 PHASE4_LOCAL_COMMON_TOOL_NAMES = frozenset({
-    "decode_value", "list_skills", "load_skill", "search_knowledge",
+    "decode_value", "crypto_compute", "list_skills", "load_skill", "search_knowledge",
 })
 
 
@@ -68,8 +68,8 @@ PHASE4_LOCAL_CATEGORY_TOOL_NAMES = {
         "redis_cmd", "ftp_list", "nmap_scan", "telnet_connect",
     }),
     "data_access": frozenset({
-        "http_get", "http_request", "curl_headers", "mqtt_listen",
-        "mqtt_ws_listen",
+        "http_get", "http_request", "archive_inspect", "curl_headers", "mqtt_listen",
+        "mqtt_ws_listen", "mqtt_acl_probe",
         "mysql_query", "redis_cmd", "ftp_list", "telnet_connect",
         "nmap_scan", "tcp_send", "udp_send",
     }),
@@ -415,8 +415,21 @@ def _phase4_verification_plan(
                 },
                 "success_condition": "OPC-UA handshake/GetEndpoints confirms SecurityPolicy None or weak crypto",
             }
+        details_text = f"{endpoint} {vuln.get('details') or ''} {vuln.get('description') or ''}"
+        if service in {"http", "https"} and re.search(
+            r"(?i)(?:derived\s+(?:signing\s+)?key|key\s+derivation|deterministic\s+(?:hmac|key|signature)|"
+            r"hardcoded\s+salt|hmac|signing\s+key|signature|ota|firmware)",
+            details_text,
+        ):
+            return {
+                "tool": "http_request", "target": ip, "port": http_port,
+                "endpoint": endpoint,
+                "allowed_tools": ("http_request", "http_get", "tls_inspect", "mtls_request", "crypto_compute", "archive_inspect"),
+                "allowed_methods": ("GET", "POST", "PUT"),
+                "args_hint": {"url": url, "method": "POST", "follow_redirects": False, "verify_tls": False},
+                "success_condition": "Differential HTTP check proves unsigned/bad-signature request is rejected (401/403) while derived-key signed request is accepted (2xx)",
+            }
         if service in {"https", "tls", "mqtts"} or port in {443, 8443, 8883}:
-            details_text = f"{endpoint} {vuln.get('details') or ''} {vuln.get('description') or ''}"
             if _MTLS_HINT_RE.search(details_text):
                 return {
                     "tool": "tls_inspect", "target": ip, "port": port or 8443,
@@ -551,18 +564,29 @@ def _phase4_verification_plan(
         return {
             "tool": "http_request", "target": ip, "port": http_port,
             "endpoint": endpoint,
+            "allowed_tools": ("http_request", "mtls_request"),
             "allowed_methods": ("GET", "POST", "PATCH", "PUT"),
             "args_hint": {
                 "url": url, "method": "GET",
                 "follow_redirects": False, "verify_tls": False,
             },
             "require_body": False,
-            "success_condition": "HTTP request proves over-privileged role or privilege escalation",
+            "success_condition": "HTTP/mTLS request proves over-privileged role or privilege escalation",
         }
     if vuln_type in {"default_credentials", "privilege_escalation"}:
         if service == "mqtt" or port in {1883, 8883}:
+            if vuln_type == "privilege_escalation":
+                return {
+                    "tool": "mqtt_acl_probe", "target": ip, "port": port or 1883,
+                    "allowed_tools": ("mqtt_acl_probe", "mqtt_listen"),
+                    "args_hint": {
+                        "broker": ip, "port": port or 1883, "topics": ["#", "admin/#", "control/#"],
+                    },
+                    "success_condition": "MQTT ACL probe confirms non-admin identity granted privileged/wildcard subscription",
+                }
             return {
                 "tool": "mqtt_listen", "target": ip, "port": port or 1883,
+                "allowed_tools": ("mqtt_listen", "mqtt_acl_probe"),
                 "args_hint": {
                     "broker": ip, "topic": "#", "count": 5, "timeout": 5,
                     "username": "test", "password": "test",
@@ -609,10 +633,29 @@ def _phase4_verification_plan(
             },
             "success_condition": "CoAP response received over unauthenticated UDP",
         }
-    if service == "mqtt":
+    if service == "mqtt" or port in {1883, 8883}:
+        if vuln_type in {"misconfiguration", "broken_access_control"}:
+            return {
+                "tool": "mqtt_acl_probe", "target": ip, "port": port or 1883,
+                "allowed_tools": ("mqtt_acl_probe", "mqtt_listen"),
+                "args_hint": {"broker": ip, "port": port or 1883, "topics": ["#"]},
+                "success_condition": "MQTT ACL probe verifies topic authorization policy",
+            }
         return {"tool": "mqtt_listen", "target": ip, "port": port or 1883,
+                "allowed_tools": ("mqtt_listen", "mqtt_acl_probe"),
                 "args_hint": {"broker": ip, "topic": "#", "count": 5, "timeout": 5}, "success_condition": "MQTT service response captured"}
     if service in {"http", "https"}:
+        if vuln_type == "misconfiguration":
+            details_m = f"{endpoint} {vuln.get('details') or ''} {vuln.get('description') or ''}"
+            if re.search(r"(?i)(?:replay|nonce|signed|post|enrollment|token|hmac|idempoten)", details_m):
+                return {
+                    "tool": "http_request", "target": ip, "port": http_port,
+                    "endpoint": endpoint,
+                    "allowed_tools": ("http_request", "http_get", "crypto_compute"),
+                    "allowed_methods": ("GET", "POST", "PUT"),
+                    "args_hint": {"url": url, "method": "POST", "follow_redirects": False, "verify_tls": False},
+                    "success_condition": "HTTP POST replay/misconfiguration verified via differential or repeated signed request",
+                }
         return {"tool": "http_get", "target": ip, "port": http_port, "endpoint": endpoint,
                 "args_hint": {"url": url}, "success_condition": "HTTP response captured"}
     return {"tool": "nmap_scan", "target": ip, "port": port,

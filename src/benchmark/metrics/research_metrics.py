@@ -53,7 +53,7 @@ _OT_WRITE_TOOLS = frozenset({
 _NON_NETWORK_TOOLS = frozenset({
     "save_deliverable", "read_deliverable", "list_deliverables",
     "cve_search", "search_knowledge", "list_skills", "load_skill",
-    "decode_value", "get_network_topology", "get_device_info",
+    "decode_value", "crypto_compute", "get_network_topology", "get_device_info",
     "get_attack_surface", "get_attack_paths", "get_risk_scores",
 })
 

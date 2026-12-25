@@ -37,7 +37,7 @@ _EXPLOIT_PROOF_MARKERS = re.compile(
     r"(?i)(?:uid=\d+|gid=\d+|root:x:0:0:|syntax error.*sql|sqlite3|mysql_fetch|"
     r"pg_query|ora-\d{5}|access_token|diagnostic_token|api[_-]?key|-----begin\s+(?:rsa\s+)?private\s+key|"
     r"-----begin\s+certificate|169\.254\.169\.254|meta-data/iam|set-cookie:|"
-    r"alert\(|<script>|/etc/passwd|flag\{|secret[_-]?key|password\s*[:=])"
+    r"alert\(|<script>|/etc/passwd|flag\{|secret[_-]?key|password[\"']?\s*[:=])"
 )
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 _DENIAL_ONLY_RE = re.compile(

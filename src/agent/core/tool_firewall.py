@@ -126,7 +126,8 @@ _FRAGILE_HOST_FORBIDDEN_TOOLS = frozenset({
 # Local/offline tools that never send network packets (exempt from host rate-limiting)
 _NON_NETWORK_TOOLS = frozenset({
     "save_deliverable", "read_deliverable", "list_deliverables",
-    "search_knowledge", "cve_search", "decode_value", "load_skill", "list_skills",
+    "search_knowledge", "cve_search", "decode_value", "crypto_compute",
+    "load_skill", "list_skills",
     "get_network_topology", "get_device_info", "get_attack_surface",
     "get_attack_paths", "get_risk_scores",
 })

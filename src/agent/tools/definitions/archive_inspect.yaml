@@ -1,0 +1,35 @@
+name: "archive_inspect"
+handler: "python"
+enabled: true
+timeout: 20
+short_description: "Fetch and inspect an in-scope .tar.gz/.tgz/.zip archive read-only"
+description: >
+  Download a same-origin in-scope archive (.tar.gz, .tgz, .tar, or .zip) via HTTP GET with strict
+  size and decompression caps, list its members safely (blocking path traversal entries), and return
+  bounded UTF-8 text excerpts of small configuration, script, JSON, YAML, or key/certificate files.
+  Strictly read-only; never writes extracted files to disk.
+parameters:
+  - name: "url"
+    type: "string"
+    description: "In-scope HTTP/HTTPS URL of the archive to inspect."
+    required: true
+  - name: "headers"
+    type: "object"
+    description: "Optional HTTP headers (for example Authorization or Cookie)."
+    required: false
+  - name: "max_members"
+    type: "integer"
+    description: "Maximum archive entries to list (default 64, max 128)."
+    required: false
+  - name: "max_excerpt_bytes"
+    type: "integer"
+    description: "Maximum UTF-8 bytes to excerpt per text member (default 4096, max 8192)."
+    required: false
+  - name: "verify_tls"
+    type: "boolean"
+    description: "Verify TLS certificate (default false for isolated lab targets)."
+    required: false
+  - name: "timeout"
+    type: "integer"
+    description: "Request timeout in seconds (default 10, max 20)."
+    required: false

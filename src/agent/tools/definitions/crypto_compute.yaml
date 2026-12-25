@@ -1,0 +1,36 @@
+name: "crypto_compute"
+handler: "python"
+enabled: true
+timeout: 5
+short_description: "Compute stdlib hashes, HMACs, base64, and hex offline"
+description: >
+  Pure offline cryptographic helper using Python stdlib (hashlib, hmac, base64) with zero network,
+  shell, or filesystem access. Supported operations: 'sha256', 'sha512', 'sha1', 'md5',
+  'hmac_sha256', 'hmac_sha512', 'hmac_sha1', 'base64_encode', 'base64_decode', 'hex_encode',
+  'hex_decode'. Use to verify deterministic key derivation, HMAC signatures, or digests observed in
+  audited firmware/API configs.
+parameters:
+  - name: "operation"
+    type: "string"
+    description: "One of: sha256, sha512, sha1, md5, hmac_sha256, hmac_sha512, hmac_sha1, base64_encode, base64_decode, hex_encode, hex_decode."
+    required: true
+  - name: "data"
+    type: "string"
+    description: "Input data string (UTF-8 text, or hex string when input_encoding='hex')."
+    required: true
+  - name: "key"
+    type: "string"
+    description: "Key string for HMAC operations (ignored for plain hashes/encodings)."
+    required: false
+  - name: "input_encoding"
+    type: "string"
+    description: "How to interpret 'data' (and 'key' if key_encoding omitted): 'utf-8' (default), 'hex', or 'base64'."
+    required: false
+  - name: "key_encoding"
+    type: "string"
+    description: "Optional encoding for 'key': 'utf-8' (default), 'hex', or 'base64'."
+    required: false
+  - name: "output_format"
+    type: "string"
+    description: "Output digest format for hash/HMAC: 'hex' (default) or 'base64'."
+    required: false

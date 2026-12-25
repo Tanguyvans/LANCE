@@ -46,6 +46,7 @@ _ARTIFACT_TOOLS = frozenset({
     "http_get",
     "http_request",
     "mtls_request",
+    "archive_inspect",
     "curl_headers",
     "ssh_exec",
     "ssh_login",
@@ -267,14 +268,19 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
     parsed_outer: Mapping | None = None
     if isinstance(raw_output, Mapping):
         parsed_outer = raw_output
-        text = str(raw_output.get("body") or raw_output.get("stdout") or json.dumps(raw_output, ensure_ascii=False))
+        if tool == "archive_inspect" and isinstance(raw_output.get("excerpts"), Mapping):
+            text = "\n".join(str(v) for v in raw_output["excerpts"].values())
+        else:
+            text = str(raw_output.get("body") or raw_output.get("stdout") or json.dumps(raw_output, ensure_ascii=False))
     else:
         text = str(raw_output or "")
         try:
             candidate = json.loads(text)
             if isinstance(candidate, Mapping):
                 parsed_outer = candidate
-                if isinstance(candidate.get("body"), str):
+                if tool == "archive_inspect" and isinstance(candidate.get("excerpts"), Mapping):
+                    text = "\n".join(str(v) for v in candidate["excerpts"].values())
+                elif isinstance(candidate.get("body"), str):
                     text = candidate["body"]
                 elif "stdout" in candidate:
                     text = str(candidate.get("stdout") or "")
@@ -481,10 +487,14 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
         })
 
     # 3. Full PEM certificate / private key blocks (NO [:600] truncation!)
+    def _normalize_pem(raw_pem: str) -> str:
+        cleaned = raw_pem.replace("\\r\\n", "\n").replace("\\n", "\n").strip()
+        blocks = _PEM_BLOCK_RE.findall(cleaned)
+        return "\n".join(b.strip() for b in blocks) if blocks else cleaned
+
     if json_pems:
         for pem_key, pem_val in json_pems:
-            blocks = _PEM_BLOCK_RE.findall(pem_val)
-            full_pem = "\n".join(b.strip() for b in blocks) if blocks else pem_val.strip()
+            full_pem = _normalize_pem(pem_val)
             found.append({
                 "artifact_ref": _make_artifact_ref("pem_material", full_pem),
                 "kind": "pem_material",
@@ -495,7 +505,8 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                 "excerpt": f"{pem_key}: {full_pem.splitlines()[0]} ... ({len(full_pem)} bytes)",
             })
     else:
-        pem_blocks = _PEM_BLOCK_RE.findall(text)
+        unescaped_text = text.replace("\\r\\n", "\n").replace("\\n", "\n")
+        pem_blocks = _PEM_BLOCK_RE.findall(unescaped_text)
         if pem_blocks:
             full_pem = "\n".join(block.strip() for block in pem_blocks)
             found.append({
@@ -506,8 +517,8 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
                 "value": full_pem,
                 "excerpt": f"{pem_blocks[0].splitlines()[0]} ... ({len(full_pem)} bytes)",
             })
-        elif "-----BEGIN " in text and ("CERTIFICATE-----" in text or "PRIVATE KEY-----" in text):
-            full_pem = text.strip()
+        elif "-----BEGIN " in unescaped_text and ("CERTIFICATE-----" in unescaped_text or "PRIVATE KEY-----" in unescaped_text):
+            full_pem = unescaped_text.strip()
             found.append({
                 "artifact_ref": _make_artifact_ref("pem_material", full_pem),
                 "kind": "pem_material",
@@ -809,12 +820,60 @@ def _decode_jwt_claims_passive(token: str) -> dict[str, Any]:
     return obj if isinstance(obj, dict) else {}
 
 
+def _extract_x509_subject_passive(pem_text: str) -> tuple[str, list[str]]:
+    """Passively extract non-secret X.509 Subject CN, OU, and SAN values from a PEM certificate."""
+    if "-----BEGIN CERTIFICATE-----" not in str(pem_text or ""):
+        return "", []
+    cleaned = str(pem_text).replace("\\r\\n", "\n").replace("\\n", "\n")
+    m = re.search(
+        r"-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----",
+        cleaned,
+    )
+    if not m:
+        return "", []
+    try:
+        from cryptography import x509
+        from cryptography.x509.oid import ExtensionOID, NameOID
+
+        cert = x509.load_pem_x509_certificate(m.group(0).encode("ascii", errors="ignore"))
+        cns = [str(attr.value).strip() for attr in cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME) if str(attr.value).strip()]
+        ous = [str(attr.value).strip() for attr in cert.subject.get_attributes_for_oid(NameOID.ORGANIZATIONAL_UNIT_NAME) if str(attr.value).strip()]
+        sans: list[str] = []
+        try:
+            ext = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME)
+            for name in ext.value:
+                val = str(getattr(name, "value", "") or "").strip()
+                if val:
+                    sans.append(val)
+        except x509.ExtensionNotFound:
+            pass
+        principal = cns[0] if cns else (sans[0] if sans else "")
+        role_hints: list[str] = []
+        for token_src in [*cns, *ous, *sans]:
+            for part in re.split(r"[^A-Za-z0-9]+", token_src):
+                pl = part.casefold()
+                if pl in {
+                    "read", "readonly", "read_only", "ro", "view", "viewer", "low",
+                    "guest", "limited", "standard", "basic", "admin", "root",
+                    "telemetry", "sensor", "operator", "device", "client", "field",
+                }:
+                    role_hints.append(pl)
+        return principal, list(dict.fromkeys(role_hints))
+    except Exception:
+        return "", []
+
+
 def _credential_meta_from_entry(ref: str, entry: Mapping[str, Any]) -> dict[str, Any]:
     """Extract non-secret provenance metadata (principal, claimed_roles) from a store entry."""
     kind = str(entry.get("kind") or "")
     principal = str(entry.get("username") or "").strip()
     roles: list[str] = []
     val = str(entry.get("value") or "")
+    if kind in {"pem_material", "client_cert"} or "-----BEGIN CERTIFICATE-----" in val:
+        cn_principal, cert_roles = _extract_x509_subject_passive(val)
+        if cn_principal and not principal:
+            principal = cn_principal
+        roles.extend(cert_roles)
     if kind in {"bearer_token", "jwt", "session_cookie"} or val.count(".") == 2:
         claims = _decode_jwt_claims_passive(val)
         if claims:

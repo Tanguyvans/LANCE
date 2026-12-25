@@ -161,7 +161,8 @@ TOOL_GROUPS: dict[str, list[dict]] = {
 # This is a phase safety boundary, not a model-capability profile. Credential
 # use and remote execution remain in their dedicated verification/intrusion phases.
 RECON_READ_ONLY_TOOL_NAMES = frozenset({
-    "arp_scan", "curl_headers", "decode_value", "dig_query", "enum4linux",
+    "archive_inspect", "arp_scan", "crypto_compute", "curl_headers", "decode_value",
+    "dig_query", "enum4linux",
     "ftp_list", "gobuster_dir", "http_get", "modbus_scan", "mqtt_listen",
     "mqtt_ws_listen",
     "nikto_scan", "nmap_discovery", "nmap_scan", "nuclei_scan", "nvd_lookup",
