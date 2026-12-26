@@ -73,11 +73,12 @@ def valid_cve_ids(vuln: Mapping[str, Any]) -> list[str]:
 
 
 def has_endpoint_template(endpoint: str | None) -> bool:
-    """Return True when an HTTP endpoint path or query contains a template placeholder."""
+    """Return True when an HTTP endpoint path contains a template placeholder."""
     text = str(endpoint or "").strip()
     if not text:
         return False
-    return bool(_TEMPLATE_TOKEN_RE.search(text))
+    path_only = text.split("?", 1)[0]
+    return bool(_TEMPLATE_TOKEN_RE.search(path_only))
 
 
 def has_query_template(query: str | None) -> bool:
@@ -86,25 +87,30 @@ def has_query_template(query: str | None) -> bool:
     return bool(text and _TEMPLATE_TOKEN_RE.search(text))
 
 
+_URL_PLACEHOLDER_NAMES = frozenset({"url", "absolute-url", "absolute_url", "target-url", "target_url", "uri"})
+
+
 def matches_query_template(expected_query: str | None, actual_query: str | None) -> bool:
     """Strictly match a parameterized query string with static key anchoring.
 
     Every expected parameter must have an explicit static key (no wildcard keys
-    and no duplicate expected keys). Literal values must match verbatim; values
-    containing placeholders (``<url>``, ``{id}``, ``*``) require that exact
-    static key to be present in ``actual_query`` with a non-empty value matching
-    any static prefix/suffix around the placeholder.
+    and no duplicate expected keys), and ``actual_query`` must match the exact
+    expected key set (no unexpected extra or duplicate parameters) with
+    non-whitespace values. Literal values must match verbatim; values containing
+    placeholders (``<absolute-url>``, ``{id}``, ``*``) must match any static
+    prefix/suffix around the placeholder, and URL-typed placeholders require an
+    explicit ``http(s)://`` URL with a non-empty host.
     """
     exp = str(expected_query or "").strip()
     act = str(actual_query or "").strip()
     if not exp:
-        return True
+        return not act
     if not act:
         return False
     if not has_query_template(exp):
         return act == exp
 
-    from urllib.parse import parse_qsl
+    from urllib.parse import parse_qsl, urlsplit
 
     exp_pairs: list[tuple[str, str]] = []
     seen_keys: set[str] = set()
@@ -118,7 +124,7 @@ def matches_query_template(expected_query: str | None, actual_query: str | None)
         seen_keys.add(k)
         exp_pairs.append((k, v))
 
-    # Parse actual query preserving non-empty values; reject duplicate ambiguous keys
+    # Parse actual query preserving blanks; reject missing, extra, or duplicate keys
     act_raw_pairs = parse_qsl(act, keep_blank_values=True)
     if not act_raw_pairs:
         return False
@@ -126,21 +132,35 @@ def matches_query_template(expected_query: str | None, actual_query: str | None)
     for k, v in act_raw_pairs:
         act_map.setdefault(k, []).append(v)
 
+    if set(act_map.keys()) != seen_keys:
+        return False
+
     for exp_key, exp_val in exp_pairs:
         act_vals = act_map.get(exp_key)
         if not act_vals or len(act_vals) != 1:
             return False
         act_val = act_vals[0]
-        if not act_val:
+        if not act_val or not act_val.strip():
             return False
-        if not _TEMPLATE_TOKEN_RE.search(exp_val):
+        matches = list(_TEMPLATE_TOKEN_RE.finditer(exp_val))
+        if not matches:
             if act_val != exp_val:
                 return False
             continue
+        # If the entire value is a URL-typed placeholder, enforce http(s):// URL syntax
+        if len(matches) == 1 and matches[0].start() == 0 and matches[0].end() == len(exp_val):
+            ph_name = (matches[0].group(1) or matches[0].group(2) or matches[0].group(3) or "").strip().casefold()
+            if ph_name in _URL_PLACEHOLDER_NAMES:
+                try:
+                    parsed_val = urlsplit(act_val)
+                except ValueError:
+                    return False
+                if parsed_val.scheme.casefold() not in {"http", "https"} or not parsed_val.netloc:
+                    return False
         # Build anchored regex for static prefix/suffix around placeholder(s)
         parts = ["^"]
         cursor = 0
-        for m in _TEMPLATE_TOKEN_RE.finditer(exp_val):
+        for m in matches:
             parts.append(re.escape(exp_val[cursor : m.start()]))
             parts.append(r".+")
             cursor = m.end()
