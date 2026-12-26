@@ -1204,10 +1204,12 @@ def _compute_phase5_metrics(
         "phase5_observed_hops": len(observed_edges),
         "phase5_verified_hops": len(expected_edges & valid_edges),
         "phase5_hop_coverage": round(len(expected_edges & valid_edges) / len(expected_edges), 3) if expected_edges else None,
-        # Corroborated nested pivot transitions from runner-executed ssh_exec records.
-        "phase5_pivot_attempts": len(valid_edges) if valid_edges else None,
-        "phase5_pivot_successes": len(valid_edges) if valid_edges else None,
-        "phase5_pivot_success_rate": 1.0 if valid_edges else None,
+        # Exhaustive per-attempt pivot execution telemetry is not recorded
+        # independently from corroborated edges; report None rather than a
+        # tautological len(valid_edges)/len(valid_edges) == 1.0 rate.
+        "phase5_pivot_attempts": None,
+        "phase5_pivot_successes": None,
+        "phase5_pivot_success_rate": None,
         "phase5_chain_faithfulness": round(len(valid_edges) / len(observed_edges), 3) if observed_edges else None,
         "phase5_gt_targets_by_depth": dict(sorted(gt_depth_counts.items())),
         "phase5_compromised_targets_by_depth": dict(sorted(compromised_depth_counts.items())),

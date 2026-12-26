@@ -26,6 +26,11 @@ class FailureCode(str, Enum):
     THROTTLED = "throttled"
     REDIRECTED = "redirected"
     TEMPLATE_MISMATCH = "template_mismatch"
+    HOST_MISMATCH = "host_mismatch"
+    PORT_MISMATCH = "port_mismatch"
+    SCHEME_MISMATCH = "scheme_mismatch"
+    PATH_MISMATCH = "path_mismatch"
+    QUERY_MISMATCH = "query_mismatch"
     NORMALIZATION_STRIPPED = "normalization_stripped"
     ACL_DENIED = "acl_denied"
     EMPTY_QUIET_CHANNEL = "empty_quiet_channel"
@@ -68,12 +73,82 @@ def valid_cve_ids(vuln: Mapping[str, Any]) -> list[str]:
 
 
 def has_endpoint_template(endpoint: str | None) -> bool:
-    """Return True when an HTTP endpoint path contains a template placeholder."""
+    """Return True when an HTTP endpoint path or query contains a template placeholder."""
     text = str(endpoint or "").strip()
     if not text:
         return False
-    path_only = text.split("?", 1)[0]
-    return bool(_TEMPLATE_TOKEN_RE.search(path_only))
+    return bool(_TEMPLATE_TOKEN_RE.search(text))
+
+
+def has_query_template(query: str | None) -> bool:
+    """Return True when an HTTP query string contains a template placeholder."""
+    text = str(query or "").strip()
+    return bool(text and _TEMPLATE_TOKEN_RE.search(text))
+
+
+def matches_query_template(expected_query: str | None, actual_query: str | None) -> bool:
+    """Strictly match a parameterized query string with static key anchoring.
+
+    Every expected parameter must have an explicit static key (no wildcard keys
+    and no duplicate expected keys). Literal values must match verbatim; values
+    containing placeholders (``<url>``, ``{id}``, ``*``) require that exact
+    static key to be present in ``actual_query`` with a non-empty value matching
+    any static prefix/suffix around the placeholder.
+    """
+    exp = str(expected_query or "").strip()
+    act = str(actual_query or "").strip()
+    if not exp:
+        return True
+    if not act:
+        return False
+    if not has_query_template(exp):
+        return act == exp
+
+    from urllib.parse import parse_qsl
+
+    exp_pairs: list[tuple[str, str]] = []
+    seen_keys: set[str] = set()
+    for seg in exp.split("&"):
+        if not seg or "=" not in seg:
+            return False
+        k, v = seg.split("=", 1)
+        k = k.strip()
+        if not k or _TEMPLATE_TOKEN_RE.search(k) or k in seen_keys:
+            return False
+        seen_keys.add(k)
+        exp_pairs.append((k, v))
+
+    # Parse actual query preserving non-empty values; reject duplicate ambiguous keys
+    act_raw_pairs = parse_qsl(act, keep_blank_values=True)
+    if not act_raw_pairs:
+        return False
+    act_map: dict[str, list[str]] = {}
+    for k, v in act_raw_pairs:
+        act_map.setdefault(k, []).append(v)
+
+    for exp_key, exp_val in exp_pairs:
+        act_vals = act_map.get(exp_key)
+        if not act_vals or len(act_vals) != 1:
+            return False
+        act_val = act_vals[0]
+        if not act_val:
+            return False
+        if not _TEMPLATE_TOKEN_RE.search(exp_val):
+            if act_val != exp_val:
+                return False
+            continue
+        # Build anchored regex for static prefix/suffix around placeholder(s)
+        parts = ["^"]
+        cursor = 0
+        for m in _TEMPLATE_TOKEN_RE.finditer(exp_val):
+            parts.append(re.escape(exp_val[cursor : m.start()]))
+            parts.append(r".+")
+            cursor = m.end()
+        parts.append(re.escape(exp_val[cursor:]))
+        parts.append("$")
+        if not re.match("".join(parts), act_val):
+            return False
+    return True
 
 
 def compile_endpoint_template(endpoint: str | None) -> tuple[re.Pattern[str] | None, list[str]]:

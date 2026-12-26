@@ -143,6 +143,7 @@ Add findings that automated extraction CANNOT detect:
 - LOW/INFO CVE findings (CVSS < 4.0): only include if the CVE is directly exploitable
   on this device (confirmed version match). Skip informational CVEs that require local access.
 - Do NOT create findings for missing HTTP headers (missing_header) — the scanner handles those.
+- Host attribution hygiene: ONLY emit findings for endpoints actually served by THIS device's own IP and port. If a documentation or discovery response (e.g. `/docs`, `/openapi.json`) describes routes hosted on a DIFFERENT peer `base_url` or IP, record that peer reference in evidence/notes without attributing the peer's routes to this device.
 - Copy all automated findings as-is, EXCEPT: you MAY upgrade `exploitation_status` from `suspected`
   to `confirmed` when the scan evidence clearly confirms the vulnerability (e.g., port is open AND
   the service type by role makes the vuln certain). Never downgrade confirmed to suspected.
