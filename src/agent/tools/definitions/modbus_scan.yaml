@@ -1,6 +1,6 @@
 name: "modbus_scan"
 command: "nmap"
-args: ["-sV", "-p", "502"]
+args: ["-sV", "-T4", "--version-intensity", "2", "--max-retries=1", "-p", "502"]
 enabled: true
 timeout: 120
 short_description: "Modbus TCP port scanner (port 502)"

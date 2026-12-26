@@ -247,30 +247,44 @@ class ScenarioLifecycle:
                 f"Préparation S{self.scenario_id} : recherche des scénarios existants "
                 f"sur {proxmox_host} (SSH), avant déploiement."
             )})
-        ssh_failure_reported = False
-        for sid in scenario_ids:
-            if sid == self.scenario_id:
-                continue  # Will be redeployed fresh
-            # Check if any VM in this scenario's range exists
-            try:
-                base = scenario_ranges.get(str(sid))
-                if not base:
-                    continue
-            except Exception:
-                continue
+        # Query all existing Proxmox VMIDs in ONE single SSH round-trip instead of
+        # N sequential SSH calls (~44s -> ~0.5s per run).
+        existing_vmids: set[int] = set()
+        try:
             check = subprocess.run(
-                ["ssh", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=5",
-                 f"root@{proxmox_host}", f"(qm status {base} 2>/dev/null || pct status {base} 2>/dev/null) && echo EXISTS || true"],
-                capture_output=True, text=True, timeout=10,
+                [
+                    "ssh", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=5",
+                    f"root@{proxmox_host}",
+                    "qm list 2>/dev/null; echo '---PCT---'; pct list 2>/dev/null",
+                ],
+                capture_output=True, text=True, timeout=15,
             )
-            if check.returncode != 0 and not ssh_failure_reported:
-                ssh_failure_reported = True
+            if check.returncode != 0:
                 if stream_callback:
                     stream_callback({"type": "warn", "message": (
                         f"Préparation : contrôle SSH impossible sur {proxmox_host}. "
                         "L'état des scénarios existants n'a pas pu être vérifié."
                     ), "output": check.stderr[-2000:]})
-            if "EXISTS" not in check.stdout:
+            else:
+                for line in check.stdout.splitlines():
+                    parts = line.strip().split()
+                    if parts and parts[0].isdigit():
+                        existing_vmids.add(int(parts[0]))
+        except (OSError, subprocess.SubprocessError) as exc:
+            if stream_callback:
+                stream_callback({"type": "warn", "message": (
+                    f"Préparation : contrôle SSH impossible sur {proxmox_host} ({exc})."
+                )})
+            return
+
+        for sid in scenario_ids:
+            if sid == self.scenario_id:
+                continue  # Will be redeployed fresh
+            try:
+                base = scenario_ranges.get(str(sid))
+                if not base or int(base) not in existing_vmids:
+                    continue
+            except Exception:
                 continue
             # Scenario is running — teardown
             log.info("Pre-teardown of running scenario S%d", sid)

@@ -93,7 +93,10 @@ class TestBuildSubprocessFunction:
         result = fn(target="192.168.88.1")
         mock_run.assert_called_once()
         cmd = mock_run.call_args[0][0]
-        assert cmd == ["nmap", "-sV", "-T4", "--max-retries=1", "192.168.88.1"]
+        assert cmd == [
+            "nmap", "-sV", "-T4", "--version-intensity", "2",
+            "--max-retries=1", "--script-timeout", "10s", "192.168.88.1",
+        ]
 
     @patch("src.agent.tools.recon_tools._run")
     def test_nmap_with_ports(self, mock_run):
@@ -103,7 +106,8 @@ class TestBuildSubprocessFunction:
         fn(target="192.168.88.1", ports="22,80")
         cmd = mock_run.call_args[0][0]
         assert cmd == [
-            "nmap", "-sV", "-T4", "--max-retries=1",
+            "nmap", "-sV", "-T4", "--version-intensity", "2",
+            "--max-retries=1", "--script-timeout", "10s",
             "-p", "22,80", "192.168.88.1",
         ]
 

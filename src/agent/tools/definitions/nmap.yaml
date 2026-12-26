@@ -1,6 +1,6 @@
 name: "nmap_scan"
 command: "nmap"
-args: ["-sV", "-T4", "--max-retries=1"]
+args: ["-sV", "-T4", "--version-intensity", "2", "--max-retries=1", "--script-timeout", "10s"]
 enabled: true
 timeout: 300
 max_output: 4000
