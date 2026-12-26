@@ -286,6 +286,7 @@ class AgentRunner:
                 and self.execution_profile.intrusion_hop_bonus_max_turns > 0
             ):
                 multi_hop_likely = False
+                ctx_data: dict = {}
                 ctx_path = self.run_dir / "05_intrusion_context.json"
                 if ctx_path.is_file():
                     try:
@@ -295,6 +296,55 @@ class AgentRunner:
                         )
                     except (OSError, ValueError):
                         multi_hop_likely = False
+                        ctx_data = {}
+
+                # In Hybrid live runs (not dry_run unit harnesses), avoid burning 50+ turns
+                # when Phase 4 yielded zero entry points, zero credentials, and zero artifacts
+                # on a flat single-subnet network; and bound non-shell single-subnet runs.
+                hc = ctx_data.get("hop_complexity") if isinstance(ctx_data, dict) else {}
+                distinct_subnets = int((hc or {}).get("distinct_subnets") or 0)
+                foothold_class = str((hc or {}).get("actionable_foothold_class") or "")
+                has_entries = bool(ctx_data.get("entry_points"))
+                has_creds = bool(ctx_data.get("recovered_credentials"))
+                has_arts = bool(ctx_data.get("shared_artifact_refs"))
+                if (
+                    not getattr(self, "dry_run", False)
+                    and ctx_path.is_file()
+                    and not has_entries
+                    and not has_creds
+                    and not has_arts
+                    and distinct_subnets <= 1
+                ):
+                    synth = self._synthesize_intrusion_from_tools(
+                        note="No actionable entry points, credentials, or artifacts from Phase 4; Phase 5 LLM skipped in Hybrid mode."
+                    )
+                    out_p5 = self.run_dir / config.deliverable_file
+                    out_p5.write_text(json.dumps(synth, indent=2, ensure_ascii=False), encoding="utf-8")
+                    self._phase5_terminal_status = "completed"
+                    log.info("Phase 5 Hybrid fast-skip: 0 entry points, 0 creds, 0 artifacts on single subnet")
+                    if stream_callback:
+                        stream_callback({
+                            "type": "phase_done",
+                            "phase": config.phase,
+                            "name": config.name,
+                            "status": "completed",
+                            "deliverable": config.deliverable_file,
+                            "cost_usd": 0.0,
+                            "turns": 0,
+                        })
+                    return "completed"
+                if (
+                    not getattr(self, "dry_run", False)
+                    and distinct_subnets <= 1
+                    and foothold_class == "non_shell"
+                ):
+                    cap_turns = 24 if (has_creds or has_arts) else 16
+                    max_turns = min(max_turns, cap_turns)
+                    multi_hop_likely = False
+                    log.info(
+                        "Phase 5 Hybrid non-shell single-subnet cap: max_turns=%d",
+                        max_turns,
+                    )
                 if multi_hop_likely:
                     saved_turns = 0
                     already_spent = 0

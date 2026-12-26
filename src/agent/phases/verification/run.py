@@ -505,7 +505,7 @@ class VerificationPhase:
                 ssh_partial_fast_path_remaining: list[str] = []
                 host_cb = _host_cb_policy(device_ip)
                 if hybrid_phase4 and not _stop_requested():
-                    if host_cb.get("rate_limited"):
+                    if host_cb.get("rate_limited") and service in {"http", "https", "web"}:
                         _record_hybrid_p4({
                             "vuln_id": vuln_id,
                             "device_id": device_id,
@@ -611,16 +611,17 @@ class VerificationPhase:
                                     )
 
                             # Deterministic Wave 1 runner-artifact credential replay for MQTT
-                            # data_exposure / broken_access_control (0 LLM tokens, symbolic handles):
-                            # prevents LLM transcription errors on artifact://#password refs.
+                            # data_exposure / broken_access_control / privilege_escalation / misconfiguration
+                            # (0 LLM tokens, symbolic handles): prevents LLM transcription errors on
+                            # artifact://#password refs and uses mqtt_acl_probe for ACL checks.
                             if (
                                 not fp_confirmed
                                 and not fp_conclusive
                                 and not fp_refuted
-                                and vuln_type in {"data_exposure", "broken_access_control"}
+                                and vuln_type in {"data_exposure", "broken_access_control", "privilege_escalation", "misconfiguration"}
                                 and (norm_svc == "mqtt" or str(port) in {"1883", "8883"})
                                 and shared_wave_artifacts
-                                and "mqtt_listen" in tools_by_name
+                                and ("mqtt_acl_probe" in tools_by_name or "mqtt_listen" in tools_by_name)
                                 and not (self._stop_event and self._stop_event.is_set())
                             ):
                                 try:
@@ -637,19 +638,33 @@ class VerificationPhase:
                                 cand_creds.sort(
                                     key=lambda a: (0 if str(a.get("source_url") or "").startswith(mqtt_origin) else 1)
                                 )
+                                use_acl_probe = (
+                                    vuln_type in {"broken_access_control", "privilege_escalation", "misconfiguration"}
+                                    and "mqtt_acl_probe" in tools_by_name
+                                )
                                 for cand in cand_creds[:3]:
                                     if self._stop_event and self._stop_event.is_set():
                                         break
                                     aref = str(cand["artifact_ref"])
-                                    tools_by_name["mqtt_listen"]["function"](
-                                        broker=device_ip,
-                                        port=mqtt_port_int,
-                                        topic="#",
-                                        count=5,
-                                        timeout=5,
-                                        username=f"{aref}#username",
-                                        password=f"{aref}#password",
-                                    )
+                                    if use_acl_probe:
+                                        tools_by_name["mqtt_acl_probe"]["function"](
+                                            broker=device_ip,
+                                            port=mqtt_port_int,
+                                            username=f"{aref}#username",
+                                            password=f"{aref}#password",
+                                            topics=["#", "admin/#", "control/#"],
+                                            timeout=5,
+                                        )
+                                    elif "mqtt_listen" in tools_by_name:
+                                        tools_by_name["mqtt_listen"]["function"](
+                                            broker=device_ip,
+                                            port=mqtt_port_int,
+                                            topic="#",
+                                            count=5,
+                                            timeout=5,
+                                            username=f"{aref}#username",
+                                            password=f"{aref}#password",
+                                        )
                                     fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
                                     fp_verdict = runtime._synthesize_exploit_result(vuln, fp_records, compact=False)
                                     if str(fp_verdict.get("status") or "").upper() == "EXPLOITED":
@@ -698,23 +713,29 @@ class VerificationPhase:
                                     )
                                     raw_out = ssh_fn(command_string=cmd_str)
                                     out_blob = str(raw_out or "").casefold()
-                                    if (
-                                        "connection reset" in out_blob
-                                        or "kex_exchange_identification" in out_blob
-                                    ) and not (self._stop_event and self._stop_event.is_set()):
+                                    _ssh_throttle_tokens = (
+                                        "connection reset",
+                                        "kex_exchange_identification",
+                                        "connection closed by",
+                                        "too many authentication failures",
+                                    )
+                                    if any(t in out_blob for t in _ssh_throttle_tokens) and not (
+                                        self._stop_event and self._stop_event.is_set()
+                                    ):
                                         # OpenSSH 9.8+/10 PerSourcePenalties drops new TCP
-                                        # handshakes for ~15s after 6 failed auth attempts.
-                                        # Perform one cancellable backoff wait so the remaining
-                                        # 2-3 policy pairs finish at 0 LLM tokens.
-                                        wait_s = 16.0 if not ssh_penalty_waited else 2.0
-                                        ssh_penalty_waited = True
-                                        if self._stop_event:
-                                            if self._stop_event.wait(wait_s):
+                                        # handshakes for ~20-30s after 6 failed auth attempts.
+                                        # Back off cleanly so remaining policy pairs finish at 0 tokens.
+                                        for wait_s in (22.0, 10.0) if not ssh_penalty_waited else (10.0,):
+                                            ssh_penalty_waited = True
+                                            if self._stop_event:
+                                                if self._stop_event.wait(wait_s):
+                                                    break
+                                            else:
+                                                _time.sleep(wait_s)
+                                            raw_out = ssh_fn(command_string=cmd_str)
+                                            out_blob = str(raw_out or "").casefold()
+                                            if not any(t in out_blob for t in _ssh_throttle_tokens):
                                                 break
-                                        else:
-                                            _time.sleep(wait_s)
-                                        raw_out = ssh_fn(command_string=cmd_str)
-                                        out_blob = str(raw_out or "").casefold()
                                     if "permission denied" in out_blob:
                                         ssh_tested_pairs.add((cand_user, cand_pw))
                                     if "firewall_decision" in out_blob:
@@ -723,14 +744,7 @@ class VerificationPhase:
                                     if "uid=" in out_blob:
                                         ssh_stop_reason = "confirmed"
                                         break
-                                    if any(
-                                        stop_tok in out_blob
-                                        for stop_tok in (
-                                            "connection reset",
-                                            "kex_exchange_identification",
-                                            "too many authentication failures",
-                                        )
-                                    ):
+                                    if any(stop_tok in out_blob for stop_tok in _ssh_throttle_tokens):
                                         ssh_stop_reason = "throttled"
                                         break
                                     if any(
@@ -746,7 +760,10 @@ class VerificationPhase:
                                 remaining_pairs = [
                                     f"{u}:{p}" for u, p in all_non_empty if (u, p) not in ssh_tested_pairs
                                 ]
-                                if len(ssh_tested_pairs) >= 2 and remaining_pairs and ssh_stop_reason == "throttled":
+                                if remaining_pairs and (
+                                    (len(ssh_tested_pairs) >= 2 and ssh_stop_reason == "throttled")
+                                    or len(ssh_tested_pairs) >= 4
+                                ):
                                     ssh_partial_fast_path_remaining = remaining_pairs
                                 fp_records = _tool_records_for_vuln(self.run_dir, vuln_id)
                                 fp_verdict = runtime._synthesize_exploit_result(
@@ -894,6 +911,15 @@ class VerificationPhase:
                     )
                     if vtype_low == "known_cve":
                         worker_max_turns = min(worker_max_turns, 5)
+                        worker_max_data_calls = min(worker_max_data_calls or 3, 3)
+                    elif (
+                        service == "mqtt"
+                        and vtype_low in {"broken_access_control", "privilege_escalation", "misconfiguration"}
+                        and not compatible_wave_arts
+                    ):
+                        # MQTT ACL check with zero harvested credentials only needs to test
+                        # quick default/anonymous checks — never burn 14 turns without creds.
+                        worker_max_turns = min(worker_max_turns, 4)
                         worker_max_data_calls = min(worker_max_data_calls or 3, 3)
                     elif not is_priority_task and vtype_low not in _tier2_types and not is_active_misconfig:
                         worker_max_turns = min(worker_max_turns, 5)
@@ -1102,6 +1128,7 @@ class VerificationPhase:
                             ),
                             max_data_tool_calls=worker_max_data_calls,
                             force_completion_on_phase4_conclusive=True,
+                            finalize_required_tool_on_stall=True,
                             required_tool="save_deliverable",
                             terminate_after_tool="save_deliverable",
                             stop_event=stop_event,

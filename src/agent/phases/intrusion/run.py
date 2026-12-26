@@ -1203,13 +1203,50 @@ class IntrusionPhase:
                 pass
         pivot_ids.discard("")
         attack_chain_hints_count = len(chains) if isinstance(chains, list) else 0
+        # Collect IPs where Phase 4 already tested and failed default_credentials
+        # so Phase 5 does not waste turns re-spraying the exact same default matrix.
+        phase4_refuted_default_creds_ips: list[str] = []
+        if exploit_path.is_file():
+            try:
+                _ex_data = json.loads(exploit_path.read_text(encoding="utf-8"))
+                _refuted_ips = {
+                    str(t.get("device_ip") or "").strip()
+                    for t in (_ex_data.get("tests") or [])
+                    if isinstance(t, dict)
+                    and str(t.get("vuln_type") or t.get("type") or "").strip().lower() == "default_credentials"
+                    and str(t.get("status") or "").strip().upper() == "FAILED"
+                    and str(t.get("device_ip") or "").strip()
+                }
+                phase4_refuted_default_creds_ips = sorted(_refuted_ips)
+            except (OSError, ValueError, TypeError):
+                phase4_refuted_default_creds_ips = []
+
+        has_actionable_surface = bool(unique_entries) or bool(credentials) or bool(shared_artifact_refs)
+        _SHELL_ENTRY_TYPES = frozenset({
+            "default_credentials", "initial_credentials", "code_injection",
+            "command_injection", "rce", "telnet_access", "ssh_access",
+        })
+        has_shell_entry = any(
+            str(e.get("vuln_type") or "").strip().lower() in _SHELL_ENTRY_TYPES
+            or str(e.get("service") or "").strip().lower() in {"ssh", "telnet"}
+            for e in unique_entries
+            if isinstance(e, dict)
+        )
+        if not has_actionable_surface:
+            foothold_class = "none"
+        elif len(subnets) >= 2 or has_shell_entry:
+            foothold_class = "shell_or_multihop"
+        else:
+            foothold_class = "non_shell"
+
         hop_complexity = {
             "pivot_candidates": len(pivot_ids),
             "distinct_subnets": len(subnets),
             "attack_chain_hints": attack_chain_hints_count,
+            "actionable_foothold_class": foothold_class,
             "multi_hop_likely": bool(
-                len(pivot_ids) > 0
-                or len(subnets) >= 2
+                len(subnets) >= 2
+                or (len(pivot_ids) > 0 and has_actionable_surface)
             ),
         }
 
@@ -1221,6 +1258,7 @@ class IntrusionPhase:
             "confirmed_exploits": len(confirmed),
             "recovered_credentials": credentials[:30],
             "shared_artifact_refs": shared_artifact_refs[:24],
+            "phase4_refuted_default_creds_ips": phase4_refuted_default_creds_ips,
             "hop_complexity": hop_complexity,
             "NOTE": (
                 "STRATEGY: (1) Use entry_points as starting devices. "

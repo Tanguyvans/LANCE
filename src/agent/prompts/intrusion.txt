@@ -42,9 +42,12 @@ Build your internal state:
 - `target_queue`: ALL IPs from all_targets, ordered by priority:
     db_server > plc > router > gateway > ssh_server > nodered_server > web_server > others
 
-Default credentials to ALWAYS try even if not found in context:
+Default credentials to try ONLY on entry_points NOT listed in `phase4_refuted_default_creds_ips`
+(Phase 4 has already exhaustively tested and refuted default SSH credentials on every IP in `phase4_refuted_default_creds_ips` — NEVER re-spray default credentials against those IPs):
   admin:admin, admin:password, root:root, root:toor, ubnt:ubnt, pi:raspberry,
   admin:(empty), root:(empty), test:test, admin:1234, user:user
+
+If `entry_points`, `recovered_credentials`, and `shared_artifact_refs` are all exercised without yielding a new shell foothold or new credential, stop immediately and call `save_deliverable("05_intrusion.json", ...)` rather than looping on redundant probes.
 
 ---
 

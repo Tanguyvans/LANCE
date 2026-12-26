@@ -220,13 +220,17 @@ def _web_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> 
         if payload.get("error") or payload.get("timed_out") is True:
             return False
 
+        stdout = str(payload.get("stdout") or "")
         status_raw = payload.get("status_code") if payload.get("status_code") is not None else payload.get("status")
         try:
-            status_code = int(status_raw) if status_raw is not None else None
+            status_code = int(status_raw) if status_raw is not None and not isinstance(status_raw, bool) else None
         except (TypeError, ValueError):
             status_code = None
-
-        stdout = str(payload.get("stdout") or "")
+        if status_code is None and stdout:
+            import re as _re
+            m_sc = _re.search(r"(?im)^HTTP/\S+\s+(\d{3})\b", stdout[:256])
+            if m_sc:
+                status_code = int(m_sc.group(1))
         headers_raw = payload.get("headers")
         headers_blob = (
             json.dumps(headers_raw, ensure_ascii=False).casefold()
@@ -297,6 +301,31 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
     )
     findings_count = len(findings)
 
+    def _finding_service_port(f: Mapping) -> tuple[str, int | None]:
+        svc_l = _normalize_service_name(str(f.get("service") or ""))
+        try:
+            p_i = int(f.get("port")) if f.get("port") not in (None, "") else None
+        except (TypeError, ValueError):
+            p_i = None
+        return svc_l, p_i
+
+    web_findings_count = sum(
+        1 for f in findings
+        if isinstance(f, Mapping)
+        and (
+            _finding_service_port(f)[0] in WEB_API_SERVICES
+            or _finding_service_port(f)[1] in WEB_API_PORTS
+        )
+    )
+    mqtt_findings_count = sum(
+        1 for f in findings
+        if isinstance(f, Mapping)
+        and (
+            _finding_service_port(f)[0] in MQTT_SERVICES
+            or _finding_service_port(f)[1] in MQTT_PORTS
+        )
+    )
+
     reasons: list[str] = []
 
     has_web = bool((names & WEB_API_SERVICES) or (ports & WEB_API_PORTS))
@@ -306,7 +335,7 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
             has_web = True
     web_hardened = False
     if has_web:
-        if _web_surface_is_hardened(scan_data, findings_count):
+        if _web_surface_is_hardened(scan_data, web_findings_count):
             web_hardened = True
         else:
             reasons.append("web_or_api_surface")
@@ -317,7 +346,7 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
     has_mqtt = bool((names & MQTT_SERVICES) or (ports & MQTT_PORTS))
     mqtt_hardened = False
     if has_mqtt:
-        if _mqtt_surface_is_hardened(scan_data, findings_count):
+        if _mqtt_surface_is_hardened(scan_data, mqtt_findings_count):
             mqtt_hardened = True
         else:
             reasons.append("semantic_iot_payload")
@@ -425,7 +454,12 @@ def is_phase4_fast_path_conclusive_type(
         return False
     # Carve out mTLS / HTTP derived-key / HMAC weak_cipher candidates: tls_inspect
     # cannot verify client-certificate policy or API signature derivation.
+    # Never apply this carve-out to SSH weak_cipher (ssh_audit prose mentions "signature").
     if vtype == "weak_cipher" and isinstance(vuln, Mapping):
+        svc_l = str(vuln.get("service") or "").strip().lower()
+        raw_port = str(vuln.get("port") or "").strip()
+        if svc_l == "ssh" or raw_port == "22":
+            return True
         blob = " ".join(
             str(vuln.get(k) or "") for k in ("details", "description", "evidence", "endpoint", "service")
         ).casefold()
@@ -626,7 +660,9 @@ def is_phase4_fast_path_refuted(
             if vtype == "data_exposure" and status_code == 404:
                 return True
             if vtype == "insecure_update" and status_code in {404, 405}:
-                return True
+                ep_l = str(vuln.get("endpoint") or "").strip().lower()
+                if not any(ep_l.endswith(ext) for ext in (".tar.gz", ".tgz", ".tar", ".zip", ".bin", ".img")):
+                    return True
             # Soft-404 / SPA catch-all fallback observed on a single-endpoint probe
             if vtype in {"no_auth", "data_exposure", "insecure_update"}:
                 if str(payload.get("http_response_class") or "").strip().lower() == "catch_all_fallback":
@@ -696,7 +732,11 @@ def is_phase4_fast_path_refuted(
             if any(err_tok in blob for err_tok in ("connection refused", "timed out", "no route to host", "too many authentication failures")):
                 ssh_hard_error = True
                 continue
-            if "connection reset" in blob or "kex_exchange_identification" in blob:
+            if (
+                "connection reset" in blob
+                or "kex_exchange_identification" in blob
+                or "connection closed by" in blob
+            ):
                 if pair is not None:
                     ssh_transient_reset_pairs.add(pair)
                 else:
