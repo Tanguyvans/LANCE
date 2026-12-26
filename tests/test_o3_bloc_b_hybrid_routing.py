@@ -308,3 +308,11 @@ def test_flat_single_subnet_hints_do_not_trigger_multi_hop_likely(tmp_path, monk
     assert ctx["hop_complexity"]["distinct_subnets"] == 1
     assert ctx["hop_complexity"]["pivot_candidates"] == 0
     assert ctx["hop_complexity"]["multi_hop_likely"] is False
+
+
+def test_phase6_hybrid_confirmed_only_keeps_full_token_limit_and_retry():
+    from src.agent.phases.report import sections
+
+    pol = sections.generation_policy("openrouter", 2048)
+    assert pol["token_limits"][0] == 2048
+    assert pol["token_limits"][-1] >= 4096

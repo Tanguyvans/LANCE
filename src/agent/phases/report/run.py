@@ -91,8 +91,7 @@ class ReportPhase:
                 prompt = sections.section_prompt(card)
                 use_llm = sections.should_use_llm_for_card(card, llm_scope, seen_llm_hosts)
                 token_limit = self.execution_profile.report_max_tokens
-                allow_retry = True if llm_scope == "all" else False
-                policy = sections.generation_policy(self.provider.provider, token_limit, allow_retry=allow_retry)
+                policy = sections.generation_policy(self.provider.provider, token_limit)
                 if card["kind"] == "summary":
                     policy = {"renderer": "recorded-facts-summary"}
                 elif not use_llm:
