@@ -88,7 +88,8 @@ def prepare_analysis(context: AnalysisContext) -> AnalysisSetup:
     # bounded application checks but cannot open a general shell.
     skill_tools = [t for t in runtime.SKILL_TOOLS if t["name"] == "cve_search"]
     analysis_tool_names = {
-        "curl_headers", "http_get", "http_request", "redis_cmd", "tcp_send",
+        "curl_headers", "http_get", "http_request", "archive_inspect",
+        "crypto_compute", "redis_cmd", "tcp_send",
         "udp_send", "mtls_request", "tls_inspect",
     }
     available_recon_tools, _ = runtime.filter_unavailable_tools(runtime.RECON_TOOLS)

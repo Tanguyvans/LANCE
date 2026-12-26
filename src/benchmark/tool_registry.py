@@ -168,9 +168,15 @@ SERVICE_ALIASES: dict[str, str] = {
     "ssh": "ssh",
     "http": "http",
     "https": "https",
+    "https-alt": "https",
     "http-alt": "http",
     "http-proxy": "http",
     "ssl/http": "https",
+    "ssl/https": "https",
+    "ssl/https-alt": "https",
+    "ssl/http-alt": "https",
+    "ssl/http-proxy": "https",
+    "ssl/http-mgmt": "https",
     "mqtt": "mqtt",
     "mosquitto": "mqtt",
     "mosquitto?": "mqtt",
@@ -222,6 +228,9 @@ def service_matrix_key(service: object) -> str | None:
         key = SERVICE_ALIASES.get(candidate)
         if key is not None:
             return key
+    normalized = name.rstrip("?").replace("|", "/")
+    if (normalized.startswith("ssl/") or normalized.startswith("tls/")) and "http" in normalized:
+        return "https"
     return None
 
 

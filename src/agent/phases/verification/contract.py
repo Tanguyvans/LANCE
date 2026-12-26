@@ -274,6 +274,7 @@ def _phase4_verification_plan(
         return {
             "tool": "http_request", "target": ip, "port": http_port,
             "endpoint": endpoint,
+            "allowed_tools": ("http_request", "http_get", "archive_inspect", "crypto_compute"),
             "args_hint": {
                 "url": url, "method": "POST",
                 "headers": {"Content-Type": "application/json"},

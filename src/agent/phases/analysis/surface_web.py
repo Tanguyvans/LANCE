@@ -542,7 +542,9 @@ def format_web_surface_digest(digest: Mapping[str, Any] | None, *, max_chars: in
         if is_reverse_proxy and auth_routes and sprefs:
             lines.append(
                 "  proxy_surface_note: reverse proxy serves static prefix(es) alongside 403-protected route(s); "
-                "verify alias/path-normalization isolation with read-only raw_path GET"
+                "test off-by-slash alias traversal (/<prefix_without_trailing_slash>../) and path normalization with "
+                "read-only http_request(raw_path=true), and ALWAYS emit a suspected broken_access_control candidate "
+                "bound to the static prefix / 403 route for Phase 4 differential verification"
             )
     text = "\n".join(lines)
     if len(text) > max_chars:

@@ -59,10 +59,10 @@ SCAN_MATRIX: dict[str, list[tuple[str, dict[str, Any]]]] = {
     ],
     "https": [
         ("tls_inspect", {"host": "{ip}", "port": "{port}"}),
-        ("curl_headers", {"url": "https://{host}/"}),
-        ("curl_headers", {"url": "https://{host}/api/health"}),
-        ("curl_headers", {"url": "https://{host}/robots.txt"}),
-        ("curl_headers", {"url": "https://{host}/openapi.json"}),
+        ("http_request", {"url": "https://{host}/", "method": "GET", "verify_tls": False, "follow_redirects": False}),
+        ("http_request", {"url": "https://{host}/api/health", "method": "GET", "verify_tls": False, "follow_redirects": False}),
+        ("http_request", {"url": "https://{host}/robots.txt", "method": "GET", "verify_tls": False, "follow_redirects": False}),
+        ("http_request", {"url": "https://{host}/openapi.json", "method": "GET", "verify_tls": False, "follow_redirects": False}),
     ],
     "mqtt": [
         ("mqtt_listen", {"broker": "{ip}", "topic": "#", "count": 5, "timeout": 5}),
@@ -868,29 +868,66 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
             and type(svc_port) is int
             and svc_port > 0
             and _is_uncertain_or_high_tcp
-            and "curl_headers" in tools_map
+            and ("curl_headers" in tools_map or "http_request" in tools_map)
         ):
-            root_url = f"http://{ip}:{svc_port}/" if svc_port != 80 else f"http://{ip}/"
-            probe_entry = _call("curl_headers", {"url": root_url}, "http")
-            if probe_entry is not None:
-                probe_stdout = str(_parse_result(probe_entry).get("stdout", ""))
-                if re.match(r"^HTTP/[12](?:\.\d)?\s+\d{3}\b", probe_stdout):
+            looks_tls = (
+                svc_label.startswith(("ssl/", "tls/", "ssl|", "tls|"))
+                or "https" in svc_label
+                or svc_port in {443, 8443, 9443}
+            )
+            if looks_tls and ("tls_inspect" in tools_map or "http_request" in tools_map):
+                tls_entry = _call("tls_inspect", {"host": ip, "port": svc_port}, "https") if "tls_inspect" in tools_map else None
+                https_root = f"https://{ip}:{svc_port}/" if svc_port != 443 else f"https://{ip}/"
+                http_entry = (
+                    _call("http_request", {"url": https_root, "method": "GET", "verify_tls": False, "follow_redirects": False}, "https")
+                    if "http_request" in tools_map else None
+                )
+                tls_parsed = _parse_result(tls_entry) if tls_entry is not None else {}
+                http_parsed = _parse_result(http_entry) if http_entry is not None else {}
+                http_err_l = str(http_parsed.get("error") or "").casefold()
+                tls_confirmed = (
+                    bool(tls_parsed.get("tls_version") or tls_parsed.get("cipher"))
+                    or isinstance(http_parsed.get("status_code"), int)
+                    or "certificate_required" in http_err_l
+                    or "certificate required" in http_err_l
+                    or "alert_certificate" in http_err_l
+                )
+                if tls_confirmed:
                     resolution = {
                         "reported_name": svc.get("name", ""),
                         "port": svc_port,
                         "protocol": "tcp",
-                        "identified_service": "http",
-                        "basis": "observed_http_status_line",
+                        "identified_service": "https",
+                        "basis": "observed_tls_or_mtls_handshake",
                     }
-                    rows = probe_entry.setdefault("resolved_services", [])
-                    if resolution not in rows:
-                        rows.append(resolution)
+                    target_entry = http_entry if http_entry is not None else tls_entry
+                    if target_entry is not None:
+                        rows = target_entry.setdefault("resolved_services", [])
+                        if resolution not in rows:
+                            rows.append(resolution)
                     resolved = True
-                    for tool_name, kwargs_tmpl in SCAN_MATRIX["http"]:
-                        kwargs = _resolve_kwargs(kwargs_tmpl, ip, svc_port)
-                        if kwargs.get("url") == root_url:
-                            continue
-                        _call(tool_name, kwargs, "http")
+            if not resolved and "curl_headers" in tools_map:
+                root_url = f"http://{ip}:{svc_port}/" if svc_port != 80 else f"http://{ip}/"
+                probe_entry = _call("curl_headers", {"url": root_url}, "http")
+                if probe_entry is not None:
+                    probe_stdout = str(_parse_result(probe_entry).get("stdout", ""))
+                    if re.match(r"^HTTP/[12](?:\.\d)?\s+\d{3}\b", probe_stdout):
+                        resolution = {
+                            "reported_name": svc.get("name", ""),
+                            "port": svc_port,
+                            "protocol": "tcp",
+                            "identified_service": "http",
+                            "basis": "observed_http_status_line",
+                        }
+                        rows = probe_entry.setdefault("resolved_services", [])
+                        if resolution not in rows:
+                            rows.append(resolution)
+                        resolved = True
+                        for tool_name, kwargs_tmpl in SCAN_MATRIX["http"]:
+                            kwargs = _resolve_kwargs(kwargs_tmpl, ip, svc_port)
+                            if kwargs.get("url") == root_url:
+                                continue
+                            _call(tool_name, kwargs, "http")
         if not resolved and diagnostics is not None:
             diagnostics.append(f"{device_id}: no scanner rule for service {str(svc.get('name', '')).lower()}")
 
@@ -928,6 +965,77 @@ def scan_device(device: dict, tools_map: dict[str, Any], *, diagnostics: list[st
             pass2 = extract_web_surface(results, ip) if max_js > 0 else pass1
             for route_url in pass2.get("followup_route_urls", [])[:max_routes]:
                 _call("curl_headers", {"url": route_url}, "http_discovered")
+
+            # Bounded read-only archive inspection for discovered .tar.gz/.tgz/.tar/.zip
+            # URLs (max 2 per device) so P3b sees text configs/keys instead of binary gzip bytes.
+            if "archive_inspect" in tools_map and max_routes > 0:
+                archive_urls: list[str] = []
+                seen_arch: set[str] = set()
+                for bucket_name in ("http", "https", "http_discovered"):
+                    for entry in results.get(bucket_name) or []:
+                        if not isinstance(entry, dict):
+                            continue
+                        kw = entry.get("kwargs") if isinstance(entry.get("kwargs"), dict) else {}
+                        cand_u = str(kw.get("url") or "").strip()
+                        if not cand_u or cand_u in seen_arch:
+                            continue
+                        parsed_res = _parse_result(entry)
+                        hdrs = parsed_res.get("headers") if isinstance(parsed_res.get("headers"), dict) else {}
+                        ctype = str(
+                            hdrs.get("content-type") or hdrs.get("Content-Type") or ""
+                        ).casefold()
+                        stdout_head = str(parsed_res.get("stdout") or "")[:512].casefold()
+                        u_low = urlsplit(cand_u).path.casefold()
+                        is_arch = (
+                            any(u_low.endswith(ext) for ext in (".tar.gz", ".tgz", ".tar", ".zip"))
+                            or any(tok in ctype or tok in stdout_head for tok in ("application/gzip", "application/x-gzip", "application/zip", "application/x-tar"))
+                        )
+                        if is_arch:
+                            seen_arch.add(cand_u)
+                            archive_urls.append(cand_u)
+                for arch_u in archive_urls[:2]:
+                    _call("archive_inspect", {"url": arch_u}, "http_discovered")
+
+            # Bounded read-only reverse-proxy off-by-slash alias check (max 2 prefixes/device)
+            # when a reverse proxy serves static prefixes alongside 403-protected routes.
+            if "http_request" in tools_map and max_routes > 0:
+                final_surface = extract_web_surface(results, ip)
+                alias_probes_sent = 0
+                for orig in final_surface.get("origins") or []:
+                    if alias_probes_sent >= 2:
+                        break
+                    hints = [str(h).lower() for h in (orig.get("product_hints") or [])]
+                    is_rev_proxy = any(
+                        any(tok in h for tok in ("nginx", "apache", "haproxy", "envoy"))
+                        for h in hints
+                    )
+                    routes = orig.get("observed_routes") or []
+                    has_auth_route = any(
+                        isinstance(r, dict) and int(r.get("status") or 0) in (401, 403)
+                        for r in routes
+                    )
+                    sprefs = orig.get("static_prefixes") or []
+                    origin_base = str(orig.get("origin") or "").rstrip("/")
+                    if is_rev_proxy and has_auth_route and sprefs and origin_base:
+                        for sp in sprefs:
+                            if alias_probes_sent >= 2:
+                                break
+                            clean_sp = str(sp).strip("/")
+                            if not clean_sp:
+                                continue
+                            alias_url = f"{origin_base}/{clean_sp}../"
+                            _call(
+                                "http_request",
+                                {
+                                    "url": alias_url,
+                                    "method": "GET",
+                                    "raw_path": True,
+                                    "follow_redirects": False,
+                                    "verify_tls": False,
+                                },
+                                "http_discovered",
+                            )
+                            alias_probes_sent += 1
 
     annotate_http_fallback_responses(results, ip)
     return results

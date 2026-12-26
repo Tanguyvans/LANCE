@@ -117,16 +117,18 @@ Add findings that automated extraction CANNOT detect:
 
 2. **Data exposure deep analysis**: If scan results show accessible HTTP paths with sensitive content,
    call http_get(url) to retrieve the full file and classify the content (credentials, API keys, configs).
+   - **Firmware / backup archives**: If an HTTP response advertises or returns a `.tar.gz`, `.tgz`, `.tar`, or `.zip` archive, call `archive_inspect(url)` (NEVER `http_get`, which returns unreadable binary bytes) to inspect members and extract configs, endpoints, hardcoded salts/keys, or update signing logic. Use `crypto_compute(operation, data, key?)` to verify deterministic key derivation / HMACs offline.
    - **Path traversal**: If an HTTP service exposes file/download/view parameters (`?file=`, `?path=`, `/files/`, `/download/`), flag a `data_exposure` candidate to test bounded read-only traversal (`../../etc/passwd` or `..%2f..%2fetc%2fpasswd`).
-   - **Reverse-proxy bypass**: If a reverse proxy (e.g. nginx, haproxy, envoy) returns 401/403 on an admin/internal route, flag a `broken_access_control` candidate to test standard proxy bypass headers (`X-Original-URL`, `X-Rewrite-URL`, `X-Forwarded-For: 127.0.0.1`) or path normalization (`//admin`, `/..;/admin`).
+   - **Reverse-proxy bypass**: If a reverse proxy (e.g. nginx, haproxy, envoy) returns 401/403 on an admin/internal route alongside static prefixes (e.g. `/static/`, `/files/`), flag a `suspected` `broken_access_control` candidate for Phase 4 testing of off-by-slash alias traversal (`/<prefix_no_slash>../`, e.g. `/static../` with `http_request(raw_path=true)`), proxy bypass headers (`X-Original-URL`, `X-Rewrite-URL`, `X-Forwarded-For: 127.0.0.1`), and path normalization (`//admin`, `/..;/admin`). Do NOT discard the candidate if 2–3 quick probes return 404/400.
+   - **mTLS client-certificate endpoints**: If an HTTPS/TLS listener enforces mutual TLS (`TLSV13_ALERT_CERTIFICATE_REQUIRED` or client-cert handshake alert) and cannot be tested passively without a client identity, emit a `suspected` `privilege_escalation` or `broken_access_control` candidate on `https:<port>` (`suggested_tools: ["mtls_request", "tls_inspect"]`) so Phase 4 can verify authorization/revocation using client certificates harvested from peer onboarding/PKI hosts.
    - **Privilege override / RBAC bypass**: If a web API exposes user/role/profile/admin endpoints, flag a `privilege_escalation` candidate to test client-controlled role headers (`X-Role: admin`, `X-User-Role: admin`) or `POST`/`PUT`/`PATCH` role mass-assignment (`{"role":"admin"}`).
-   - **MQTT ACL bypass**: If an MQTT broker requires credentials or enforces topic ACLs, flag a `privilege_escalation` or `broken_access_control` candidate to test wildcard (`#`) or privileged control/admin topic subscriptions with discovered or low-privilege credentials.
+   - **MQTT ACL bypass**: If an MQTT broker requires credentials or enforces topic ACLs, flag a `privilege_escalation`, `broken_access_control`, or ACL `misconfiguration` candidate (`suggested_tools: ["mqtt_acl_probe", "mqtt_listen"]`) to test wildcard (`#`) or privileged control/admin topic subscriptions with discovered or low-privilege credentials.
 
 3. **Role-specific default credentials**: Based on role (see table above), add a suspected default_credentials finding if the service is running and no automated finding covers it.
 
 ## Rules
 - Do NOT call ssh_audit, nmap_scan, curl_headers, mqtt_listen — scanning is done.
-- You CAN call: cve_search(), http_get(), http_request(), tcp_send(), udp_send(), mtls_request(), tls_inspect(), save_deliverable(), read_deliverable(), list_deliverables()
+- You CAN call: cve_search(), http_get(), http_request(), archive_inspect(), crypto_compute(), tcp_send(), udp_send(), mtls_request(), tls_inspect(), save_deliverable(), read_deliverable(), list_deliverables()
 - Runtime override: call only exact functions exposed for this request: {{phase3_allowed_tools}}.
 - suggested_tools is for a later verification phase and must contain only exact
   function names from this runtime catalog: {{phase4_tool_catalog}}. Use [] when

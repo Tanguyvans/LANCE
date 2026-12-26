@@ -163,8 +163,8 @@ EXECUTION_PROFILES: dict[str, ExecutionProfile] = {
 
 
 PHASE3_FULL_TOOL_NAMES = frozenset({
-    "cve_search", "curl_headers", "http_get", "http_request",
-    "list_deliverables", "mtls_request", "read_deliverable",
+    "archive_inspect", "crypto_compute", "cve_search", "curl_headers", "http_get",
+    "http_request", "list_deliverables", "mtls_request", "read_deliverable",
     "redis_cmd", "save_deliverable", "tcp_send", "tls_inspect", "udp_send",
 })
 
@@ -228,7 +228,7 @@ def phase3_tool_names(
     if ports.intersection({80, 443, 8000, 8080, 8443, 9001}) or any(
         marker in rendered for marker in http_markers
     ):
-        names.update({"curl_headers", "http_get", "http_request"})
+        names.update({"curl_headers", "http_get", "http_request", "archive_inspect", "crypto_compute"})
     if ports.intersection({443, 8443, 8883}) or any(
         marker in rendered for marker in ("tls", "ssl", "https", "mqtts", "mtls")
     ):

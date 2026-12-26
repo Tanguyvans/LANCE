@@ -361,6 +361,22 @@ def collect_auth_barriers(
                                     break
                         body_text = str(res.get("body") or res.get("stdout") or "").strip()
 
+                    err_low = str(res.get("error") or res.get("stderr") or "").casefold()
+                    if scheme == "https" and any(
+                        tok in err_low
+                        for tok in (
+                            "certificate_required", "certificate required",
+                            "alert_certificate", "handshake failure", "tlsv13_alert_certificate",
+                        )
+                    ):
+                        dev_row = recon_by_ip.get(ip) or {}
+                        dev_id = str(dev_row.get("id") or dev_row.get("device_id") or ip)
+                        _add(
+                            ip, port, "https", dev_id, "observed_mtls_client_cert_required", vuln_id,
+                            endpoint=endpoint, phase=phase, timestamp=ts, evidence_ref=ev_ref,
+                            auth_hint="mtls_client_cert_required",
+                        )
+                        continue
                     if status_code not in (401, 403):
                         continue
                     auth_hint = www_auth
@@ -408,10 +424,9 @@ def run_deterministic_barrier_unlock(
     stop_requested: Callable[[], bool] | None = None,
     tested_edges: set[tuple[str, str, int, str]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Pair harvested credential handles with compatible AuthBarriers (0 LLM tokens, strict O2)."""
-    if not barriers or not artifacts or "mqtt_acl_probe" not in tools_by_name:
+    """Pair harvested credential/PEM handles with compatible AuthBarriers (0 LLM tokens, strict O2)."""
+    if not barriers or not artifacts:
         return []
-    mqtt_probe_fn = tools_by_name["mqtt_acl_probe"]["function"]
     run_dir = Path(run.run_dir)
 
     cred_artifacts = [
@@ -420,7 +435,13 @@ def run_deterministic_barrier_unlock(
         and str(item.get("kind") or "") == "credential_pair"
         and str(item.get("artifact_ref") or "").startswith("artifact://")
     ]
-    if not cred_artifacts:
+    pem_artifacts = [
+        item for item in artifacts
+        if isinstance(item, Mapping)
+        and str(item.get("kind") or "") == "pem_material"
+        and str(item.get("artifact_ref") or "").startswith("artifact://")
+    ]
+    if not cred_artifacts and not pem_artifacts:
         return []
 
     if tested_edges is None:
@@ -428,7 +449,8 @@ def run_deterministic_barrier_unlock(
     confirmed_entries: list[dict[str, Any]] = []
     checks_run = 0
 
-    for cred in cred_artifacts:
+    mqtt_probe_fn = tools_by_name["mqtt_acl_probe"]["function"] if "mqtt_acl_probe" in tools_by_name else None
+    for cred in (cred_artifacts if mqtt_probe_fn is not None else ()):
         if checks_run >= MAX_DERIVED_UNLOCK_CHECKS or (stop_requested and stop_requested()):
             break
         art_ref = str(cred["artifact_ref"])
@@ -441,8 +463,6 @@ def run_deterministic_barrier_unlock(
                 continue
             ip = str(barrier["device_ip"])
             port = int(barrier["port"])
-            # Keep synthetic CHAIN-* findings strictly for cross-host / cross-service pivots;
-            # skip self-loop edges where the credential came from the exact same MQTT broker.
             if src_url.rstrip("/") == f"mqtt://{ip}:{port}":
                 continue
             edge = (art_ref, ip, port, "mqtt")
@@ -464,8 +484,8 @@ def run_deterministic_barrier_unlock(
                 "protocol": "tcp",
                 "endpoint": "#",
                 "details": (
-                    f"Harvested credential ({art_ref} from {src_url or 'upstream foothold'}) "
-                    f"tested against MQTT broker {ip}:{port} for wildcard/privileged ACL exposure"
+                    f"Collected identity handle ({art_ref} from {src_url or 'upstream audit step'}) "
+                    f"checked against MQTT broker {ip}:{port} for topic ACL policy enforcement"
                 ),
             }
             prev_ctx = getattr(run, "_exploit_tool_context", None)
@@ -492,7 +512,7 @@ def run_deterministic_barrier_unlock(
             except (BudgetExceeded, EvidenceWriteError):
                 raise
             except Exception as exc:
-                log.debug("mqtt_acl_probe unlock failed on %s:%s: %s", ip, port, exc)
+                log.debug("mqtt_acl_probe verification failed on %s:%s: %s", ip, port, exc)
                 continue
             finally:
                 run._exploit_tool_context = prev_ctx
@@ -517,5 +537,141 @@ def run_deterministic_barrier_unlock(
                 "V2-GraphDet confirmed chained MQTT finding %s on %s:%d via %s",
                 chain_id, ip, port, art_ref,
             )
+
+    # Read-only mTLS policy verification: pair collected client PEM certificate + key
+    # from the same source URL with HTTPS endpoints that required a client certificate.
+    mtls_fn = tools_by_name["mtls_request"]["function"] if "mtls_request" in tools_by_name else None
+    if mtls_fn is not None and pem_artifacts:
+        certs_by_src: dict[str, list[Mapping]] = {}
+        keys_by_src: dict[str, list[Mapping]] = {}
+        for item in pem_artifacts:
+            val_s = str(item.get("value") or "")
+            key_name = str(item.get("key") or "").casefold()
+            src_u = str(item.get("source_url") or "")
+            if "PRIVATE KEY-----" in val_s:
+                keys_by_src.setdefault(src_u, []).append(item)
+            elif "CERTIFICATE-----" in val_s and "ca" not in key_name:
+                certs_by_src.setdefault(src_u, []).append(item)
+
+        mtls_barriers = [
+            b for b in barriers
+            if b.get("service") == "https"
+            and "observed_mtls_client_cert_required" in (b.get("reasons") or [])
+        ]
+        for src_u, cert_list in certs_by_src.items():
+            key_list = keys_by_src.get(src_u) or []
+            if not key_list:
+                continue
+            cert_art = cert_list[0]
+            key_art = key_list[0]
+            cert_ref = str(cert_art["artifact_ref"])
+            key_ref = str(key_art["artifact_ref"])
+            src_ref = str(cert_art.get("evidence_ref") or "")
+            for barrier in mtls_barriers:
+                if checks_run >= MAX_DERIVED_UNLOCK_CHECKS or (stop_requested and stop_requested()):
+                    break
+                ip = str(barrier["device_ip"])
+                port = int(barrier["port"])
+                edge = (f"{cert_ref}+{key_ref}", ip, port, "https")
+                if edge in tested_edges:
+                    continue
+                tested_edges.add(edge)
+                checks_run += 1
+
+                digest = hashlib.sha256(f"{cert_ref}|{key_ref}|{ip}|{port}|https".encode()).hexdigest()[:8]
+                chain_id = f"CHAIN-{digest}"
+                base_url = f"https://{ip}:{port}" if port != 443 else f"https://{ip}"
+                probe_paths = ["/"]
+                for ep in barrier.get("observed_endpoints") or []:
+                    ep_s = str(ep or "").strip()
+                    if ep_s.startswith("/") and ep_s not in probe_paths:
+                        probe_paths.append(ep_s)
+                prev_ctx = getattr(run, "_exploit_tool_context", None)
+                verified_ep = probe_paths[-1] if probe_paths else "/"
+                try:
+                    run._exploit_tool_context = SimpleNamespace(
+                        vulnerability={
+                            "vuln_id": chain_id,
+                            "device_ip": ip,
+                            "port": port,
+                            "service": "https",
+                            "vuln_type": "privilege_escalation",
+                        }
+                    )
+                    # Start with read-only GET / to discover advertised endpoints
+                    raw_root = mtls_fn(
+                        url=f"{base_url}/",
+                        certificate_pem=cert_ref,
+                        private_key_pem=key_ref,
+                        method="GET",
+                        timeout=8,
+                    )
+                    try:
+                        parsed_root = json.loads(raw_root) if isinstance(raw_root, str) else {}
+                        root_body = json.loads(str(parsed_root.get("body") or "")) if isinstance(parsed_root, dict) else {}
+                    except ValueError:
+                        root_body = {}
+                    if isinstance(root_body, dict):
+                        for k_name in ("endpoints", "routes", "paths", "links"):
+                            vals = root_body.get(k_name)
+                            if isinstance(vals, list):
+                                for p_item in vals[:4]:
+                                    if isinstance(p_item, str) and p_item.startswith("/") and p_item not in probe_paths:
+                                        probe_paths.append(p_item)
+                    for candidate_ep in probe_paths[1:4]:
+                        mtls_fn(
+                            url=f"{base_url}{candidate_ep}",
+                            certificate_pem=cert_ref,
+                            private_key_pem=key_ref,
+                            method="GET",
+                            timeout=8,
+                        )
+                        verified_ep = candidate_ep
+                except (BudgetExceeded, EvidenceWriteError):
+                    raise
+                except Exception as exc:
+                    log.debug("mtls_request verification failed on %s:%s: %s", ip, port, exc)
+                    continue
+                finally:
+                    run._exploit_tool_context = prev_ctx
+
+                records = _tool_records_for_vuln(run_dir, chain_id)
+                for candidate_ep in (verified_ep, *probe_paths):
+                    synth_vuln = {
+                        "id": chain_id,
+                        "device_id": barrier.get("device_id") or ip,
+                        "device_ip": ip,
+                        "type": "privilege_escalation",
+                        "severity": "HIGH",
+                        "service": "https",
+                        "port": port,
+                        "protocol": "tcp",
+                        "endpoint": candidate_ep,
+                        "details": (
+                            f"Collected client PEM certificate ({cert_ref} from {src_u or 'upstream audit step'}) "
+                            f"checked against mTLS HTTPS endpoint {ip}:{port}{candidate_ep} for client-role policy enforcement"
+                        ),
+                    }
+                    verdict = synthesize_exploit_result(synth_vuln, records, compact=False)
+                    if str(verdict.get("status") or "").upper() != "EXPLOITED":
+                        continue
+                    entry = _make_test_entry(synth_vuln, status="CONFIRMED", result=verdict)
+                    gate = evaluate_proof_gate(synth_vuln, entry, tool_records=records)
+                    entry["proof_gate"] = gate
+                    if not gate.get("passed"):
+                        continue
+                    entry["origin"] = "artifact_chain"
+                    entry["causal_prereqs"] = [{
+                        "artifact_ref": cert_ref,
+                        "key_artifact_ref": key_ref,
+                        "source_url": src_u,
+                        "source_evidence_ref": src_ref,
+                    }]
+                    confirmed_entries.append(entry)
+                    log.info(
+                        "V2-GraphDet confirmed chained mTLS finding %s on %s:%d%s via %s",
+                        chain_id, ip, port, candidate_ep, cert_ref,
+                    )
+                    break
 
     return confirmed_entries
