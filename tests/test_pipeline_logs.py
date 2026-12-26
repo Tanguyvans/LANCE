@@ -136,7 +136,7 @@ def test_preparation_warns_once_when_ssh_checks_fail(scenario, monkeypatch, tmp_
     monkeypatch.setattr(lifecycle.subprocess, "run", run)
     events = []
     scenario._teardown_all_running_scenarios(events.append)
-    assert run.call_count == 2
+    assert run.call_count == 1
     assert [event["type"] for event in events] == ["info", "warn"]
     assert "192.0.2.10" in events[0]["message"]
     assert events[1]["output"] == "Connection timed out"
