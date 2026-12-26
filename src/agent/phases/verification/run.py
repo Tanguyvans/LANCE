@@ -1598,17 +1598,56 @@ class VerificationPhase:
                     ).strip()
             tests.append(entry)
 
-        # Append O2-proof-gated deterministic artifact-chain confirmations (V2-GraphDet)
+        # Append O2-proof-gated deterministic artifact-chain confirmations (V2-GraphDet).
+        # If an already-CONFIRMED test covers the same (device_ip, port, service)
+        # authorization/ACL bypass, merge causal_prereqs & evidence_refs onto it
+        # instead of emitting a duplicate CHAIN-* row.
+        _CHAIN_COMPAT_TYPES = frozenset({"broken_access_control", "privilege_escalation", "misconfiguration"})
         for chain_entry in getattr(self, "_chain_verified_tests", []) or []:
-            if isinstance(chain_entry, dict) and chain_entry.get("status") == "CONFIRMED":
+            if not (isinstance(chain_entry, dict) and chain_entry.get("status") == "CONFIRMED"):
+                continue
+            c_ip = str(chain_entry.get("device_ip") or "").strip()
+            c_port = str(chain_entry.get("port") or "").strip()
+            c_svc = str(chain_entry.get("service") or "").strip().lower()
+            merged_into_existing = False
+            for existing in tests:
+                if not isinstance(existing, dict) or existing.get("status") != "CONFIRMED":
+                    continue
+                if (
+                    str(existing.get("device_ip") or "").strip() == c_ip
+                    and str(existing.get("port") or "").strip() == c_port
+                    and str(existing.get("service") or "").strip().lower() == c_svc
+                    and str(existing.get("vuln_type") or existing.get("type") or "").strip().lower() in _CHAIN_COMPAT_TYPES
+                ):
+                    prereqs = list(existing.get("causal_prereqs") or [])
+                    for pr in chain_entry.get("causal_prereqs") or []:
+                        if pr not in prereqs:
+                            prereqs.append(pr)
+                    if prereqs:
+                        existing["causal_prereqs"] = prereqs
+                    ev_refs = list(existing.get("evidence_refs") or [])
+                    for er in chain_entry.get("evidence_refs") or []:
+                        if er not in ev_refs:
+                            ev_refs.append(er)
+                    existing["evidence_refs"] = ev_refs
+                    merged_into_existing = True
+                    break
+            if not merged_into_existing:
                 tests.append(chain_entry)
 
         tests = _deduplicate_phase4_tests(tests)
 
         executed_tests = [
-            test for test in tests if test.get("vuln_id", "") in scheduled_ids
+            test for test in tests
+            if test.get("vuln_id", "") in scheduled_ids
+            or test.get("origin") == "artifact_chain"
+            or str(test.get("vuln_id") or "").startswith("CHAIN-")
         ]
         confirmed = sum(1 for test in executed_tests if test["status"] == "CONFIRMED")
+        scheduled_confirmed = sum(
+            1 for test in tests
+            if test.get("vuln_id", "") in scheduled_ids and test["status"] == "CONFIRMED"
+        )
         failed = sum(1 for test in executed_tests if test["status"] == "FAILED")
         errors = sum(
             1 for test in executed_tests
@@ -1631,6 +1670,7 @@ class VerificationPhase:
                             or "executed"
                         ),
                         "confirmed": confirmed,
+                        "scheduled_confirmed": scheduled_confirmed,
                         "inconclusive": failed,
                         "errors": errors,
                     },

@@ -127,7 +127,7 @@ def finding_semantic_issue(
         # override the observed barrier.
         raw_evidence = str(finding.get("evidence") or "").casefold()
         evidence_without_negated_codes = re.sub(
-            r"(?i)\b(?:rather\s+than|instead\s+of|not|no|without|non[- ])\s*(?:http\s*)?(?:401|403)\b",
+            r"(?i)\b(?:rather\s+than|instead\s+of|not|no|without|non[- ])\s*(?:http\s*)?(?:401|403)(?:\s*(?:/|or|and)\s*(?:401|403))*\b",
             "",
             raw_evidence,
         )
@@ -138,12 +138,17 @@ def finding_semantic_issue(
                 evidence_without_negated_codes,
             )
         )
-        evidence_has_200 = bool(re.search(r"(?i)(?:http/\S+\s+200\b|\b200\s+ok\b|status(?:_code)?[\"']?\s*[:=]\s*200\b)", raw_evidence))
+        evidence_has_200 = bool(
+            re.search(
+                r"(?i)(?:http/\S+\s+200\b|\b200\s+ok\b|status(?:_code)?[\"']?\s*[:=]\s*200\b|\breturns?\s+(?:http\s*)?200\b)",
+                raw_evidence,
+            )
+        )
         if evidence_has_barrier and not evidence_has_200:
             return "authentication is required by the observed response; no_auth is contradicted"
 
         details_without_negated_codes = re.sub(
-            r"(?i)\b(?:rather\s+than|instead\s+of|not|no|without|non[- ])\s*(?:http\s*)?(?:401|403)\b",
+            r"(?i)\b(?:rather\s+than|instead\s+of|not|no|without|non[- ])\s*(?:http\s*)?(?:401|403)(?:\s*(?:/|or|and)\s*(?:401|403))*\b",
             "",
             details,
         )

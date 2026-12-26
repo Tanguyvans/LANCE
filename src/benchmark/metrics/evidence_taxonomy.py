@@ -108,8 +108,13 @@ def _record_executed_successfully(rec: Mapping[str, Any]) -> bool:
         return False
     if parsed.get("error"):
         return False
+    tool = str(rec.get("tool") or "").strip().lower()
     rc = parsed.get("return_code")
     if isinstance(rc, int) and rc != 0:
+        # ssh-audit exits with rc=2 (warnings) or rc=3 (failing algorithms found),
+        # which are successful audit executions whenever stdout was captured.
+        if tool == "ssh_audit" and rc in (2, 3) and bool(str(parsed.get("stdout") or "").strip()):
+            return True
         return False
     return True
 

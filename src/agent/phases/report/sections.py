@@ -371,6 +371,53 @@ def build_cards(run_dir: Path, phase_results: dict | None = None) -> tuple[list[
     audit = _is_audit_mode()
     for index, test in enumerate(tests):
         if index not in matched:
+            is_chained = isinstance(test, dict) and (
+                test.get("origin") == "artifact_chain"
+                or str(test.get("vuln_id") or "").startswith("CHAIN-")
+            )
+            if is_chained:
+                matched.add(index)
+                chain_id = str(test.get("vuln_id") or f"CHAIN-{index + 1:04d}")
+                chain_state = verification_state(test)
+                states[chain_state] += 1
+                attributed, omitted = observations(test)
+                cards.append({
+                    "key": f"chained-{index + 1:04d}",
+                    "kind": "finding",
+                    "title": (
+                        f"Chained Finding {chain_id}"
+                        if audit else f"Chaîne vérifiée {chain_id}"
+                    ),
+                    "facts": {
+                        "source": f"04_exploitation.json#/tests/{index}",
+                        "origin": "artifact_chain",
+                        "causal_prereqs": test.get("causal_prereqs", []),
+                        "hypothesis": {
+                            "id": chain_id,
+                            "device_id": test.get("device_id"),
+                            "device_ip": test.get("device_ip"),
+                            "type": test.get("vuln_type") or test.get("type"),
+                            "service": test.get("service"),
+                            "port": test.get("port"),
+                            "endpoint": test.get("endpoint"),
+                        },
+                        "recorded_verification_state": chain_state,
+                        "tests": [{
+                            "source": f"04_exploitation.json#/tests/{index}",
+                            "record": test,
+                            "reference_diagnostic": trace.describe(test),
+                            "attributed_observations": attributed,
+                            "omitted_observations": omitted,
+                            "evidence_records_digest": digest([
+                                trace.records.get(str(ref).strip(), []) for ref in
+                                (test["evidence_refs"] if isinstance(test.get("evidence_refs"), list) else [])
+                            ]),
+                        }],
+                        "evidence_source": "tool_calls.jsonl",
+                    },
+                    "source_issue": None,
+                })
+                continue
             cards.append({"key": f"orphan-{index + 1:04d}", "kind": "diagnostic",
                           "title": ("Unmatched verification test" if audit else "Test sans hypothèse attribuable"),
                           "facts": {"source": f"04_exploitation.json#/tests/{index}", "test": test},
