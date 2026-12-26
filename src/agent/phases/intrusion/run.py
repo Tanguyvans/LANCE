@@ -1209,9 +1209,14 @@ class IntrusionPhase:
         if exploit_path.is_file():
             try:
                 _ex_data = json.loads(exploit_path.read_text(encoding="utf-8"))
+                _ex_tests = (
+                    _ex_data
+                    if isinstance(_ex_data, list)
+                    else (_ex_data.get("tests") or [] if isinstance(_ex_data, dict) else [])
+                )
                 _refuted_ips = {
                     str(t.get("device_ip") or "").strip()
-                    for t in (_ex_data.get("tests") or [])
+                    for t in _ex_tests
                     if isinstance(t, dict)
                     and str(t.get("vuln_type") or t.get("type") or "").strip().lower() == "default_credentials"
                     and str(t.get("status") or "").strip().upper() == "FAILED"
