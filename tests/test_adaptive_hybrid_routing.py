@@ -381,9 +381,9 @@ def test_phase4_deep_path_paced_and_turn_pool_reallocation(tmp_path, monkeypatch
     assert "429" in rate_call["user_message"]
     assert "prompt-injection" in rate_call["user_message"].lower()
 
-    # Priority pivot device: receives bounded bonus (+4 on full profile: 10 + 4 = 14)
-    assert pivot_call["max_turns"] == 14
-    assert pivot_call["max_data_tool_calls"] is None
+    # Priority pivot device: receives bounded Hybrid budget (7 base + 1 interactive bonus = 8, 5 data calls)
+    assert pivot_call["max_turns"] == 8
+    assert pivot_call["max_data_tool_calls"] == 5
 
     # 04_hybrid_routing.json counts deep_path_paced
     p4_routing = json.loads((tmp_path / HYBRID_PHASE4_ROUTING_ARTIFACT).read_text(encoding="utf-8"))

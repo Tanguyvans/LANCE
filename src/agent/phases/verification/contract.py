@@ -300,7 +300,10 @@ def _phase4_verification_plan(
                     "follow_redirects": False, "verify_tls": False,
                 },
                 "require_body": False,
-                "success_condition": "HTTP SSRF probe retrieves internal or metadata target response",
+                "success_condition": (
+                    "HTTP SSRF probe retrieves internal or metadata target response "
+                    "(use exact observed peer ports from [OBSERVED PEER SERVICES]; if upstream returns 502, retry with the observed peer port)"
+                ),
             }
         return {
             "tool": "http_request", "target": ip, "port": http_port,
@@ -428,7 +431,7 @@ def _phase4_verification_plan(
                 "allowed_tools": ("http_request", "http_get", "tls_inspect", "mtls_request", "crypto_compute", "archive_inspect"),
                 "allowed_methods": ("GET", "POST", "PUT"),
                 "args_hint": {"url": url, "method": "POST", "follow_redirects": False, "verify_tls": False},
-                "success_condition": "Differential HTTP check proves unsigned/bad-signature request is rejected (401/403) while derived-key signed request is accepted (2xx)",
+                "success_condition": "Differential HTTP check proves unsigned/bad-signature request is rejected (400 invalid_signature / 401 / 403) while derived-key signed request is accepted (2xx)",
             }
         if service in {"https", "tls", "mqtts"} or port in {443, 8443, 8883}:
             if _MTLS_HINT_RE.search(details_text):

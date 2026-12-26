@@ -32,6 +32,14 @@ def tool_execution_failed(tool_name: str, result: object) -> bool:
         return False
     if tool_name == "ssh_audit" and type(code) is int and code in (2, 3):
         return not bool(str(result.get("stdout") or "").strip())
+    if tool_name == "ssh_audit" and type(code) is int and code == 1:
+        out_str = str(result.get("stdout") or "")
+        has_algos = any(tok in out_str for tok in ("(kex)", "(key)", "(enc)", "(mac)"))
+        return (not has_algos) or ("[exception]" in out_str.casefold())
+    if tool_name == "ftp_list" and type(code) is int and code == 67:
+        # curl exit 67 (FTP login denied) is a completed negative access probe,
+        # not a transport or tool execution failure.
+        return bool(str(result.get("stdout") or "").strip())
     if tool_name == "mqtt_listen" and type(code) is int and code == 5:
         # Accept only the native broker denial, not a transport failure or a
         # conflicting message result. Keep raw evidence and access verdicts.

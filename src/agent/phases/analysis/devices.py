@@ -119,7 +119,13 @@ def prepare_analysis(context: AnalysisContext) -> AnalysisSetup:
 
 
 @graph_bound
-def build_device_prompt(context: AnalysisContext, scan: ScanResult, device: dict) -> DevicePrompt:
+def build_device_prompt(
+    context: AnalysisContext,
+    scan: ScanResult,
+    device: dict,
+    *,
+    peer_refs: list[dict] | None = None,
+) -> DevicePrompt:
     scanner_results = scan.observations
     device_id = device["id"]
     device_ip = device.get("ip", "unknown")
@@ -165,16 +171,24 @@ def build_device_prompt(context: AnalysisContext, scan: ScanResult, device: dict
     variables["scan_results"] = json.dumps(scan_for_prompt, separators=(',', ':'), ensure_ascii=False)
     from src.agent.phases.analysis.surface_web import (
         extract_web_surface,
+        format_peer_references_digest,
         format_web_surface_digest,
         surface_mode_enabled,
     )
     if surface_mode_enabled():
+        digest_parts: list[str] = []
         raw_scan_results = scan_data.get("scan_results") if isinstance(scan_data, dict) else None
         if isinstance(raw_scan_results, dict) and raw_scan_results:
             web_digest_obj = extract_web_surface(raw_scan_results, str(device_ip))
             web_digest_txt = format_web_surface_digest(web_digest_obj)
             if web_digest_txt:
-                variables["scan_results"] = f"{web_digest_txt}\n\n{variables['scan_results']}"
+                digest_parts.append(web_digest_txt)
+        if peer_refs:
+            peer_digest_txt = format_peer_references_digest(peer_refs)
+            if peer_digest_txt:
+                digest_parts.append(peer_digest_txt)
+        if digest_parts:
+            variables["scan_results"] = "\n\n".join(digest_parts) + "\n\n" + variables["scan_results"]
     variables["trivial_findings"] = json.dumps(
         scan_data.get("findings", []), separators=(',', ':'), ensure_ascii=False
     )
@@ -390,7 +404,7 @@ def analyze_full_device(
             terminate_after_tool="save_deliverable",
             # Reserve the final turns for a required save and its validation repair.
             # This uses the existing turn, deadline and cost bounds.
-            finalize_required_tool_on_stall=context.profile.name == "full",
+            finalize_required_tool_on_stall=not context.compact_local,
             stop_event=context.stop_event,
             deadline=device_deadline,
             completion_metadata=full_completion,
@@ -430,9 +444,10 @@ def analyze_full_device(
             )
             for r in save_receipts
         )
+        has_malformed_args = int(full_completion.get("malformed_tool_args_count") or 0) > 0
         failure_category = (
             "timeout" if full_completion.get("timed_out")
-            else "tool_call_error" if full_completion.get("tool_call_error")
+            else "tool_call_error" if (full_completion.get("tool_call_error") or has_malformed_args)
             else "truncation" if block_recovery.had_truncation(full_completion)
             else "schema_validation_failed" if has_failed_save
             else "missing_save_receipt"
@@ -441,6 +456,7 @@ def analyze_full_device(
                 and (block_recovery.had_truncation(full_completion)
                      or bool(full_completion.get("timed_out"))
                      or bool(full_completion.get("tool_call_error"))
+                     or has_malformed_args
                      or has_failed_save)):
             log.warning(
                 "Phase 3 analysis for %s hit %s; attempting bounded block recovery",
@@ -500,8 +516,16 @@ def analyze_full_device(
         })
 
 
-def analyze_device(context, setup, scan, device, *, bonus_turns: int = 0) -> None:
-    prompt = build_device_prompt(context, scan, device)
+def analyze_device(
+    context,
+    setup,
+    scan,
+    device,
+    *,
+    bonus_turns: int = 0,
+    peer_refs: list[dict] | None = None,
+) -> None:
+    prompt = build_device_prompt(context, scan, device, peer_refs=peer_refs)
     device_id = str(device["id"])
     device_ip = device.get("ip", "unknown")
     print(f"  [+] Analyzing: {device_id} ({device_ip})")
@@ -528,12 +552,26 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
         route_devices,
         save_routing_plan,
     )
+    from src.agent.phases.analysis.surface_web import (
+        extract_peer_http_references,
+        surface_mode_enabled,
+    )
+
+    peer_http_refs = (
+        extract_peer_http_references(scan.observations, scan.devices)
+        if surface_mode_enabled()
+        else {}
+    )
 
     fast_path_results: list[DeviceResult] = []
     llm_devices = list(scan.devices)
     bonus_turns_by_device: dict[str, int] = {}
     if is_hybrid_enabled(context.decision_policy, hybrid_routing=context.hybrid_routing):
-        plan = route_devices(scan.devices, scan.observations)
+        plan = route_devices(
+            scan.devices,
+            scan.observations,
+            peer_referenced_ids=set(peer_http_refs.keys()),
+        )
         fast_ids = plan.fast_path_ids
         llm_devices = [d for d in scan.devices if str(d.get("id") or "unknown") not in fast_ids]
         pivot_deep_ids = [
@@ -595,10 +633,13 @@ def analyze_devices(context: AnalysisContext, scan: ScanResult) -> DeviceAnalysi
             time.sleep(min(index * 2, 6))
         try:
             bonus = bonus_turns_by_device.get(device_id, 0)
+            dev_peer_refs = peer_http_refs.get(device_id)
+            call_kwargs: dict = {}
             if bonus > 0:
-                analyze_device(context, setup, scan, device, bonus_turns=bonus)
-            else:
-                analyze_device(context, setup, scan, device)
+                call_kwargs["bonus_turns"] = bonus
+            if dev_peer_refs:
+                call_kwargs["peer_refs"] = dev_peer_refs
+            analyze_device(context, setup, scan, device, **call_kwargs)
             return DeviceResult(device_id)
         except (BudgetExceeded, EvidenceWriteError):
             raise

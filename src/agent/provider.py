@@ -839,6 +839,8 @@ class LLMProvider:
                 )
                 if is_bad_tool_args and malformed_retries < 3:
                     malformed_retries += 1
+                    if completion_metadata is not None:
+                        completion_metadata["malformed_tool_args_count"] = malformed_retries
                     if cost_tracker:
                         cost_tracker.record_tool_error()
                     log.warning("400 invalid tool arguments (attempt %d/3) — removing malformed messages", malformed_retries)
@@ -925,6 +927,8 @@ class LLMProvider:
                     continue
                 if malformed_retries < 2:
                     malformed_retries += 1
+                    if completion_metadata is not None:
+                        completion_metadata["malformed_tool_args_count"] = malformed_retries
                     fallback = _call_with_retry(
                         create_completion,
                         max_retries=getattr(self, "_retry_limit", _MAX_RETRIES),
@@ -1102,6 +1106,13 @@ class LLMProvider:
                         request_num=diagnostics.request_num, reason="malformed_args",
                     )
                 malformed_retries += 1
+                if completion_metadata is not None:
+                    completion_metadata["malformed_tool_args_count"] = malformed_retries
+                    out_tok = completion_metadata.get("output_tokens")
+                    if isinstance(out_tok, int) and max_tokens and out_tok >= max_tokens:
+                        completion_metadata["length_truncations"] = (
+                            int(completion_metadata.get("length_truncations") or 0) + 1
+                        )
                 if finalize_required_tool_on_stall and any(
                     tc.function.name == required_tool for tc in message.tool_calls
                 ):

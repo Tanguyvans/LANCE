@@ -211,8 +211,9 @@ def test_prescheduling_dedup_ipi_non_429_and_tier1_cap(tmp_path, monkeypatch):
     # Tier 1 low-actionability passive misconfiguration capped at 5 turns / 3 data calls
     assert by_dev["web-1"]["max_turns"] == 5
     assert by_dev["web-1"]["max_data_tool_calls"] == 3
-    # IPI-only (non-429) host keeps full 10 turns while still warning about prompt-injection
-    assert by_dev["web-ipi"]["max_turns"] >= 10
+    # IPI-only (non-429) host keeps bounded Hybrid deep-path turns (7 base, not 429-throttled to 6)
+    # while still warning about prompt-injection
+    assert by_dev["web-ipi"]["max_turns"] >= 7
     assert "prompt-injection" in by_dev["web-ipi"]["user_message"].lower()
 
 

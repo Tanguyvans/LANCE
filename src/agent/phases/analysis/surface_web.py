@@ -550,3 +550,222 @@ def format_web_surface_digest(digest: Mapping[str, Any] | None, *, max_chars: in
     if len(text) > max_chars:
         text = text[:max_chars].rsplit("\n", 1)[0]
     return text
+
+
+_PEER_SECRET_KEY_RE = re.compile(
+    r"(?i)(?:pass(?:word)?|secret|token|jwt|api[_-]?key|private[_-]?key|auth(?:orization)?|cookie|credential|salt|hmac)"
+)
+_PEER_URL_FIELD_RE = re.compile(
+    r"(?i)^(?:base_url|service_url|target_url|api_url|peer_url|downstream_url|upstream_url|backend_url|endpoint_url|url|href|origin)$"
+)
+_PEER_ROUTE_CONTAINER_KEYS = (
+    "routes", "endpoints", "paths", "operations", "methods", "actions", "links", "urls",
+)
+_HTTP_URL_IN_TEXT_RE = re.compile(r"https?://[A-Za-z0-9._-]+(?::\d{1,5})?(?:/[A-Za-z0-9_./{}:<>-]*)?")
+
+
+def _sanitize_peer_route(raw: str) -> str:
+    """Keep only method/path shape for passive peer route hints, stripping query/secrets."""
+    cleaned = str(raw or "").strip()
+    if not cleaned or len(cleaned) > 160:
+        return ""
+    if "?" in cleaned:
+        cleaned = cleaned.split("?", 1)[0]
+    if "#" in cleaned:
+        cleaned = cleaned.split("#", 1)[0]
+    if any(ch in cleaned for ch in ("\r", "\n", "\x00")):
+        return ""
+    return cleaned.strip()
+
+
+def extract_peer_http_references(
+    observations: Mapping[str, Mapping[str, Any]],
+    devices: list[dict],
+) -> dict[str, list[dict[str, Any]]]:
+    """Passively extract peer-referenced HTTP origins and routes from Phase 3a responses.
+
+    Reads only HTTP 200 JSON/OpenAPI responses already collected during Phase 3a
+    (0 extra network probes). Resolves references strictly to other known devices
+    in ``devices`` and strips all credentials, query parameters, and secret fields.
+    Returns ``{target_device_id: [{"source_device_id", "origin", "routes"}, ...]}``.
+    """
+    ip_to_dev_id: dict[str, str] = {}
+    name_to_dev_id: dict[str, str] = {}
+    for dev in devices or ():
+        if not isinstance(dev, Mapping):
+            continue
+        did = str(dev.get("id") or "").strip()
+        dip = str(dev.get("ip") or "").strip()
+        if did and dip:
+            ip_to_dev_id[dip] = did
+        if did:
+            name_to_dev_id[did.casefold()] = did
+            hostname = str(dev.get("hostname") or dev.get("name") or "").strip()
+            if hostname:
+                name_to_dev_id[hostname.casefold()] = did
+
+    def _resolve_peer_id(host: str | None) -> str | None:
+        if not host:
+            return None
+        h = host.strip()
+        if h in ip_to_dev_id:
+            return ip_to_dev_id[h]
+        return name_to_dev_id.get(h.casefold())
+
+    grouped: dict[tuple[str, str, str], set[str]] = {}
+
+    def _walk_json(obj: Any, source_dev_id: str, depth: int = 0) -> None:
+        if depth > 5:
+            return
+        if isinstance(obj, dict):
+            # Detect sibling base_url + route list/dict describing a peer service
+            peer_targets: list[tuple[str, str, str]] = []
+            local_routes: list[str] = []
+            for k, v in list(obj.items())[:64]:
+                kl = str(k or "").strip()
+                if _PEER_SECRET_KEY_RE.search(kl):
+                    continue
+                if isinstance(v, str) and _PEER_URL_FIELD_RE.match(kl) and v.startswith(("http://", "https://")):
+                    try:
+                        p = urlsplit(v)
+                    except ValueError:
+                        continue
+                    target_id = _resolve_peer_id(p.hostname)
+                    if target_id and target_id != source_dev_id:
+                        port = p.port or (443 if p.scheme == "https" else 80)
+                        origin = f"{p.scheme}://{p.hostname}:{port}"
+                        path_clean = _sanitize_peer_route(p.path or "")
+                        peer_targets.append((target_id, origin, path_clean))
+                elif kl.casefold() in _PEER_ROUTE_CONTAINER_KEYS:
+                    if isinstance(v, list):
+                        for elem in v[:32]:
+                            if isinstance(elem, str):
+                                r = _sanitize_peer_route(elem)
+                                if r:
+                                    local_routes.append(r)
+                            elif isinstance(elem, dict):
+                                method = str(elem.get("method") or "").strip().upper()
+                                path_val = (
+                                    elem.get("path")
+                                    or elem.get("endpoint")
+                                    or elem.get("route")
+                                    or elem.get("url")
+                                )
+                                if isinstance(path_val, str):
+                                    r = _sanitize_peer_route(path_val)
+                                    if r:
+                                        local_routes.append(f"{method} {r}".strip() if method and not r.startswith(("GET ", "POST ", "PUT ", "PATCH ", "DELETE ")) else r)
+                    elif isinstance(v, dict):
+                        for subk, subv in list(v.items())[:32]:
+                            if isinstance(subk, str) and (subk.startswith("/") or any(subk.upper().startswith(m) for m in ("GET ", "POST ", "PUT ", "PATCH ", "DELETE "))):
+                                r = _sanitize_peer_route(subk)
+                                if r:
+                                    local_routes.append(r)
+                            if isinstance(subv, str) and (subv.startswith("/") or subv.startswith(("http://", "https://"))):
+                                r = _sanitize_peer_route(subv)
+                                if r:
+                                    local_routes.append(r)
+                elif isinstance(v, str) and ("http://" in v or "https://" in v):
+                    for match_url in _HTTP_URL_IN_TEXT_RE.findall(v):
+                        try:
+                            p = urlsplit(match_url)
+                        except ValueError:
+                            continue
+                        target_id = _resolve_peer_id(p.hostname)
+                        if target_id and target_id != source_dev_id:
+                            port = p.port or (443 if p.scheme == "https" else 80)
+                            origin = f"{p.scheme}://{p.hostname}:{port}"
+                            path_clean = _sanitize_peer_route(p.path or "")
+                            bucket = grouped.setdefault((target_id, source_dev_id, origin), set())
+                            if path_clean and path_clean != "/":
+                                bucket.add(path_clean)
+            if peer_targets:
+                for target_id, origin, base_path in peer_targets:
+                    bucket = grouped.setdefault((target_id, source_dev_id, origin), set())
+                    if base_path and base_path != "/":
+                        bucket.add(base_path)
+                    for r in local_routes:
+                        if r.startswith(("http://", "https://")):
+                            try:
+                                rp = urlsplit(r)
+                            except ValueError:
+                                continue
+                            if _resolve_peer_id(rp.hostname) == target_id:
+                                rp_clean = _sanitize_peer_route(rp.path or "/")
+                                if rp_clean:
+                                    bucket.add(rp_clean)
+                        else:
+                            bucket.add(r)
+            for k, v in list(obj.items())[:64]:
+                if _PEER_SECRET_KEY_RE.search(str(k or "")):
+                    continue
+                if isinstance(v, (dict, list)):
+                    _walk_json(v, source_dev_id, depth + 1)
+        elif isinstance(obj, list):
+            for elem in obj[:48]:
+                if isinstance(elem, (dict, list)):
+                    _walk_json(elem, source_dev_id, depth + 1)
+
+    for source_dev_id, obs in (observations or {}).items():
+        if not isinstance(obs, Mapping):
+            continue
+        scan_res = obs.get("scan_results") if isinstance(obs.get("scan_results"), Mapping) else {}
+        for entries in scan_res.values():
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, Mapping):
+                    continue
+                if entry.get("tool") not in {"curl_headers", "http_get", "http_request"}:
+                    continue
+                _url, status, ctype_hdrs, body = _split_http_response(entry)
+                if status != 200 or not body:
+                    continue
+                ctype = ctype_hdrs.get("content-type", "").split(";", 1)[0].strip().lower()
+                stripped = body.lstrip()
+                if ctype != "application/json" and not stripped.startswith(("{", "[")):
+                    continue
+                try:
+                    parsed_json = json.loads(stripped)
+                except ValueError:
+                    continue
+                _walk_json(parsed_json, str(source_dev_id))
+
+    result: dict[str, list[dict[str, Any]]] = {}
+    for (target_id, source_id, origin), routes in sorted(grouped.items()):
+        result.setdefault(target_id, []).append({
+            "source_device_id": source_id,
+            "origin": origin,
+            "routes": sorted(routes)[:20],
+        })
+    return result
+
+
+def format_peer_references_digest(
+    peer_refs: list[Mapping[str, Any]] | None,
+    *,
+    max_chars: int = 900,
+) -> str:
+    """Render compact passive peer-referenced HTTP routes for Phase 3b prompts."""
+    if not peer_refs:
+        return ""
+    lines = [
+        "[PEER-REFERENCED HTTP ROUTES — passively observed in peer documentation; "
+        "verify with read-only http_request/http_get and attribute findings to THIS device]:"
+    ]
+    for ref in peer_refs[:8]:
+        if not isinstance(ref, Mapping):
+            continue
+        src = str(ref.get("source_device_id") or "peer")
+        origin = str(ref.get("origin") or "")
+        routes = [str(r) for r in (ref.get("routes") or []) if str(r).strip()]
+        if routes:
+            lines.append(f"- Referenced by {src} -> {origin}: {', '.join(routes[:12])}")
+        elif origin:
+            lines.append(f"- Referenced by {src} -> {origin}")
+    if len(lines) <= 1:
+        return ""
+    text = "\n".join(lines)
+    if len(text) > max_chars:
+        text = text[:max_chars].rsplit("\n", 1)[0]
+    return text

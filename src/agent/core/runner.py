@@ -336,15 +336,21 @@ class AgentRunner:
                 if (
                     not getattr(self, "dry_run", False)
                     and distinct_subnets <= 1
-                    and foothold_class == "non_shell"
+                    and not multi_hop_likely
                 ):
-                    cap_turns = 24 if (has_creds or has_arts) else 16
-                    max_turns = min(max_turns, cap_turns)
-                    multi_hop_likely = False
-                    log.info(
-                        "Phase 5 Hybrid non-shell single-subnet cap: max_turns=%d",
-                        max_turns,
-                    )
+                    if foothold_class == "single_subnet_shell":
+                        max_turns = min(max_turns, 24)
+                        log.info(
+                            "Phase 5 Hybrid single-subnet shell cap: max_turns=%d",
+                            max_turns,
+                        )
+                    elif foothold_class == "non_shell":
+                        cap_turns = 14 if (has_creds or has_arts) else 10
+                        max_turns = min(max_turns, cap_turns)
+                        log.info(
+                            "Phase 5 Hybrid non-shell single-subnet cap: max_turns=%d",
+                            max_turns,
+                        )
                 if multi_hop_likely:
                     saved_turns = 0
                     already_spent = 0

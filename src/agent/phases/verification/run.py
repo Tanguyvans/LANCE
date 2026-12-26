@@ -53,10 +53,64 @@ def _normalize_dedup_endpoint(entry: dict) -> str:
     return raw.rstrip("/") or "/"
 
 
+_HTTP_COMPATIBLE_ARTIFACT_KINDS = frozenset({
+    "credential_pair",
+    "bearer_token",
+    "api_key",
+    "jwt",
+    "session_cookie",
+    "client_cert",
+    "private_key",
+    "pem_cert",
+    "pem_material",
+    "ota_manifest",
+    "secret",
+})
+
+
+def _dedup_subclaim_facet(entry: dict) -> str:
+    """Distinguish distinct sub-claims sharing (ip, port, endpoint, vuln_type).
+
+    Prevents Phase 4 pre-scheduling and post-aggregation dedup from collapsing
+    two genuinely distinct flaws on the same endpoint (e.g., firmware rollback
+    vs unsigned metadata tampering on ``/install``, or cross-tenant IDOR vs
+    mass-assignment on an API route), while still collapsing exact duplicates.
+    """
+    vtype = str(entry.get("vuln_type") or entry.get("type") or "").strip().casefold()
+    blob = " ".join(
+        str(entry.get(k) or "")
+        for k in ("title", "details", "description", "evidence")
+    ).casefold()
+    if vtype == "insecure_update":
+        if any(tok in blob for tok in ("rollback", "downgrade", "older version", "obsolete version", "anti-rollback")):
+            return "rollback"
+        if any(
+            tok in blob
+            for tok in (
+                "unsigned metadata", "metadata integrity", "metadata tampering",
+                "metadata not signed", "uncovered metadata", "unverified metadata",
+                "metadata field", "reboot_cmd", "post_install", "target_path",
+            )
+        ):
+            return "metadata_integrity"
+        if any(tok in blob for tok in ("unsigned upload", "unsigned firmware", "without signature", "missing signature", "no signature")):
+            return "unsigned_upload"
+        return ""
+    if vtype == "broken_access_control":
+        if any(tok in blob for tok in ("mass assignment", "mass-assignment", "role field", "privilege field", "self-elevat")):
+            return "mass_assignment"
+        if any(tok in blob for tok in ("cross-tenant", "cross tenant", "idor", "other tenant", "horizontal")):
+            return "cross_tenant_idor"
+        if any(tok in blob for tok in ("admin privilege", "vertical privilege", "admin-only", "admin endpoint")):
+            return "admin_privilege"
+        return ""
+    return ""
+
+
 def _deduplicate_phase4_tests(tests: list[dict]) -> list[dict]:
     """Collapse exact duplicate CONFIRMED Phase 4 findings while preserving full provenance."""
     deduped: list[dict] = []
-    confirmed_index_by_key: dict[tuple[str, int, str, str], int] = {}
+    confirmed_index_by_key: dict[tuple, int] = {}
 
     for entry in tests:
         status = str(entry.get("status") or "").upper()
@@ -75,7 +129,8 @@ def _deduplicate_phase4_tests(tests: list[dict]) -> list[dict]:
             if vuln_type == "known_cve"
             else ()
         )
-        key = (ip, port, endpoint, vuln_type, cve_key)
+        facet = _dedup_subclaim_facet(entry)
+        key = (ip, port, endpoint, vuln_type, cve_key, facet)
 
         if key not in confirmed_index_by_key:
             confirmed_index_by_key[key] = len(deduped)
@@ -158,7 +213,8 @@ class VerificationPhase:
                 for c in (vuln.get("cve_ids") or [])
                 if str(c).strip()
             ))
-            dedup_key = (dev_ip, port_norm, ep_norm, vtype_norm, cves_norm) if (dev_ip and vtype_norm) else None
+            facet_norm = _dedup_subclaim_facet(vuln)
+            dedup_key = (dev_ip, port_norm, ep_norm, vtype_norm, cves_norm, facet_norm) if (dev_ip and vtype_norm) else None
             if dedup_key is not None and dedup_key in seen_schedule_keys:
                 primary_task = seen_schedule_keys[dedup_key]
                 primary_vuln = primary_task["vuln"]
@@ -283,6 +339,7 @@ class VerificationPhase:
         tools_by_name = {t["name"]: t for t in rules_tools if isinstance(t, dict) and t.get("name")}
         hybrid_p4_lock = threading.Lock()
         hybrid_p4_decisions: list[dict] = []
+        hybrid_p4_invocations: list[dict] = []
         wave1_vuln_ids: set[str] = set()
         pivot_device_ids: set[str] = set()
         saved_turn_pool = [0.0]
@@ -322,8 +379,16 @@ class VerificationPhase:
             with hybrid_p4_lock:
                 saved_turn_pool[0] += float(self.execution_profile.phase4_max_turns) * 0.25
 
-        def _claim_phase4_turn_bonus(*, is_priority: bool, rate_limited: bool, paced_lane: bool) -> int:
+        def _claim_phase4_turn_bonus(
+            *,
+            is_priority: bool,
+            rate_limited: bool,
+            paced_lane: bool,
+            cap_override: int | None = None,
+        ) -> int:
             cap = int(getattr(self.execution_profile, "phase4_deep_bonus_max_turns", 0) or 0)
+            if cap_override is not None:
+                cap = min(cap, max(0, int(cap_override)))
             if not hybrid_phase4 or not is_priority or rate_limited or paced_lane or cap <= 0:
                 return 0
             with hybrid_p4_lock:
@@ -338,12 +403,67 @@ class VerificationPhase:
         def _record_hybrid_p4(entry: dict) -> None:
             vid = str(entry.get("vuln_id") or "").strip()
             with hybrid_p4_lock:
+                hybrid_p4_invocations.append(dict(entry))
                 if vid:
                     for idx, existing in enumerate(hybrid_p4_decisions):
                         if str(existing.get("vuln_id") or "").strip() == vid:
                             hybrid_p4_decisions[idx] = entry
                             return
                 hybrid_p4_decisions.append(entry)
+
+        peer_services_cache: list[str] | None = None
+        peer_services_lock = threading.Lock()
+
+        def _phase4_peer_services_note(exclude_ip: str) -> str:
+            """Return observed peer device IP/port inventory for server-side URL/SSRF verification."""
+            nonlocal peer_services_cache
+            with peer_services_lock:
+                if peer_services_cache is None:
+                    entries: list[str] = []
+                    seen_peer_ips: set[str] = set()
+                    for topo_name in ("01_topology.json", "02_recon.json"):
+                        topo_path = self.run_dir / topo_name
+                        if not topo_path.is_file():
+                            continue
+                        try:
+                            topo_doc = json.loads(topo_path.read_text(encoding="utf-8"))
+                        except (OSError, ValueError):
+                            continue
+                        nodes = (
+                            topo_doc.get("devices")
+                            or topo_doc.get("nodes")
+                            or topo_doc.get("hosts")
+                            or []
+                        ) if isinstance(topo_doc, dict) else []
+                        for node in nodes if isinstance(nodes, list) else []:
+                            if not isinstance(node, dict):
+                                continue
+                            nip = str(node.get("ip") or node.get("device_ip") or "").strip()
+                            nid = str(node.get("id") or node.get("device_id") or nip).strip()
+                            if not nip or nip in seen_peer_ips:
+                                continue
+                            svcs = []
+                            for s in node.get("services") or ():
+                                if isinstance(s, dict):
+                                    sname = str(s.get("name") or s.get("service") or "").strip().lower()
+                                    sport = s.get("port")
+                                    if sname and sport is not None:
+                                        svcs.append(f"{sname}:{sport}")
+                                    elif sport is not None:
+                                        svcs.append(str(sport))
+                            if svcs:
+                                seen_peer_ips.add(nip)
+                                entries.append(f"{nid} ({nip}) [{', '.join(svcs[:8])}]")
+                    peer_services_cache = entries
+                peers = [p for p in peer_services_cache if f"({exclude_ip})" not in p]
+            if not peers:
+                return ""
+            return (
+                "\n\n[OBSERVED PEER SERVICES — use exact observed host:port values when testing "
+                "server-side URL fetch/proxy endpoints; if an upstream proxy returns 502, retry "
+                "with the peer's observed port]:\n- "
+                + "\n- ".join(peers[:16])
+            )
 
         web_surface_cache: dict[tuple[str, str], str] = {}
         web_surface_lock = threading.Lock()
@@ -430,7 +550,7 @@ class VerificationPhase:
                         continue
                     kind = str(art.get("kind") or "").strip().lower()
                     if service_key in {"http", "https", "web"}:
-                        if kind in {"credential_pair", "bearer_token", "api_key", "jwt", "session_cookie", "client_cert", "private_key", "pem_cert", "secret"}:
+                        if kind in _HTTP_COMPATIBLE_ARTIFACT_KINDS:
                             compatible.append(art)
                     elif service_key in {"ssh", "telnet", "ftp", "mqtt", "redis", "mysql", "mariadb", "postgres", "postgresql"}:
                         if kind in {"credential_pair", "ssh_key", "private_key", "secret"}:
@@ -451,7 +571,14 @@ class VerificationPhase:
                 }
                 else ""
             )
-            variables["vuln_evidence"] = evidence[:500] + surface_note + shared_note
+            from src.agent.phases.verification.contract import _SSRF_HINT_RE
+            ssrf_blob = f"{vuln.get('endpoint') or ''} {details} {evidence}"
+            peer_note = (
+                _phase4_peer_services_note(str(device_ip))
+                if service_key in {"http", "https", "web"} and _SSRF_HINT_RE.search(ssrf_blob)
+                else ""
+            )
+            variables["vuln_evidence"] = evidence[:500] + surface_note + peer_note + shared_note
             variables["exploit_instructions"] = instructions
             variables["required_verification"] = json.dumps(requirement, ensure_ascii=False)
             variables["expected_deliverable"] = deliverable_file
@@ -874,29 +1001,44 @@ class VerificationPhase:
                         f"({', '.join(ssh_partial_fast_path_remaining)}) and then immediately call save_deliverable."
                     )
                 vtype_low = str(vuln_type).strip().lower()
+                retry_wave = int(task.get("_retry_wave") or 0)
+                is_conclusive_fallback = is_phase4_fast_path_conclusive_type(vuln_type, vuln)
                 is_priority_task = (
                     not ssh_partial_fast_path_remaining
+                    and retry_wave < 2
+                    and not is_conclusive_fallback
                     and vtype_low != "known_cve"
                     and (
                         str(vuln_id) in wave1_vuln_ids
                         or str(device_id) in pivot_device_ids
-                        or (
-                            str(severity or "").strip().upper() in {"CRITICAL", "HIGH"}
-                            and not is_phase4_fast_path_conclusive_type(vuln_type, vuln)
-                        )
+                        or str(severity or "").strip().upper() in {"CRITICAL", "HIGH"}
                     )
+                )
+                hybrid_interactive_bonus_types = {
+                    "code_injection", "broken_access_control", "insecure_update",
+                }
+                hybrid_bonus_cap = (
+                    1 if (hybrid_phase4 and vtype_low in hybrid_interactive_bonus_types and retry_wave < 2)
+                    else (0 if hybrid_phase4 else None)
                 )
                 turn_bonus = _claim_phase4_turn_bonus(
                     is_priority=is_priority_task,
                     rate_limited=bool(host_cb.get("rate_limited")),
                     paced_lane=bool(host_cb.get("rate_limited")),
+                    cap_override=hybrid_bonus_cap,
                 )
-                worker_max_turns = self.execution_profile.phase4_max_turns + turn_bonus
+                base_phase4_turns = (
+                    min(self.execution_profile.phase4_max_turns, 7)
+                    if hybrid_phase4
+                    else self.execution_profile.phase4_max_turns
+                )
+                worker_max_turns = base_phase4_turns + turn_bonus
                 worker_max_data_calls = self.execution_profile.phase4_max_data_tool_calls
                 if hybrid_phase4:
+                    worker_max_data_calls = min(worker_max_data_calls or 5, 5)
                     # Tier 1 (bounded) vs Tier 2 (actionable deep-path) budget allocation:
-                    # keep full turns for high-leverage active classes & priority/pivot tasks,
-                    # and cap low-actionability escalations so failed fast-paths don't burn 10+ turns.
+                    # keep bounded deep turns (7 + up to 1 bonus) for high-leverage active classes,
+                    # and strictly cap Wave >= 2 retries and conclusive-type fallbacks at 4 turns.
                     _tier2_types = {
                         "code_injection", "privilege_escalation", "broken_access_control",
                         "default_credentials", "path_traversal", "ssrf", "insecure_update",
@@ -909,7 +1051,10 @@ class VerificationPhase:
                             for tok in ("acl", "replay", "signed", "hmac", "derived", "mtls", "client cert", "bypass", "wildcard")
                         )
                     )
-                    if vtype_low == "known_cve":
+                    if retry_wave >= 2 or is_conclusive_fallback:
+                        worker_max_turns = min(worker_max_turns, 4)
+                        worker_max_data_calls = min(worker_max_data_calls or 3, 3)
+                    elif vtype_low == "known_cve":
                         worker_max_turns = min(worker_max_turns, 5)
                         worker_max_data_calls = min(worker_max_data_calls or 3, 3)
                     elif (
@@ -918,7 +1063,7 @@ class VerificationPhase:
                         and not compatible_wave_arts
                     ):
                         # MQTT ACL check with zero harvested credentials only needs to test
-                        # quick default/anonymous checks — never burn 14 turns without creds.
+                        # quick default/anonymous checks — never burn extra turns without creds.
                         worker_max_turns = min(worker_max_turns, 4)
                         worker_max_data_calls = min(worker_max_data_calls or 3, 3)
                     elif not is_priority_task and vtype_low not in _tier2_types and not is_active_misconfig:
@@ -1414,27 +1559,76 @@ class VerificationPhase:
             if new_artifacts == 0:
                 # Fixed point reached: no new runner-verified artifacts produced
                 break
+            new_artifacts_list = [
+                a for a in shared_wave_artifacts
+                if isinstance(a, dict) and str(a.get("artifact_ref") or "") not in prior_art_refs
+            ]
             new_kinds = {
                 str(a.get("kind") or "").strip().lower()
-                for a in shared_wave_artifacts
-                if isinstance(a, dict) and str(a.get("artifact_ref") or "") not in prior_art_refs
+                for a in new_artifacts_list
             }
+            new_source_vuln_ids = {
+                str(a.get("source_vuln_id") or "").strip()
+                for a in new_artifacts_list
+                if str(a.get("source_vuln_id") or "").strip()
+            }
+
+            def _task_already_used_artifact_kind(vid: str) -> bool:
+                if not vid or not new_kinds:
+                    return False
+                if vid in new_source_vuln_ids:
+                    return True
+                recs = _tool_records_for_vuln(self.run_dir, vid)
+                for rec in recs:
+                    args = rec.get("args") if isinstance(rec.get("args"), dict) else {}
+                    hdrs = args.get("headers") if isinstance(args.get("headers"), dict) else {}
+                    hdrs_low = {str(k).casefold(): str(v) for k, v in hdrs.items()}
+                    auth_val = hdrs_low.get("authorization", "")
+                    if "bearer_token" in new_kinds and auth_val.lower().startswith("bearer "):
+                        return True
+                    if "jwt" in new_kinds and auth_val.lower().startswith("bearer "):
+                        return True
+                    if "session_cookie" in new_kinds and "cookie" in hdrs_low:
+                        return True
+                    if "pem_material" in new_kinds and str(rec.get("tool") or "") == "mtls_request":
+                        return True
+                return False
 
             def _task_benefits_from_new_artifacts(task: dict) -> bool:
                 if not new_kinds:
                     return False
                 v = task.get("vuln") if isinstance(task, dict) else {}
+                vid = str((v or {}).get("id") or "").strip()
+                if _task_already_used_artifact_kind(vid):
+                    return False
                 svc_l = str((v or {}).get("service") or "").strip().lower()
                 if svc_l in {"http", "https", "web"}:
-                    return bool(new_kinds & {"credential_pair", "bearer_token", "api_key", "jwt", "session_cookie", "client_cert", "private_key", "pem_cert", "secret"})
+                    return bool(new_kinds & _HTTP_COMPATIBLE_ARTIFACT_KINDS)
                 if svc_l in {"ssh", "telnet", "ftp", "mqtt", "redis", "mysql", "mariadb", "postgres", "postgresql"}:
                     return bool(new_kinds & {"credential_pair", "ssh_key", "private_key", "secret"})
                 return True
 
-            remaining_dependent = [
+            next_wave_candidates = [
                 t for t in remaining_dependent
                 if not _task_is_confirmed(t) and _task_benefits_from_new_artifacts(t)
             ]
+            # Deduplicate Wave >= 2 retries by (device_id, vuln_type) so a single new
+            # artifact does not re-launch N identical workers on the same host/class.
+            deduped_retry: list[dict] = []
+            seen_retry_keys: set[tuple[str, str]] = set()
+            for t in next_wave_candidates:
+                v = t.get("vuln") if isinstance(t, dict) else {}
+                rkey = (
+                    str((v or {}).get("device_id") or "").strip(),
+                    str((v or {}).get("type") or "").strip().lower(),
+                )
+                if rkey in seen_retry_keys:
+                    continue
+                seen_retry_keys.add(rkey)
+                t_retry = dict(t)
+                t_retry["_retry_wave"] = waves_executed + 1
+                deduped_retry.append(t_retry)
+            remaining_dependent = deduped_retry
 
         if isinstance(getattr(self, "context", None), dict):
             self.context["phase4_waves_executed"] = waves_executed
@@ -1456,6 +1650,7 @@ class VerificationPhase:
                 self.run_dir,
                 hybrid_p4_decisions,
                 bonus_turns_spent=p4_bonus_spent[0],
+                total_invocations=len(hybrid_p4_invocations),
             )
             try:
                 s = json.loads(p4_path.read_text(encoding="utf-8")).get("summary", {})

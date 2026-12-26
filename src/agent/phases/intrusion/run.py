@@ -19,8 +19,10 @@ log = logging.getLogger(__name__)
 # ledger synthesis uses (attempted vs merely observed). Any call counts —
 # even an errored one: the gate demands attempts, the synthesis judges them.
 INTRUSION_ACTION_TOOLS = frozenset({
-    "try_credential", "ssh_exec", "ssh_login", "mqtt_listen", "http_get",
-    "curl_headers", "telnet_connect", "ftp_list",
+    "try_credential", "ssh_exec", "ssh_login", "mqtt_listen", "mqtt_acl_probe",
+    "mqtt_ws_listen", "http_get", "http_request", "mtls_request", "curl_headers",
+    "telnet_connect", "ftp_list", "tcp_send", "udp_send", "modbus_scan",
+    "redis_cmd", "mysql_query",
 })
 
 INTRUSION_CONTEXT_FILE = "05_intrusion_context.json"
@@ -207,9 +209,7 @@ class IntrusionPhase:
             if not line.strip():
                 continue
             record = json.loads(line)
-            if record.get("phase") not in (5, "5") or record.get("execution_origin") != "runner" or record.get("tool") not in {
-                "try_credential", "ssh_exec", "ssh_login", "mqtt_listen", "http_get", "curl_headers", "telnet_connect", "ftp_list",
-            }:
+            if record.get("phase") not in (5, "5") or record.get("execution_origin") != "runner" or record.get("tool") not in INTRUSION_ACTION_TOOLS:
                 continue
             args = record.get("args") or {}
             if not isinstance(args, dict) or _intrusion_scope_violation(record["tool"], args, self.context.get("target_subnet", "")):
@@ -502,7 +502,7 @@ class IntrusionPhase:
                 value = str(args.get(key) or "").strip()
                 if value:
                     return value
-            if tool in {"http_get", "curl_headers", "ftp_list"}:
+            if tool in {"http_get", "http_request", "mtls_request", "curl_headers", "ftp_list"}:
                 return _host_from_url(args.get("url"))
             if tool in {"telnet_connect", "ssh_login"}:
                 match = re.search(r"(?:\d{1,3}\.){3}\d{1,3}", str(args.get("command_string") or ""))
@@ -638,7 +638,7 @@ class IntrusionPhase:
                 ) is not None:
                     continue
                 ip = _target_from_tool(str(tool or ""), args)
-                if tool in {"try_credential", "ssh_exec", "ssh_login", "mqtt_listen", "http_get", "curl_headers", "telnet_connect", "ftp_list"} and ip:
+                if tool in INTRUSION_ACTION_TOOLS and ip:
                     attempted.add(ip)
                 authenticated = access_supported(rec)
                 if tool in {"try_credential", "ssh_exec", "ssh_login"}:
@@ -1182,16 +1182,68 @@ class IntrusionPhase:
 
         pivot_ids: set[str] = set()
         subnets: set[str] = set()
+        subnets_by_device: dict[str, set[str]] = {}
+        has_dual_homed_pivot = False
+
+        def _extract_ipv4_subnet(ip_val: object) -> str:
+            ip_str = str(ip_val or "").strip()
+            parts = ip_str.split(".")
+            if len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
+                return ".".join(parts[:3])
+            return ""
+
         for item in (*all_targets, *unique_entries):
             if not isinstance(item, dict):
                 continue
             role = str(item.get("role") or "").strip().lower()
+            dev_key = str(item.get("device_id") or item.get("device_ip") or "").strip()
             if role in PIVOT_ROLES or role.startswith("pivot_"):
-                pivot_ids.add(str(item.get("device_id") or item.get("device_ip") or ""))
-            ip_str = str(item.get("device_ip") or "").strip()
-            parts = ip_str.split(".")
-            if len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
-                subnets.add(".".join(parts[:3]))
+                pivot_ids.add(dev_key)
+            for ip_field in ("device_ip", "ip", "ip2", "secondary_ip"):
+                snet = _extract_ipv4_subnet(item.get(ip_field))
+                if snet:
+                    subnets.add(snet)
+                    if dev_key:
+                        subnets_by_device.setdefault(dev_key, set()).add(snet)
+            if item.get("ip2") or item.get("secondary_ip"):
+                has_dual_homed_pivot = True
+        # Inspect 01_topology.json / 02_recon.json for multi-interface or dual-homed devices
+        for topo_name in ("01_topology.json", "02_recon.json"):
+            topo_path = self.run_dir / topo_name
+            if not topo_path.is_file():
+                continue
+            try:
+                topo_doc = json.loads(topo_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            topo_nodes = (
+                topo_doc.get("devices")
+                or topo_doc.get("nodes")
+                or topo_doc.get("hosts")
+                or []
+            ) if isinstance(topo_doc, dict) else []
+            for node in topo_nodes if isinstance(topo_nodes, list) else []:
+                if not isinstance(node, dict):
+                    continue
+                nkey = str(node.get("id") or node.get("device_id") or node.get("ip") or "").strip()
+                node_snets: set[str] = set()
+                for ip_field in ("ip", "device_ip", "ip2", "secondary_ip"):
+                    snet = _extract_ipv4_subnet(node.get(ip_field))
+                    if snet:
+                        subnets.add(snet)
+                        node_snets.add(snet)
+                for extra_ip in (node.get("ips") or node.get("interfaces") or []):
+                    raw_ip = extra_ip.get("ip") if isinstance(extra_ip, dict) else extra_ip
+                    snet = _extract_ipv4_subnet(raw_ip)
+                    if snet:
+                        subnets.add(snet)
+                        node_snets.add(snet)
+                if nkey and node_snets:
+                    subnets_by_device.setdefault(nkey, set()).update(node_snets)
+                if node.get("ip2") or node.get("secondary_ip") or len(node_snets) >= 2:
+                    has_dual_homed_pivot = True
+        if any(len(s) >= 2 for s in subnets_by_device.values()):
+            has_dual_homed_pivot = True
         p3_routing_path = self.run_dir / HYBRID_ROUTING_ARTIFACT
         if p3_routing_path.is_file():
             try:
@@ -1237,22 +1289,23 @@ class IntrusionPhase:
             for e in unique_entries
             if isinstance(e, dict)
         )
+        is_multi_network = bool(len(subnets) >= 2 or has_dual_homed_pivot)
         if not has_actionable_surface:
             foothold_class = "none"
-        elif len(subnets) >= 2 or has_shell_entry:
-            foothold_class = "shell_or_multihop"
+        elif is_multi_network:
+            foothold_class = "multihop"
+        elif has_shell_entry:
+            foothold_class = "single_subnet_shell"
         else:
             foothold_class = "non_shell"
 
         hop_complexity = {
             "pivot_candidates": len(pivot_ids),
             "distinct_subnets": len(subnets),
+            "dual_homed_pivot": has_dual_homed_pivot,
             "attack_chain_hints": attack_chain_hints_count,
             "actionable_foothold_class": foothold_class,
-            "multi_hop_likely": bool(
-                len(subnets) >= 2
-                or (len(pivot_ids) > 0 and has_actionable_surface)
-            ),
+            "multi_hop_likely": is_multi_network,
         }
 
         ctx = {

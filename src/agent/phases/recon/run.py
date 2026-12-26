@@ -1022,6 +1022,28 @@ class ReconPhase:
             check_limits()
             scan_data = mini_scan.get(device_id, {})
 
+            deliverable_file = f"03_device_{device_id}.json"
+            from src.agent.phases.analysis.hybrid_router import is_hybrid_enabled
+            if (
+                is_hybrid_enabled(
+                    getattr(self, "decision_policy", "llm"),
+                    hybrid_routing=bool(getattr(self, "hybrid_routing", False)),
+                )
+                and not scan_data.get("scan_results")
+                and not scan_data.get("findings")
+            ):
+                empty_payload = {
+                    "device_id": device_id,
+                    "device_ip": ip,
+                    "vulnerabilities": [],
+                }
+                (self.run_dir / deliverable_file).write_text(
+                    json.dumps(empty_payload, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                print(f"  [+] Followup skipped (no reachable services): {device_id}")
+                continue
+
             # Prepare scan results for prompt
             scan_for_prompt: dict = {}
             for svc_key, entries in scan_data.get("scan_results", {}).items():
@@ -1036,7 +1058,6 @@ class ReconPhase:
                         "result": result,
                     })
 
-            deliverable_file = f"03_device_{device_id}.json"
             variables = {**self.context}
             variables["device_id"] = device_id
             variables["device_ip"] = ip

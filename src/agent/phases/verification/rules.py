@@ -45,6 +45,16 @@ def _observation(raw, error=None, *, tool=None):
         code in {401, 403}
         or (tool in {"mqtt_listen", "mqtt_ws_listen"} and return_code == 5)
         or (
+            tool == "ftp_list"
+            and type(return_code) is int
+            and return_code == 67
+            and not str(data.get("stdout") or "").strip()
+            and not data.get("error")
+            and not data.get("timed_out")
+            and not data.get("cancelled")
+            and not data.get("error_kind")
+        )
+        or (
             tool in {"ssh_login", "ssh_exec"}
             and type(return_code) is int
             and return_code in {5, 255}
@@ -181,9 +191,24 @@ def _verify_candidate(run, vuln, tools):
             compact=False,
             extra_baseline_digests=_host_baselines,
         )
+        raw_dict = raw if isinstance(raw, dict) else {}
+        if isinstance(raw, str):
+            try:
+                parsed_raw = json.loads(raw)
+                if isinstance(parsed_raw, dict):
+                    raw_dict = parsed_raw
+            except ValueError:
+                raw_dict = {}
+        curl_tls_error = (
+            observation == "tool_error"
+            and name in {"http_get", "curl_headers"}
+            and type(raw_dict.get("return_code")) is int
+            and raw_dict.get("return_code") in {35, 51, 58, 60, 77}
+        )
         alternative = (
             not host_rate_limited_on_entry
-            and not used_alternative and observation == "response"
+            and not used_alternative
+            and (observation == "response" or curl_tls_error)
             and name in {"http_get", "curl_headers"} and set(args) == {"url"}
             and callable(tools.get("http_request", {}).get("function"))
         )
@@ -216,8 +241,12 @@ def _verify_candidate(run, vuln, tools):
         if decision == "inspect_http_response":
             # Same URL and anonymous GET; no new path, identity, redirect or
             # write operation is invented. The structured response adds status
-            # and headers to body-only/truncated curl observations.
-            name, args = "http_request", {"url": args["url"], "method": "GET", "follow_redirects": False}
+            # and headers to body-only/truncated curl observations (and handles
+            # self-signed HTTPS certificates cleanly when curl exits with a TLS error).
+            alt_args = {"url": args["url"], "method": "GET", "follow_redirects": False}
+            if curl_tls_error:
+                alt_args["verify_tls"] = False
+            name, args = "http_request", alt_args
             used_alternative = True
             continue
         if decision != "stop_confirmed" and observation in {"transient_error", "tool_error", "tool_refused"}:

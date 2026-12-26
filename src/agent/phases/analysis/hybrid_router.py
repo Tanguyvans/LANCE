@@ -188,21 +188,41 @@ def _mqtt_surface_is_hardened(scan_data: Mapping | None, findings_count: int) ->
     return saw_auth_denied
 
 
-def _web_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> bool:
+def _web_surface_is_hardened(
+    scan_data: Mapping | None,
+    findings_count: int,
+    *,
+    peer_referenced: bool = False,
+) -> bool:
     """Strictly conservative check: return True ONLY when HTTP probes prove hardening.
 
     A plain 404 or generic 200 MUST return False (escalate to Deep-Path).
     Returns True only when:
+    - The device is NOT peer-referenced by another service's documentation,
     - Phase 3a ran clean HTTP/header probes with 0 findings and no timeouts/errors,
-    - Every probed HTTP response enforced authentication (401/403) or login redirect,
-    - At least two core security headers are present (CSP / X-Frame-Options / X-Content-Type-Options / HSTS),
-    - No unauthenticated 200 dynamic/API response was observed.
+    - EITHER every probed HTTP response enforced authentication (401/403) or login
+      redirect with at least two core security headers,
+    - OR ``scan_results`` has strictly pure HTTP keys (no role-specific probe sections)
+      AND either:
+      (a) every HTTP probe failed to connect (curl rc=7, unreachable directly), or
+      (b) root ``/`` returns a tiny (<=256 bytes) JSON stub carrying all 4 core security
+          headers with no key/token/URL/route/auth/firmware hints, and every other
+          non-``/health`` probed path is 401/403/404 or ``catch_all_fallback``.
     """
-    if findings_count > 0 or not _has_clean_deterministic_probes(scan_data):
+    if peer_referenced or findings_count > 0 or not _has_clean_deterministic_probes(scan_data):
         return False
 
+    scan_res = (
+        scan_data.get("scan_results")
+        if isinstance(scan_data, Mapping) and isinstance(scan_data.get("scan_results"), Mapping)
+        else {}
+    )
+    pure_http_only = bool(scan_res) and set(scan_res.keys()).issubset({"http", "https", "http_discovered"})
+
     saw_http_probe = False
+    all_auth_enforced = True
     saw_auth_enforced = False
+    all_conn_refused = True
     security_headers_seen: set[str] = set()
     core_headers = (
         "content-security-policy",
@@ -210,6 +230,17 @@ def _web_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> 
         "x-content-type-options",
         "strict-transport-security",
     )
+    stub_disqualifiers = (
+        "key", "token", "secret", "password", "passwd", "cred", "url",
+        "http://", "https://", "route", "endpoint", "path", "admin",
+        "user", "cert", "pem", "firmware", "sign", "hmac", "salt",
+        "jwt", "auth", "api", "bucket", "ssh", "mqtt", "redis",
+    )
+    saw_root_stub = False
+    non_root_stub_ok = True
+
+    import re as _re
+    from urllib.parse import urlsplit as _urlsplit
 
     for entry in _iter_scan_entries(scan_data):
         tool = str(entry.get("tool") or "").strip().lower()
@@ -220,17 +251,22 @@ def _web_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> 
         if payload.get("error") or payload.get("timed_out") is True:
             return False
 
+        rc = payload.get("return_code")
         stdout = str(payload.get("stdout") or "")
+        body = str(payload.get("body") or "")
         status_raw = payload.get("status_code") if payload.get("status_code") is not None else payload.get("status")
         try:
             status_code = int(status_raw) if status_raw is not None and not isinstance(status_raw, bool) else None
         except (TypeError, ValueError):
             status_code = None
         if status_code is None and stdout:
-            import re as _re
             m_sc = _re.search(r"(?im)^HTTP/\S+\s+(\d{3})\b", stdout[:256])
             if m_sc:
                 status_code = int(m_sc.group(1))
+
+        if not (rc == 7 and status_code is None):
+            all_conn_refused = False
+
         headers_raw = payload.get("headers")
         headers_blob = (
             json.dumps(headers_raw, ensure_ascii=False).casefold()
@@ -246,10 +282,55 @@ def _web_surface_is_hardened(scan_data: Mapping | None, findings_count: int) -> 
         elif status_code in {301, 302, 303, 307, 308} and "login" in headers_blob:
             saw_auth_enforced = True
         else:
-            # Conservative: any non-auth status (200, 204, 404, 500, non-login 302, None) does NOT prove hardening
-            return False
+            all_auth_enforced = False
 
-    return saw_http_probe and saw_auth_enforced and len(security_headers_seen) >= 2
+        if pure_http_only:
+            kwargs = entry.get("kwargs") if isinstance(entry.get("kwargs"), Mapping) else {}
+            url_str = str(kwargs.get("url") or "").strip()
+            path = (_urlsplit(url_str).path or "/") if url_str else "/"
+            is_fallback = entry.get("http_response_class") == "catch_all_fallback"
+            raw_body = body.strip() if body.strip() else (
+                stdout.split("\r\n\r\n", 1)[1].strip() if "\r\n\r\n" in stdout
+                else (stdout.split("\n\n", 1)[1].strip() if "\n\n" in stdout else stdout.strip())
+            )
+            if path == "/" and status_code == 200:
+                if tool == "curl_headers":
+                    pass
+                elif len(raw_body) <= 256 and raw_body.startswith("{") and raw_body.endswith("}"):
+                    try:
+                        parsed_stub = json.loads(raw_body)
+                    except ValueError:
+                        parsed_stub = None
+                    if isinstance(parsed_stub, dict) and not any(
+                        tok in raw_body.casefold() for tok in stub_disqualifiers
+                    ):
+                        saw_root_stub = True
+                    else:
+                        non_root_stub_ok = False
+                else:
+                    non_root_stub_ok = False
+            elif path == "/health" and status_code in {200, 401, 403, 404}:
+                if status_code == 200 and (len(raw_body) > 256 or any(tok in raw_body.casefold() for tok in stub_disqualifiers)):
+                    non_root_stub_ok = False
+            elif status_code in {401, 403, 404} or is_fallback:
+                pass
+            else:
+                non_root_stub_ok = False
+
+    if not saw_http_probe:
+        return False
+    if all_auth_enforced and saw_auth_enforced and len(security_headers_seen) >= 2:
+        return True
+    if pure_http_only and all_conn_refused:
+        return True
+    if (
+        pure_http_only
+        and saw_root_stub
+        and non_root_stub_ok
+        and len(security_headers_seen) >= len(core_headers)
+    ):
+        return True
+    return False
 
 
 _SERVICE_ALIASES = {
@@ -289,7 +370,12 @@ def _service_names_and_ports(device: Mapping) -> tuple[set[str], set[int], tuple
     return names, ports, tuple(sorted(set(labels)))
 
 
-def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecision:
+def classify_device(
+    device: Mapping,
+    scan_data: Mapping | None,
+    *,
+    peer_referenced: bool = False,
+) -> HybridDecision:
     """Classify one device into ``fast_path`` (deterministic) or ``deep_path`` (LLM)."""
     device_id = str(device.get("id") or "unknown")
     device_ip = str(device.get("ip") or "unknown")
@@ -335,10 +421,12 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
             has_web = True
     web_hardened = False
     if has_web:
-        if _web_surface_is_hardened(scan_data, web_findings_count):
+        if _web_surface_is_hardened(scan_data, web_findings_count, peer_referenced=peer_referenced):
             web_hardened = True
         else:
             reasons.append("web_or_api_surface")
+    if peer_referenced and "peer_referenced_http_surface" not in reasons:
+        reasons.append("peer_referenced_http_surface")
 
     if (names & SEMANTIC_IOT_SERVICES) or (ports & SEMANTIC_IOT_PORTS):
         reasons.append("semantic_iot_payload")
@@ -417,10 +505,17 @@ def classify_device(device: Mapping, scan_data: Mapping | None) -> HybridDecisio
 def route_devices(
     devices: list[dict],
     observations: Mapping[str, Mapping],
+    *,
+    peer_referenced_ids: set[str] | frozenset[str] | None = None,
 ) -> HybridRoutingPlan:
     """Build a deterministic Fast-Path / Deep-Path routing plan for Phase 3b."""
+    peer_ids = peer_referenced_ids or frozenset()
     decisions = tuple(
-        classify_device(device, observations.get(str(device.get("id") or ""), {}))
+        classify_device(
+            device,
+            observations.get(str(device.get("id") or ""), {}),
+            peer_referenced=str(device.get("id") or "") in peer_ids,
+        )
         for device in devices
     )
     return HybridRoutingPlan(decisions=decisions)
@@ -460,6 +555,10 @@ def is_phase4_fast_path_conclusive_type(
         raw_port = str(vuln.get("port") or "").strip()
         if svc_l == "ssh" or raw_port == "22":
             return True
+        # Plaintext HTTP has no TLS cipher list: tls_inspect returns not_tls and
+        # cannot evaluate application-layer cryptographic or signing weaknesses.
+        if svc_l == "http" and raw_port not in {"443", "8443", "8883"}:
+            return False
         blob = " ".join(
             str(vuln.get(k) or "") for k in ("details", "description", "evidence", "endpoint", "service")
         ).casefold()
@@ -771,6 +870,7 @@ def save_phase4_hybrid_routing(
     decisions: list[dict],
     *,
     bonus_turns_spent: int = 0,
+    total_invocations: int | None = None,
 ) -> Path:
     """Persist ``04_hybrid_routing.json`` summarizing Phase 4 Fast-Path vs Deep-Path."""
     # Deduplicate by vuln_id (keeping the latest decision from Wave 2/3 re-runs)
@@ -806,6 +906,9 @@ def save_phase4_hybrid_routing(
     }
     if bonus_turns_spent > 0:
         summary["bonus_turns_spent"] = int(bonus_turns_spent)
+    if total_invocations is not None:
+        summary["total_invocations"] = int(total_invocations)
+        summary["wave_reexecutions"] = max(0, int(total_invocations) - total)
     payload = {
         "schema_version": 1,
         "summary": summary,
