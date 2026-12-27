@@ -1543,21 +1543,34 @@ class VerificationPhase:
         remaining_dependent = list(wave1_tasks)
 
         # Option A (toggleable via run.recursive_p3 / LANCE_HYBRID_RECURSIVE_P3):
-        # Strictly bounded 1-pass recursive P3b peer re-analysis after Wave 0
-        # discovers cross-host artifacts (bearer token, mTLS PEM, OTA manifest,
-        # credentials). Keeps 03_vuln_analysis.json immutable and persists an
-        # append-only 03_recursive_candidates.json sidecar feeding Wave 1.
+        # Strictly bounded 1-pass recursive P3b peer re-analysis triggered as soon
+        # as a high-value cross-host auth/material artifact (bearer_token, jwt,
+        # pem_material, session_cookie, api_key, or ota_manifest) is harvested —
+        # either after Wave 0 or after Wave 1 if Wave 1 unlocks it (e.g. /auth/login).
+        # Keeps 03_vuln_analysis.json immutable and persists an append-only
+        # 03_recursive_candidates.json sidecar feeding the next verification wave.
         recursive_candidates_added = 0
+        recursive_p3_executed = False
+        _RECURSIVE_TRIGGER_KINDS = frozenset({
+            "bearer_token", "jwt", "pem_material", "session_cookie", "api_key", "ota_manifest",
+        })
         from src.agent.phases.verification.recursive_discovery import (
             recursive_p3_enabled,
             run_bounded_recursive_p3,
         )
-        if (
-            hybrid_phase4
-            and recursive_p3_enabled(self)
-            and shared_wave_artifacts
-            and not _stop_requested()
-        ):
+
+        def _maybe_run_recursive_p3_once(target_wave_list: list[dict]) -> int:
+            nonlocal recursive_candidates_added, recursive_p3_executed
+            if recursive_p3_executed or not (hybrid_phase4 and recursive_p3_enabled(self)) or _stop_requested():
+                return 0
+            avail_kinds = {
+                str(a.get("kind") or "").strip().lower()
+                for a in shared_wave_artifacts
+                if isinstance(a, dict)
+            }
+            if not (avail_kinds & _RECURSIVE_TRIGGER_KINDS):
+                return 0
+            recursive_p3_executed = True
             recv_candidates = run_bounded_recursive_p3(
                 self,
                 list(shared_wave_artifacts),
@@ -1579,7 +1592,7 @@ class VerificationPhase:
                     "verification": requirement,
                 }
                 exploit_tasks.append(task_entry)
-                remaining_dependent.append(task_entry)
+                target_wave_list.append(task_entry)
                 wave1_vuln_ids.add(cand_id)
                 recursive_vuln_ids.append(cand_id)
                 self._phase4_schedule["scheduled_vuln_ids"].append(cand_id)
@@ -1587,10 +1600,13 @@ class VerificationPhase:
                 if dkey is not None:
                     seen_schedule_keys[dkey] = task_entry
             if recursive_vuln_ids:
-                recursive_candidates_added = len(recursive_vuln_ids)
-                self._phase4_schedule["recursive_vuln_ids"] = recursive_vuln_ids
+                recursive_candidates_added += len(recursive_vuln_ids)
+                self._phase4_schedule["recursive_vuln_ids"] = list(recursive_vuln_ids)
                 self._phase4_schedule["scheduled_count"] = len(exploit_tasks)
                 self._phase4_schedule["candidate_count"] = len(all_vulns) + recursive_candidates_added
+            return len(recursive_vuln_ids)
+
+        _maybe_run_recursive_p3_once(remaining_dependent)
 
         while remaining_dependent and waves_executed < max_waves and not _stop_requested():
             waves_executed += 1
@@ -1687,6 +1703,11 @@ class VerificationPhase:
                 t_retry["_retry_wave"] = waves_executed + 1
                 deduped_retry.append(t_retry)
             remaining_dependent = deduped_retry
+            # If Option A did not yet trigger after Wave 0 (e.g., bearer_token was
+            # only obtained during Wave 1 /auth/login), run the single bounded
+            # recursive P3b pass now and feed new RECV-* tasks into Wave 2.
+            if not recursive_p3_executed and waves_executed < max_waves:
+                _maybe_run_recursive_p3_once(remaining_dependent)
 
         if isinstance(getattr(self, "context", None), dict):
             self.context["phase4_waves_executed"] = waves_executed

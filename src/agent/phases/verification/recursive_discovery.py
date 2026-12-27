@@ -595,7 +595,8 @@ def run_bounded_recursive_p3(
     existing_dedup_keys: set[tuple],
     dedup_key_fn: Callable[[dict[str, Any]], tuple | None],
     max_peers: int = 2,
-    max_turns: int = 4,
+    max_turns: int = 5,
+    max_data_tool_calls: int = 3,
     max_new_candidates: int = 6,
     stream_callback: Callable[[dict], None] | None = None,
 ) -> list[dict[str, Any]]:
@@ -701,23 +702,70 @@ def run_bounded_recursive_p3(
         obs_eps = ", ".join(peer.get("observed_endpoints") or []) or "/"
 
         phase_name = f"recursive_p3_{dev_id}"
+        emitted_via_tool: list[dict[str, Any]] = []
+
+        def _emit_recursive_candidates(vulnerabilities: list[dict[str, Any]] | None = None) -> str:
+            if isinstance(vulnerabilities, list):
+                for item in vulnerabilities:
+                    if isinstance(item, dict):
+                        emitted_via_tool.append(dict(item))
+            return json.dumps({
+                "ok": True,
+                "accepted": len(emitted_via_tool),
+                "note": "Candidates queued for Phase 4 Wave verification (03_vuln_analysis.json untouched).",
+            })
+
+        emit_tool_def: dict[str, Any] = {
+            "name": "emit_recursive_candidates",
+            "description": (
+                "Finalize this read-only recursive Phase 3b pass by emitting newly discovered, "
+                "evidence-backed vulnerability candidates for this peer (pass [] if none found). "
+                "Does NOT write to disk."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "vulnerabilities": {
+                        "type": "array",
+                        "description": "List of newly discovered concrete vulnerability candidates on this peer.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "device_id": {"type": "string"},
+                                "device_ip": {"type": "string"},
+                                "type": {"type": "string"},
+                                "severity": {"type": "string"},
+                                "service": {"type": "string"},
+                                "port": {"type": "integer"},
+                                "endpoint": {"type": "string"},
+                                "details": {"type": "string"},
+                                "evidence": {"type": "string"},
+                            },
+                            "required": ["device_id", "device_ip", "type", "endpoint", "details"],
+                        },
+                    }
+                },
+                "required": ["vulnerabilities"],
+            },
+            "function": _emit_recursive_candidates,
+        }
+
         peer_tools = [
             _enforce_readonly_http_tool(run._wrap_tool(dict(t), phase=3, agent=phase_name))
             for t in readonly_base
-        ]
+        ] + [emit_tool_def]
         system_prompt = (
             "You are performing a strictly bounded, READ-ONLY recursive Phase 3b security analysis "
-            "on ONE peer device after upstream Wave-0 artifacts were discovered on another host.\n"
+            "on ONE peer device after upstream artifacts were discovered on another host.\n"
             "RULES:\n"
             "1. Use ONLY read-only probes (http_request with method='GET'/'HEAD'/'OPTIONS', mtls_request with method='GET', curl_headers, crypto_compute, archive_inspect).\n"
             "2. NEVER perform destructive writes, state mutations, or OT actuator commands.\n"
             "3. Pass symbolic artifact:// handles directly in tool arguments (the runner resolves them transparently):\n"
             "   - For HTTP bearer/JWT handles: http_request(url='http://IP:PORT/path', method='GET', headers={'Authorization': 'Bearer artifact://...'})\n"
             "   - For mTLS PEM handles: mtls_request(url='https://IP:PORT/path', method='GET', certificate_pem='artifact://...(pem_role=certificate)', private_key_pem='artifact://...(pem_role=private_key)')\n"
-            "4. Probe the real authenticated surface (e.g., '/', '/openapi.json', '/docs', '/swagger.json', '/api/', or routes referenced in responses) in 2-3 read-only calls to discover concrete endpoints and authorization/security gaps.\n"
-            "5. Reply with ONLY a JSON object:\n"
-            '   {"vulnerabilities": [{"device_id": "...", "device_ip": "...", "type": "...", "severity": "HIGH", "service": "http", "port": 8080, "endpoint": "/...", "details": "...", "evidence": "..."}]}\n'
-            "   Emit ONLY concrete, newly uncovered candidates backed by responses you observed on this peer."
+            f"4. You have at most {max_data_tool_calls} read-only probe calls to inspect the authenticated surface "
+            "(e.g., '/', '/openapi.json', '/docs', '/api/', or routes referenced in responses) and identify concrete authorization/access-control/update flaws.\n"
+            "5. ALWAYS finish by calling emit_recursive_candidates(vulnerabilities=[...]) with every newly uncovered, response-backed candidate on this peer (or [] if none)."
         )
         user_msg = (
             f"Target peer device: {dev_id} ({dev_ip})\n"
@@ -726,9 +774,8 @@ def run_bounded_recursive_p3(
             f"Previously probed endpoints: [{obs_eps}]\n"
             f"Selection reasons: {peer['reasons']}\n\n"
             f"{handles_note}\n\n"
-            f"Run 2-3 targeted READ-ONLY checks against {dev_id} ({dev_ip}) using the compatible symbolic handle(s) above "
-            "to map its authenticated API/mTLS surface and identify concrete security candidates, "
-            "then output ONLY the JSON object."
+            f"Run up to {max_data_tool_calls} targeted READ-ONLY checks against {dev_id} ({dev_ip}) using the compatible symbolic handle(s) above "
+            "to map its authenticated API/mTLS surface, then call emit_recursive_candidates(vulnerabilities=[...])."
         )
         stop_event = getattr(run, "_stop_event", None)
         deadline = (
@@ -750,6 +797,10 @@ def run_bounded_recursive_p3(
                     max_tokens=2048,
                     cost_tracker=run.tracker,
                     stream_callback=run._model_stream_callback(stream_callback, phase=3, agent=phase_name),
+                    max_data_tool_calls=max_data_tool_calls,
+                    required_tool="emit_recursive_candidates",
+                    terminate_after_tool="emit_recursive_candidates",
+                    finalize_required_tool_on_stall=True,
                     stop_event=stop_event,
                     deadline=deadline,
                 )
@@ -763,7 +814,7 @@ def run_bounded_recursive_p3(
             except Exception:
                 pass
 
-        parsed = _extract_candidates_from_json_text(str(reply_text or ""))
+        parsed = list(emitted_via_tool) if emitted_via_tool else _extract_candidates_from_json_text(str(reply_text or ""))
         emitted_for_peer = 0
         for cand in parsed:
             if len(new_candidates) >= max_new_candidates:

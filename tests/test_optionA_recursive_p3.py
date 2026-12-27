@@ -524,3 +524,86 @@ def test_producer_consumer_contract_real_runner_schemas_http401_and_mtls(tmp_pat
     )
     assert [p["device_id"] for p in peers_mtls] == ["mtls-admin", "mtls-strict"]
     assert "net-router" not in [p["device_id"] for p in peers_mtls]
+
+
+def test_recursive_p3_exposes_emit_terminal_tool_with_guaranteed_finalization(tmp_path: Path):
+    orig_p3 = {"vulnerabilities": []}
+    p3_path = tmp_path / "03_vuln_analysis.json"
+    p3_path.write_text(json.dumps(orig_p3), encoding="utf-8")
+    (tmp_path / "02_recon_evidence.json").write_text(json.dumps({
+        "schema_version": 1,
+        "devices": [
+            {"ip": "192.168.100.12", "device": "sensor-portal", "services": [{"port": 8080, "service": "http-proxy?"}]},
+            {"ip": "192.168.100.13", "device": "mtls-admin", "services": [{"port": 8443, "service": "ssl/https-alt?"}]},
+        ],
+    }), encoding="utf-8")
+    (tmp_path / "01_graph_evidence.json").write_text(json.dumps({
+        "schema_version": 1,
+        "attack_surface": [
+            {"id": "sensor-portal", "ip": "192.168.100.12", "role": "portal"},
+            {"id": "mtls-admin", "ip": "192.168.100.13", "role": "api"},
+        ],
+        "edges": [{"source": "sensor-portal", "target": "mtls-admin"}],
+    }), encoding="utf-8")
+    (tmp_path / "04_auth_barriers.json").write_text(json.dumps({
+        "schema_version": 1,
+        "barriers": [
+            {"device_ip": "192.168.100.13", "port": 8443, "service": "https", "reasons": ["observed_mtls_client_cert_required"], "observed_endpoints": ["/"]},
+        ],
+    }), encoding="utf-8")
+
+    observed_kwargs = {}
+
+    class _FakeTracker:
+        def start_phase(self, _name: str) -> None:
+            pass
+        def end_phase(self) -> None:
+            pass
+
+    class _FakeProvider:
+        def chat_with_tools(self, *, tools, **kwargs):
+            observed_kwargs.update(kwargs)
+            emit_tool = next(t for t in tools if t["name"] == "emit_recursive_candidates")
+            emit_tool["function"](vulnerabilities=[{
+                "device_id": "mtls-admin",
+                "device_ip": "192.168.100.13",
+                "type": "broken_access_control",
+                "severity": "HIGH",
+                "service": "https",
+                "port": 8443,
+                "endpoint": "/admin/fleet-policy",
+                "details": "mTLS sensor certificate granted access to admin policy endpoint",
+            }])
+            return ""
+
+    fake_run = SimpleNamespace(
+        run_dir=tmp_path,
+        provider=_FakeProvider(),
+        tracker=_FakeTracker(),
+        _stop_event=None,
+        _wrap_tool=lambda t, **kw: t,
+        _model_stream_callback=lambda cb, **kw: None,
+    )
+    cands = run_bounded_recursive_p3(
+        fake_run,
+        [
+            {"kind": "pem_material", "artifact_ref": "artifact://pem_material/cert1", "source_url": "http://192.168.100.12:8080/onboarding", "value": "-----BEGIN CERTIFICATE-----\nA\n-----END CERTIFICATE-----"},
+            {"kind": "pem_material", "artifact_ref": "artifact://pem_material/key1", "source_url": "http://192.168.100.12:8080/onboarding", "value": "-----BEGIN PRIVATE KEY-----\nB\n-----END PRIVATE KEY-----"},
+        ],
+        [],
+        existing_dedup_keys=set(),
+        dedup_key_fn=_schedule_dedup_key,
+    )
+    assert observed_kwargs["required_tool"] == "emit_recursive_candidates"
+    assert observed_kwargs["terminate_after_tool"] == "emit_recursive_candidates"
+    assert observed_kwargs["finalize_required_tool_on_stall"] is True
+    assert observed_kwargs["max_turns"] == 5
+    assert observed_kwargs["max_data_tool_calls"] == 3
+    assert len(cands) == 1
+    assert cands[0]["id"] == "RECV-001"
+    assert cands[0]["endpoint"] == "/admin/fleet-policy"
+    # Even when reply_text is "", emit_recursive_candidates cleanly captures RECV-001
+    sidecar = json.loads((tmp_path / RECURSIVE_CANDIDATES_FILENAME).read_text(encoding="utf-8"))
+    assert sidecar["treatment_executed"] is True
+    assert sidecar["input_contract_status"] == STATUS_OK
+    assert len(sidecar["candidates"]) == 1
