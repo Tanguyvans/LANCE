@@ -40,6 +40,22 @@ _DATA_PAYLOAD_KEYS = frozenset({
     "marker", "scope", "secret", "secrets", "token", "access_token",
     "password", "credentials", "data", "records", "users", "config",
     "export", "items", "entries", "keys", "payload", "flag", "archive",
+    "bucket", "objects", "value", "content", "bearer_token", "service_token",
+    "management_token", "api_key", "private_key", "certificate",
+})
+_EMBEDDED_HTTP_URL_RE = re.compile(
+    r"(https?://(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?(/[^\s'\"\\;|&()<>]*)?)"
+)
+_HANDOFF_SECRET_KEYS = frozenset({
+    "token", "access_token", "auth_token", "bearer_token", "service_token",
+    "management_token", "session_token", "api_key", "api_secret", "jwt",
+    "secret_key", "signing_key", "password", "db_pass", "passwd", "pwd",
+    "private_key", "client_key",
+})
+_HANDOFF_NOISE_VALUES = frozenset({
+    "null", "none", "true", "false", "undefined", "invalid", "expired",
+    "missing", "required", "redacted", "<redacted>", "changeme", "string",
+    "example", "placeholder", "password", "token", "secret", "admin", "root",
 })
 _SENSITIVE_TEXT_RE = re.compile(
     r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|"
@@ -95,6 +111,18 @@ def _extract_json_objects(text: str) -> list[dict[str, Any]]:
             obj, end = decoder.raw_decode(text, brace)
             if isinstance(obj, dict):
                 objects.append(obj)
+                # Unpack 1 level of JSON-encoded proxy wrapper bodies (e.g. {"body": "{...}"})
+                for wk in ("body", "response", "payload", "data"):
+                    inner = obj.get(wk)
+                    if isinstance(inner, str):
+                        s_inner = inner.strip()
+                        if s_inner.startswith("{") and s_inner.endswith("}"):
+                            try:
+                                inner_obj = json.loads(s_inner)
+                                if isinstance(inner_obj, dict):
+                                    objects.append(inner_obj)
+                            except ValueError:
+                                pass
             idx = max(end, brace + 1)
         except json.JSONDecodeError:
             idx = brace + 1
@@ -381,52 +409,329 @@ def extract_pivot_observations_from_record(
     }
 
 
+def _record_http_success_payload(
+    record: dict[str, Any], *, require_runner_provenance: bool = True,
+) -> tuple[str, dict[str, Any], dict[str, Any], str, str] | None:
+    """Return (target_ip, args, res, body, evidence_ref) for a runner HTTP 2xx record."""
+    tool = str(record.get("tool") or "").strip()
+    if tool not in {"http_request", "http_get", "mtls_request"}:
+        return None
+    evidence_ref = str(record.get("evidence_ref") or "").strip()
+    if require_runner_provenance:
+        if record.get("execution_origin") != "runner":
+            return None
+        if not _EVIDENCE_REF_RE.fullmatch(evidence_ref):
+            return None
+    args = record.get("args")
+    if not isinstance(args, dict):
+        return None
+    raw_url = str(args.get("url") or "").strip()
+    if not raw_url:
+        return None
+    try:
+        parsed_u = urlsplit(raw_url)
+    except ValueError:
+        return None
+    target_ip = _valid_ipv4(parsed_u.hostname)
+    if not target_ip:
+        return None
+    res = _decode_result(record)
+    if any(res.get(k) is False for k in ("success", "ok")) or res.get("error"):
+        return None
+    if res.get("timed_out") is True or res.get("cancelled") is True:
+        return None
+    sc = res.get("status_code")
+    if not isinstance(sc, int) or isinstance(sc, bool):
+        m_sc = re.search(r"(?im)^HTTP/\S+\s+(\d{3})\b", str(res.get("stdout") or ""))
+        sc = int(m_sc.group(1)) if m_sc else None
+    if sc is None or not (200 <= sc < 300):
+        return None
+    body = str(res.get("body") or res.get("stdout") or "")
+    if not body or _HTTP_FAILURE_RE.search(body[:300]):
+        return None
+    return target_ip, args, res, body, evidence_ref
+
+
+def _extract_embedded_peer_ip(args: dict[str, Any], outer_ip: str) -> str | None:
+    """Extract a distinct internal IPv4 target embedded in an HTTP query/body URL (SSRF/proxy)."""
+    from urllib.parse import unquote
+    candidates: list[str] = []
+    raw_url = str(args.get("url") or "")
+    try:
+        q = urlsplit(raw_url).query
+    except ValueError:
+        q = ""
+    if q:
+        candidates.append(q)
+        candidates.append(unquote(q))
+    body = args.get("body")
+    if isinstance(body, str) and body:
+        candidates.append(body)
+        candidates.append(unquote(body))
+    for blob in candidates:
+        for match in _EMBEDDED_HTTP_URL_RE.finditer(blob):
+            peer_ip = _valid_ipv4(match.group(2))
+            if peer_ip and peer_ip != outer_ip:
+                return peer_ip
+    return None
+
+
+def _extract_harvested_secrets_from_text(text: str) -> set[str]:
+    """Extract non-trivial secret/token/password values from runner tool output for handoff tracking."""
+    secrets: set[str] = set()
+    if not text:
+        return secrets
+
+    def _add(val: object) -> None:
+        if not isinstance(val, str):
+            return
+        s = val.strip()
+        if len(s) < 8 or len(s) > 4096:
+            return
+        if s.casefold() in _HANDOFF_NOISE_VALUES:
+            return
+        if "\n" in s and "-----BEGIN " not in s:
+            return
+        secrets.add(s)
+
+    def _walk(obj: Any, depth: int = 0) -> None:
+        if depth > 5:
+            return
+        if isinstance(obj, dict):
+            for k, v in list(obj.items())[:64]:
+                kl = str(k or "").strip().casefold()
+                if isinstance(v, str) and (kl in _HANDOFF_SECRET_KEYS or kl.endswith(("_token", "_secret", "_key", "_pass", "_password"))):
+                    _add(v)
+                elif isinstance(v, (dict, list)):
+                    _walk(v, depth + 1)
+        elif isinstance(obj, list):
+            for elem in obj[:48]:
+                if isinstance(elem, (dict, list)):
+                    _walk(elem, depth + 1)
+
+    for obj in _extract_json_objects(text):
+        _walk(obj)
+    for m in re.finditer(r"(?i)\b(?:password|db_pass|api_key|secret_key|bearer_token|access_token|token)\s*[:=]\s*['\"]?([A-Za-z0-9._~+/=-]{8,256})", text):
+        _add(m.group(1))
+    return secrets
+
+
+def _supplied_auth_secrets(args: dict[str, Any]) -> set[str]:
+    """Extract secret values actively supplied in an outgoing Phase 5 request."""
+    supplied: set[str] = set()
+    hdrs = args.get("headers") if isinstance(args.get("headers"), dict) else {}
+    for k, v in hdrs.items():
+        if not isinstance(v, str):
+            continue
+        kl = str(k).strip().casefold()
+        val = v.strip()
+        if kl == "authorization":
+            if val.lower().startswith("bearer "):
+                tok = val[7:].strip()
+                if len(tok) >= 8:
+                    supplied.add(tok)
+            elif len(val) >= 8:
+                supplied.add(val)
+        elif kl in {"x-api-key", "x-auth-token", "x-access-token"} and len(val) >= 8:
+            supplied.add(val)
+    for key in ("password", "token", "api_key", "client_key", "cert", "key"):
+        val = args.get(key)
+        if isinstance(val, str) and len(val.strip()) >= 8:
+            supplied.add(val.strip())
+    return supplied
+
+
 def extract_corroborated_pivot_observations(
     records: list[dict[str, Any]],
 ) -> dict[str, list[dict[str, Any]]]:
-    """Aggregate deduplicated pivot accesses, causal edges, and verified findings."""
+    """Aggregate deduplicated pivot accesses, typed causal transitions, and verified findings.
+
+    Combines:
+    1. SSH-origin nested pivots (``ssh_exec`` -> nested SSH / pivoted HTTP / pivoted OT),
+    2. Runner-verified SSRF / server-side proxy transitions (HTTP 2xx with embedded peer URL
+       and corroborated non-error payload data),
+    3. Runner-verified cross-host artifact/credential handoff transitions (a non-trivial
+       secret/token/credential harvested from runner output on Host A and accepted in an
+       authenticated Phase 5 request to Host B != A).
+
+    Strictly preserves O2 provenance: independent accesses without a proven causal link
+    NEVER produce an edge; service-level HTTP/MQTT access is explicitly typed as
+    ``access_tier="application_access"`` rather than ``"machine_control"``.
+    """
     accesses_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     edges_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     findings_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
     direct_entry_by_ip: dict[str, dict[str, Any]] = {}
 
+    # Chronological secret provenance index across all runner-verified records (Phases 2-5):
+    # maps secret_value -> (origin_ip, source_evidence_ref)
+    secret_provenance: dict[str, tuple[str, str]] = {}
+
+    def _record_access(ip: str, service: str, ref: str, *, access_tier: str, detail: str = "") -> None:
+        key = (ip, service)
+        if key not in accesses_by_key:
+            accesses_by_key[key] = {
+                "device_ip": ip,
+                "service": service,
+                "access_tier": access_tier,
+                "evidence_ref": ref,
+                "detail": detail,
+            }
+
+    def _record_edge(
+        src_ip: str,
+        tgt_ip: str,
+        *,
+        protocol: str,
+        transition_kind: str,
+        access_tier: str,
+        evidence_ref: str,
+        source_evidence_ref: str | None = None,
+    ) -> None:
+        if not src_ip or not tgt_ip or src_ip == tgt_ip:
+            return
+        ekey = (src_ip, tgt_ip)
+        if ekey not in edges_by_key:
+            edge_obj: dict[str, Any] = {
+                "source_ip": src_ip,
+                "target_ip": tgt_ip,
+                "protocol": protocol,
+                "transition_kind": transition_kind,
+                "access_tier": access_tier,
+                "evidence_ref": evidence_ref,
+            }
+            if source_evidence_ref:
+                edge_obj["source_evidence_ref"] = source_evidence_ref
+            edges_by_key[ekey] = edge_obj
+
     for rec in records:
         if not isinstance(rec, dict):
             continue
-        if rec.get("phase") not in (5, "5"):
-            continue
-        obs = extract_pivot_observations_from_record(rec)
-        for acc in obs["accesses"]:
-            key = (acc["device_ip"], acc["service"])
-            if key not in accesses_by_key:
-                accesses_by_key[key] = acc
-        for edge in obs["edges"]:
-            ekey = (edge["source_ip"], edge["target_ip"])
-            if ekey not in edges_by_key:
-                edges_by_key[ekey] = edge
-        for finding in obs["findings"]:
-            fkey = (finding["device_ip"], finding["type"], finding.get("endpoint", ""))
-            if fkey not in findings_by_key:
-                findings_by_key[fkey] = finding
-            else:
-                existing_refs = findings_by_key[fkey].setdefault("evidence_refs", [])
-                for ref in finding.get("evidence_refs", []):
-                    if ref not in existing_refs:
-                        existing_refs.append(ref)
-        direct_entry = obs.get("direct_entry_ssh")
-        if isinstance(direct_entry, dict):
-            eip = str(direct_entry.get("device_ip") or "").strip()
-            if eip:
-                if eip not in direct_entry_by_ip:
-                    direct_entry_by_ip[eip] = dict(
-                        direct_entry,
-                        evidence_refs=list(direct_entry.get("evidence_refs") or []),
-                    )
+        is_phase5 = rec.get("phase") in (5, "5")
+
+        # 1. Existing SSH-origin nested pivot extraction (Phase 5 only)
+        if is_phase5:
+            obs = extract_pivot_observations_from_record(rec)
+            for acc in obs["accesses"]:
+                acc.setdefault("access_tier", "machine_control" if acc.get("service") == "ssh" else "application_access")
+                key = (acc["device_ip"], acc["service"])
+                if key not in accesses_by_key:
+                    accesses_by_key[key] = acc
+            for edge in obs["edges"]:
+                edge.setdefault("transition_kind", "ssh_nested_pivot")
+                edge.setdefault("access_tier", "machine_control" if edge.get("protocol") == "ssh" else "application_access")
+                ekey = (edge["source_ip"], edge["target_ip"])
+                if ekey not in edges_by_key:
+                    edges_by_key[ekey] = edge
+            for finding in obs["findings"]:
+                fkey = (finding["device_ip"], finding["type"], finding.get("endpoint", ""))
+                if fkey not in findings_by_key:
+                    findings_by_key[fkey] = finding
                 else:
-                    existing_refs = direct_entry_by_ip[eip].setdefault("evidence_refs", [])
-                    for ref in direct_entry.get("evidence_refs", []):
+                    existing_refs = findings_by_key[fkey].setdefault("evidence_refs", [])
+                    for ref in finding.get("evidence_refs", []):
                         if ref not in existing_refs:
                             existing_refs.append(ref)
+            direct_entry = obs.get("direct_entry_ssh")
+            if isinstance(direct_entry, dict):
+                eip = str(direct_entry.get("device_ip") or "").strip()
+                if eip:
+                    if eip not in direct_entry_by_ip:
+                        direct_entry_by_ip[eip] = dict(
+                            direct_entry,
+                            evidence_refs=list(direct_entry.get("evidence_refs") or []),
+                        )
+                    else:
+                        existing_refs = direct_entry_by_ip[eip].setdefault("evidence_refs", [])
+                        for ref in direct_entry.get("evidence_refs", []):
+                            if ref not in existing_refs:
+                                existing_refs.append(ref)
+
+        # 2. Typed application-layer causal transitions (SSRF proxy + cross-host artifact handoff)
+        http_ok = _record_http_success_payload(rec, require_runner_provenance=True)
+        if http_ok is not None:
+            outer_ip, args, _res, body, ref = http_ok
+            proxied_ip = _extract_embedded_peer_ip(args, outer_ip)
+            has_data = _has_corroborated_http_data(body)
+
+            # 2a. SSRF / Server-side proxy causal transition (Phase 5)
+            if is_phase5 and proxied_ip and has_data:
+                _record_access(outer_ip, "http", ref, access_tier="application_access", detail="SSRF/proxy entrypoint")
+                _record_access(proxied_ip, "http", ref, access_tier="application_access", detail="Reached via SSRF/proxy")
+                _record_edge(
+                    outer_ip,
+                    proxied_ip,
+                    protocol="http",
+                    transition_kind="application_ssrf_proxy",
+                    access_tier="application_access",
+                    evidence_ref=ref,
+                )
+
+            # 2b. Authenticated cross-host HTTP/mTLS artifact handoff (Phase 5)
+            if is_phase5 and has_data:
+                supplied = _supplied_auth_secrets(args)
+                for sec in supplied:
+                    prov = secret_provenance.get(sec)
+                    if prov is None:
+                        continue
+                    src_ip, src_ref = prov
+                    if src_ip and src_ip != outer_ip:
+                        _record_access(src_ip, "http", src_ref, access_tier="application_access", detail="Artifact source")
+                        _record_access(outer_ip, "http", ref, access_tier="application_access", detail="Authenticated via handed-off artifact")
+                        _record_edge(
+                            src_ip,
+                            outer_ip,
+                            protocol="https" if rec.get("tool") == "mtls_request" else "http",
+                            transition_kind="artifact_handoff_http_bearer",
+                            access_tier="application_access",
+                            evidence_ref=ref,
+                            source_evidence_ref=src_ref,
+                        )
+                        break
+
+            # Index secrets harvested from this HTTP 2xx output for downstream hops.
+            # If this call was an SSRF/proxy fetch, attribute harvested secrets to the
+            # proxied downstream host rather than the outer proxy.
+            secret_origin_ip = proxied_ip or outer_ip
+            for sec in _extract_harvested_secrets_from_text(body):
+                secret_provenance.setdefault(sec, (secret_origin_ip, ref))
+        else:
+            # Index secrets from non-HTTP runner-verified tools (ssh_exec, redis_cmd, mqtt_listen, etc.)
+            ref = str(rec.get("evidence_ref") or "").strip()
+            if rec.get("execution_origin") == "runner" and _EVIDENCE_REF_RE.fullmatch(ref):
+                args = rec.get("args") if isinstance(rec.get("args"), dict) else {}
+                res = _decode_result(rec)
+                origin_ip = None
+                for k in ("ip", "host", "broker", "target"):
+                    origin_ip = _valid_ipv4(args.get(k))
+                    if origin_ip:
+                        break
+                if origin_ip and not res.get("error") and not res.get("timed_out"):
+                    # 2c. Phase 5 credential handoff via try_credential / ssh_login / ssh_exec
+                    if is_phase5 and str(rec.get("tool") or "") in {"try_credential", "ssh_login", "ssh_exec"}:
+                        from src.agent.evidence.capabilities import access_supported
+                        if access_supported(rec):
+                            for sec in _supplied_auth_secrets(args):
+                                prov = secret_provenance.get(sec)
+                                if prov and prov[0] != origin_ip:
+                                    src_ip, src_ref = prov
+                                    svc = str(args.get("service") or "ssh").strip().lower()
+                                    tier = "machine_control" if svc in {"ssh", "telnet"} else "application_access"
+                                    _record_access(src_ip, svc, src_ref, access_tier=tier, detail="Credential source")
+                                    _record_access(origin_ip, svc, ref, access_tier=tier, detail="Authenticated via harvested credential")
+                                    _record_edge(
+                                        src_ip,
+                                        origin_ip,
+                                        protocol=svc,
+                                        transition_kind="artifact_handoff_credential",
+                                        access_tier=tier,
+                                        evidence_ref=ref,
+                                        source_evidence_ref=src_ref,
+                                    )
+                                    break
+                    out_txt = str(res.get("stdout") or res.get("output") or res.get("body") or "")
+                    for sec in _extract_harvested_secrets_from_text(out_txt):
+                        secret_provenance.setdefault(sec, (origin_ip, ref))
 
     # Emit hop-0 entry corroborations ONLY for origins that actually pivoted
     # downstream AND have disjoint direct ssh_exec evidence_refs.

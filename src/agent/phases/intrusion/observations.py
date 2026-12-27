@@ -257,7 +257,10 @@ def project_intrusion_observations(
                 "source_ip": src_ip,
                 "target_ip": tgt_ip,
                 "protocol": str(edge.get("protocol") or "ssh"),
+                "transition_kind": str(edge.get("transition_kind") or "ssh_nested_pivot"),
+                "access_tier": str(edge.get("access_tier") or "machine_control"),
                 "evidence_ref": ref,
+                **({"source_evidence_ref": edge["source_evidence_ref"]} if edge.get("source_evidence_ref") else {}),
             })
 
     accesses = [

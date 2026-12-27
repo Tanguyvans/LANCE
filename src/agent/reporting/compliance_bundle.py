@@ -794,9 +794,21 @@ def export_compliance_bundle(
     oscal_path.write_text(json.dumps(oscal_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     vex_path.write_text(json.dumps(vex_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+    from src.agent.evidence.evidence_graph import (
+        EVIDENCE_GRAPH_FILENAME,
+        reconcile_evidence_graph,
+    )
+    evidence_graph_summary: dict[str, Any] = {}
+    try:
+        eg_doc = reconcile_evidence_graph(root, persist=True)
+        evidence_graph_summary = dict(eg_doc.get("summary") or {})
+    except Exception:
+        evidence_graph_summary = {}
+
     artifact_names = (
         OSCAL_FILENAME,
         VEX_FILENAME,
+        EVIDENCE_GRAPH_FILENAME,
         "06_remediation.sarif",
         "06_choke_points.json",
         "04_exploitation.json",
@@ -830,6 +842,7 @@ def export_compliance_bundle(
         "evidence_verification_scope": EVIDENCE_VERIFICATION_SCOPE,
         "safety_attestation": safety_attestation,
         "finding_reconciliation": finding_reconciliation,
+        "evidence_graph_summary": evidence_graph_summary,
         "pcap_attestation_summary": pcap_attestation_summary,
         "roe_sha256": run_meta.get("roe_sha256"),
         "artifacts_sha256": artifacts_sha256,

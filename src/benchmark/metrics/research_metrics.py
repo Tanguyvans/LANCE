@@ -451,6 +451,52 @@ def _matches_incidental_manifest(
     claim_ip = str(claim.get("device_ip") or claim.get("ip") or "").strip()
     scoped_records: dict[str, Mapping[str, Any]] = {}
     corpus_parts: list[str] = []
+    def _authoritative_product_text(rec: Mapping[str, Any], svc_name: str) -> str:
+        """Extract authoritative product/banner text without ssh-audit compatibility prose.
+
+        Prevents an OpenSSH server whose ``(gen) compatibility:`` line mentions
+        ``Dropbear SSH`` from matching a Dropbear incidental-manifest entry.
+        """
+        raw_out = rec.get("output") if rec.get("output") is not None else rec.get("result")
+        text = ""
+        if isinstance(raw_out, Mapping):
+            text = str(raw_out.get("stdout") or raw_out.get("banner") or raw_out.get("output") or json.dumps(raw_out, ensure_ascii=False))
+        elif isinstance(raw_out, str):
+            stripped = raw_out.strip()
+            if stripped.startswith("{"):
+                try:
+                    parsed = json.loads(stripped)
+                    if isinstance(parsed, dict):
+                        text = str(parsed.get("stdout") or parsed.get("banner") or parsed.get("output") or raw_out)
+                    else:
+                        text = raw_out
+                except ValueError:
+                    text = raw_out
+            else:
+                text = raw_out
+        else:
+            text = str(raw_out or "")
+
+        if svc_name == "ssh":
+            auth_lines: list[str] = []
+            for line in text.splitlines():
+                low = line.strip().lower()
+                if not low:
+                    continue
+                if low.startswith(("(gen) compatibility:", "(rec)", "compatibility:")):
+                    continue
+                if low.startswith(("(gen) banner:", "(gen) software:", "ssh-")) or "ssh-" in low:
+                    auth_lines.append(line)
+            if auth_lines:
+                return "\n".join(auth_lines)
+            # Strip compatibility/recommendation lines even if banner format differs
+            filtered = [
+                ln for ln in text.splitlines()
+                if not ln.strip().lower().startswith(("(gen) compatibility:", "(rec)", "compatibility:"))
+            ]
+            return "\n".join(filtered)
+        return text
+
     for r in refs:
         rec = records_by_ref.get(r)
         if not isinstance(rec, Mapping):
@@ -461,7 +507,7 @@ def _matches_incidental_manifest(
             if re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", args_blob) and claim_ip not in args_blob:
                 continue
         scoped_records[r] = rec
-        corpus_parts.append(str(rec.get("output") or rec.get("result") or ""))
+        corpus_parts.append(_authoritative_product_text(rec, service))
 
     if not scoped_records:
         return None

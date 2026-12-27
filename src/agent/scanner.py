@@ -2516,30 +2516,22 @@ def _extract_ota_findings(
     """Extract the four bounded S17 signed-OTA contract observations."""
     role = str(device.get("role") or "").casefold()
     if role == "ota_repository":
+        from src.agent.exploit_evidence import _is_exposed_obsolete_firmware_catalog
         for entry in entries:
-            if entry.get("tool") != "http_request":
+            if entry.get("tool") not in {"http_request", "http_get"}:
                 continue
             kwargs = entry.get("kwargs") or {}
-            if urlsplit(str(kwargs.get("url") or "")).path != "/firmware":
+            result, _body = _json_http_body(entry)
+            if result.get("status_code") != 200:
                 continue
-            result, body = _json_http_body(entry)
-            artifacts = body.get("artifacts")
-            versions = {
-                str(item.get("version"))
-                for item in artifacts or []
-                if isinstance(item, dict)
-            }
-            if (
-                result.get("status_code") == 200
-                and {"1", "2"}.issubset(versions)
-                and body.get("obsolete_versions_retained") is True
-                and all(item.get("signature") for item in artifacts if isinstance(item, dict))
-            ):
+            if _is_exposed_obsolete_firmware_catalog(kwargs, result, tool=str(entry.get("tool") or "")):
+                ep_path = urlsplit(str(kwargs.get("url") or "")).path or "/"
+                port_num = urlsplit(str(kwargs.get("url") or "")).port or 8080
                 return [_make_finding(
-                    device, "data_exposure", "MEDIUM", "http", 8080,
-                    "Public OTA repository exposes the obsolete signed version 1 artifact",
-                    "GET /firmware returned signed versions 1 and 2 with obsolete_versions_retained=true",
-                    status="confirmed", endpoint="/firmware",
+                    device, "data_exposure", "MEDIUM", "http", port_num,
+                    "Public OTA repository exposes obsolete signed firmware artifacts",
+                    f"GET {ep_path} returned multiple distinct signed firmware releases with obsolete version retention enabled",
+                    status="confirmed", endpoint=ep_path,
                     technique="Review repository retention and remove obsolete signed artifacts",
                     tools=["http_request"],
                 )]

@@ -1055,7 +1055,7 @@ def _compute_phase5_metrics(
             access_aliases.update(targets)
 
     from src.agent.phases.intrusion.pivot_evidence import extract_corroborated_pivot_observations
-    pivot_obs = extract_corroborated_pivot_observations(phase5_records)
+    pivot_obs = extract_corroborated_pivot_observations(tool_calls)
     for acc in pivot_obs["accesses"]:
         target_ip = str(acc.get("device_ip") or "").strip()
         if target_ip:

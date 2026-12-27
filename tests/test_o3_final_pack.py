@@ -325,8 +325,8 @@ def test_obsolete_firmware_catalog_data_exposure_conservative():
             "body": json.dumps({
                 "obsolete_versions_retained": True,
                 "artifacts": [
-                    {"version": "1.0.0", "signature": "abc123", "status": "obsolete"},
-                    {"version": "2.0.0", "signature": "def456", "status": "current"},
+                    {"version": "1.0.0", "signature": "a1b2c3d4e5f60718", "status": "obsolete"},
+                    {"version": "2.0.0", "signature": "f6e5d4c3b2a19876", "status": "current"},
                 ],
             }),
         },
