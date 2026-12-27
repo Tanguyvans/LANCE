@@ -152,12 +152,15 @@ _COMPACT_SCORE_FIELDS = frozenset({
     "llm_judge_data",
 })
 
+from src.agent.artifacts import PRIVATE_AGENT_ARTIFACT_NAMES
+
 _PRIVATE_RUN_FILES = {
     "ground_truth.yaml",
     # Evaluation artifacts are produced after the agent has finished. Scores
     # are still recomputed by the trusted evaluator in the API routes.
     "evaluation.json",
     "evaluation_summary.json",
+    *PRIVATE_AGENT_ARTIFACT_NAMES,
 }
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 

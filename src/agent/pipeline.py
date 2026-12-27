@@ -110,6 +110,8 @@ class Pipeline(
         unlimited_device_timeout: bool = False,  # Interactive runs: no per-device analysis deadline.
         hybrid_routing: bool = False,  # Enable Phase 3/4 Fast-Path deterministic + Deep-Path LLM routing.
         recursive_p3: bool = False,  # Opt-in Option A bounded recursive P4 Wave 0 -> P3b -> P4 Wave 1 loop.
+        netmon_mode: str | None = None,  # Explicit L7/UDP netmon mode ("enforced" | "shadow") for P1/P4.
+        perturb_seed: int | None = None,  # Optional P2 anti-memorization perturbation seed (AM-1..AM-5).
         roe_policy: dict | None = None,  # Verified Ed25519 signed RoE policy from src.agent.roe.verify_roe()
         camel_isolation: bool = False,  # Opt-in Dual-LLM / CaMeL provenance isolation for untrusted outputs
         quarantined_llm=None,  # Optional tool-less Q-LLM callable(system, user) -> str
@@ -141,6 +143,8 @@ class Pipeline(
         self.decision_policy = decision_policy
         self.hybrid_routing = bool(hybrid_routing) and decision_policy == "llm"
         self.recursive_p3 = bool(recursive_p3) and self.hybrid_routing
+        self.netmon_mode = str(netmon_mode).strip().lower() if netmon_mode else None
+        self.perturb_seed = int(perturb_seed) if perturb_seed is not None else None
         self.experiment_scope = experiment_scope
         self.max_duration_s = max_duration_s
         self.comparison_unlimited = comparison_unlimited
@@ -856,6 +860,10 @@ class Pipeline(
             hybrid_active = is_hybrid_enabled(self.decision_policy, hybrid_routing=self.hybrid_routing)
             run_meta["hybrid_routing"] = hybrid_active
             run_meta["recursive_p3"] = bool(getattr(self, "recursive_p3", False))
+            if getattr(self, "netmon_mode", None) is not None:
+                run_meta["netmon_mode"] = self.netmon_mode
+            if getattr(self, "perturb_seed", None) is not None:
+                run_meta["perturb_seed"] = self.perturb_seed
             if self.decision_policy == "rules":
                 run_meta["audit_mode"] = "rules"
             elif hybrid_active:

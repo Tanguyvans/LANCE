@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+
+log = logging.getLogger(__name__)
 
 from src.agent.report_evidence import phase4_evidence_level
 from src.agent.reporting.choke_points import map_compliance_controls
@@ -799,11 +802,14 @@ def export_compliance_bundle(
         reconcile_evidence_graph,
     )
     evidence_graph_summary: dict[str, Any] = {}
+    evidence_graph_error: str | None = None
     try:
         eg_doc = reconcile_evidence_graph(root, persist=True)
         evidence_graph_summary = dict(eg_doc.get("summary") or {})
-    except Exception:
-        evidence_graph_summary = {}
+    except Exception as exc:
+        evidence_graph_error = f"{type(exc).__name__}: {exc}"
+        evidence_graph_summary = {"error": evidence_graph_error, "incomplete_reconciliation": True}
+        log.warning("Evidence graph reconciliation failed for %s: %s", root, evidence_graph_error)
 
     artifact_names = (
         OSCAL_FILENAME,

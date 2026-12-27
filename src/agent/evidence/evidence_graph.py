@@ -61,7 +61,9 @@ _CORRELATED_SECONDARY_FACETS = frozenset({
     "directory_listing",
 })
 _CONFIRMED_STATUSES = frozenset({"CONFIRMED", "EXPLOITED", "COMPROMISED"})
-_REFUTED_STATUSES = frozenset({"FAILED", "REFUTED", "NOT_EXPLOITED", "NOT_VULNERABLE"})
+_EXPLICIT_REFUTED_STATUSES = frozenset({"REFUTED", "NOT_VULNERABLE"})
+_ERROR_STATUSES = frozenset({"ERROR", "TIMEOUT"})
+_NOT_TESTED_STATUSES = frozenset({"SKIPPED", "UNTESTED", "NOT_TESTED"})
 
 
 def _norm_endpoint(raw: object) -> str:
@@ -137,11 +139,21 @@ def reconcile_evidence_graph(
         vtype = str(t.get("vuln_type") or t.get("type") or "").strip().lower()
         refs = [str(r).strip() for r in (t.get("evidence_refs") or []) if str(r).strip()]
         lvl = int(t.get("evidence_level") or 0)
-        init_state = (
-            "confirmed_pending_reconcile" if status in _CONFIRMED_STATUSES
-            else "refuted" if status in _REFUTED_STATUSES
-            else "unconfirmed"
-        )
+        from src.agent.report_evidence import verification_state as _verification_state
+
+        vstate = _verification_state(t)
+        if status in _CONFIRMED_STATUSES:
+            init_state = "confirmed_pending_reconcile"
+        elif status in _EXPLICIT_REFUTED_STATUSES:
+            init_state = "refuted"
+        elif status in _ERROR_STATUSES or vstate == "error":
+            init_state = "error"
+        elif status in _NOT_TESTED_STATUSES or vstate == "not_tested":
+            init_state = "not_tested"
+        else:
+            # Per src/agent/report_evidence.py: FAILED/NOT_EXPLOITED attempts
+            # are inconclusive, NOT proven refutations (no proof-of-absence).
+            init_state = "inconclusive"
         claims.append({
             "claim_id": vid,
             "device_id": str(t.get("device_id") or "").strip(),
@@ -275,6 +287,7 @@ def reconcile_evidence_graph(
         if not changed or evaluations >= max_evaluations:
             break
 
+    pending_reconcile = sum(1 for c in claims if c["state"] == "confirmed_pending_reconcile")
     counts = {
         "total_claims": len(claims),
         "confirmed_actionable": sum(1 for c in claims if c["state"] == "confirmed_actionable"),
@@ -282,7 +295,14 @@ def reconcile_evidence_graph(
         "supporting_correlated": sum(1 for c in claims if c["state"] == "supporting_correlated"),
         "contradicted": sum(1 for c in claims if c["state"] == "contradicted"),
         "refuted": sum(1 for c in claims if c["state"] == "refuted"),
-        "unconfirmed": sum(1 for c in claims if c["state"] == "unconfirmed"),
+        "inconclusive": sum(1 for c in claims if c["state"] == "inconclusive"),
+        "error": sum(1 for c in claims if c["state"] == "error"),
+        "not_tested": sum(1 for c in claims if c["state"] == "not_tested"),
+        "pending_reconcile": pending_reconcile,
+        "incomplete_reconciliation": pending_reconcile > 0,
+        "unconfirmed": sum(
+            1 for c in claims if c["state"] in {"inconclusive", "error", "not_tested", "unconfirmed"}
+        ),
         "certified_transitions": len(transitions),
         "rounds_executed": rounds_executed,
         "evaluations_used": evaluations,

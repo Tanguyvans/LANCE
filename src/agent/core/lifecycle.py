@@ -70,6 +70,9 @@ class ScenarioLifecycle:
         else:
             source_scenario_id = str(self.scenario_id)
         cmd.extend(["--extra-vars", f"source_scenario_id={source_scenario_id}"])
+        perturb_seed = getattr(self, "perturb_seed", None)
+        if perturb_seed is not None:
+            cmd.extend(["--extra-vars", f"perturb_seed={int(perturb_seed)}"])
         print(f"\n{'=' * 60}")
         print(f"ANSIBLE: {playbook} (scenario {self.scenario_id})")
         print(f"{'=' * 60}\n")
@@ -165,6 +168,30 @@ class ScenarioLifecycle:
                     self._generated_deployment = runtime.GeneratedScenarioDeployment.prepare(scenario_id)
             elif runtime.ManualScenarioDeployment.exists(scenario_id):
                 self._generated_deployment = runtime.ManualScenarioDeployment.prepare(scenario_id)
+            else:
+                # Preflight deployment capability check BEFORE acquiring or tearing
+                # down Proxmox infrastructure (rejects historical non-Ansible IDs
+                # such as "1h"/"4h" cleanly without touching live lab state).
+                repo_root = runtime.REPO_ROOT
+                known_ansible_ids: set[str] = set()
+                for rel_yml, range_key in (
+                    ("benchmarks/ansible/group_vars/all/main.yml", "scenario_vmid_ranges"),
+                    ("benchmarks/ansible/group_vars/all/scenarios_v2.yml", "scenario_vmid_ranges_v2"),
+                ):
+                    yml_path = repo_root / rel_yml
+                    if yml_path.is_file():
+                        try:
+                            data = yaml.safe_load(yml_path.read_text(encoding="utf-8")) or {}
+                            known_ansible_ids.update(str(k) for k in (data.get(range_key) or {}).keys())
+                        except (OSError, yaml.YAMLError):
+                            pass
+                if known_ansible_ids and scenario_id not in known_ansible_ids:
+                    log.error(
+                        "Deployment preflight rejected unsupported scenario_id=%s (not in Ansible catalog or Scenario Lab exports)",
+                        scenario_id,
+                    )
+                    preparation("unsupported_scenario_id", "preflight")
+                    return False
         # Pre-teardown any running scenario to avoid conflicts on shared network
         self._teardown_all_running_scenarios(stream_callback)
 
