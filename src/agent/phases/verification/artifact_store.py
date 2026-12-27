@@ -1149,3 +1149,63 @@ def format_shared_artifacts_note(artifacts: list[dict], *, max_chars: int = 2200
         lines.append(line)
         total_len += 1 + len(line)
     return "\n".join(lines)
+
+
+def format_symbolic_artifact_handles(artifacts: list[dict], *, max_chars: int = 1200) -> str:
+    """Strictly redacted allowlist formatter for model-visible symbolic artifact handles.
+
+    Excludes raw secret values, excerpts, usernames, passwords, and full URLs.
+    Only exposes ``kind``, ``artifact_ref`` (symbolic handle), ``source_host``,
+    ``evidence_ref``, and non-secret JSON ``schema_keys``. The runner resolves
+    ``artifact://...`` handles transparently at tool-execution time.
+    """
+    if not artifacts:
+        return ""
+    from urllib.parse import urlsplit as _urlsplit
+
+    header = (
+        "[SYMBOLIC UPSTREAM ARTIFACT HANDLES — pass artifact:// handles in tool arguments; "
+        "raw secrets are intentionally redacted and resolved only inside the runner]:"
+    )
+    lines = [header]
+    total_len = len(header)
+    seen_handles: set[str] = set()
+    for item in artifacts:
+        if not isinstance(item, dict):
+            continue
+        handle = str(item.get("artifact_ref") or "").strip()
+        if not handle or not handle.startswith("artifact://") or handle in seen_handles:
+            continue
+        seen_handles.add(handle)
+        kind = str(item.get("kind") or "artifact").strip().lower()
+        ref = str(item.get("evidence_ref") or "").strip()
+        raw_src = str(item.get("source_url") or "").strip()
+        source_host = ""
+        if "://" in raw_src:
+            try:
+                p = _urlsplit(raw_src)
+                source_host = f"{p.hostname}:{p.port}" if p.port else str(p.hostname or "")
+            except ValueError:
+                source_host = ""
+        else:
+            source_host = raw_src.split("/", 1)[0][:64]
+        schema_tag = ""
+        val = str(item.get("value") or "").strip()
+        if val.startswith("{") and val.endswith("}"):
+            try:
+                parsed = json.loads(val)
+                if isinstance(parsed, dict) and parsed:
+                    schema_tag = f" schema_keys={sorted(str(k) for k in parsed.keys())[:12]}"
+            except ValueError:
+                pass
+        usage_hint = (
+            f" (pass {handle}#username / {handle}#password)"
+            if kind == "credential_pair"
+            else f" (pass {handle})"
+        )
+        line = f"- kind={kind} handle={handle}{usage_hint} source_host={source_host or 'unknown'} ref={ref or 'none'}{schema_tag}"
+        if total_len + 1 + len(line) > max_chars and len(lines) > 1:
+            break
+        lines.append(line)
+        total_len += 1 + len(line)
+    return "\n".join(lines) if len(lines) > 1 else ""

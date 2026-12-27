@@ -251,6 +251,7 @@ class StartRequest(BaseModel):
     excluded_vulns: list[str] | None = None  # vuln IDs to exclude from GT
     execution_profile: Literal["auto", "compact", "full"] = "auto"
     hybrid_routing: bool = False
+    recursive_p3: bool = False
     camel_isolation: bool = False
     netmon_mode: Literal["enforced", "shadow"] = "enforced"
     roe_signed: dict[str, Any] | str | None = None
@@ -560,6 +561,7 @@ def _pipeline_thread(req: StartRequest):
             blind=req.blind,
             execution_profile=req.execution_profile,
             hybrid_routing=req.hybrid_routing if req.runner_kind == "lance" else False,
+            recursive_p3=req.recursive_p3 if (req.runner_kind == "lance" and req.hybrid_routing) else False,
             camel_isolation=req.camel_isolation if req.runner_kind in {"lance", "react_baseline"} else False,
             roe_policy=roe_policy,
             max_tool_calls=req.max_tool_calls if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"} else None,
@@ -1066,6 +1068,7 @@ class BatchRequest(ModelSelection):
     blind: bool = False        # Deploy each scenario but hide topology from agent
     execution_profile: Literal["auto", "compact", "full"] = "auto"
     hybrid_routing: bool = False
+    recursive_p3: bool = False
     roe_signed: dict[str, Any] | str | None = None
     camel_isolation: bool = False
 
@@ -1162,6 +1165,7 @@ def _batch_thread(req: BatchRequest):
                     benchmark_split=benchmark_split,
                     execution_profile=req.execution_profile,
                     hybrid_routing=req.hybrid_routing,
+                    recursive_p3=req.recursive_p3 if req.hybrid_routing else False,
                     camel_isolation=req.camel_isolation,
                     roe_policy=batch_roe_policy,
                     manage_scenario=True,

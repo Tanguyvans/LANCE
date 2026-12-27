@@ -169,6 +169,26 @@ def _deduplicate_phase4_tests(tests: list[dict]) -> list[dict]:
     return deduped
 
 
+def _schedule_dedup_key(vuln: dict) -> tuple | None:
+    """Canonical Phase 4 pre-scheduling deduplication key for a candidate dict."""
+    dev_ip = str(vuln.get("device_ip") or "").strip()
+    vtype_norm = str(vuln.get("type") or "").strip().lower()
+    if not (dev_ip and vtype_norm):
+        return None
+    ep_norm = _normalize_dedup_endpoint(vuln).lower()
+    try:
+        port_norm = int(vuln.get("port") or 0)
+    except (TypeError, ValueError):
+        port_norm = 0
+    cves_norm = tuple(sorted(
+        str(c).strip().upper()
+        for c in (vuln.get("cve_ids") or [])
+        if str(c).strip()
+    ))
+    facet_norm = _dedup_subclaim_facet(vuln)
+    return (dev_ip, port_norm, ep_norm, vtype_norm, cves_norm, facet_norm)
+
+
 class VerificationPhase:
     """Phase operations using the shared run state; no independent lifecycle."""
 
@@ -201,20 +221,7 @@ class VerificationPhase:
         seen_schedule_keys: dict[tuple, dict] = {}
         _sev_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}
         for vuln in all_vulns:
-            dev_ip = str(vuln.get("device_ip") or "").strip()
-            vtype_norm = str(vuln.get("type") or "").strip().lower()
-            ep_norm = str(vuln.get("endpoint") or "").strip().rstrip("/").lower()
-            try:
-                port_norm = int(vuln.get("port") or 0)
-            except (TypeError, ValueError):
-                port_norm = 0
-            cves_norm = tuple(sorted(
-                str(c).strip().upper()
-                for c in (vuln.get("cve_ids") or [])
-                if str(c).strip()
-            ))
-            facet_norm = _dedup_subclaim_facet(vuln)
-            dedup_key = (dev_ip, port_norm, ep_norm, vtype_norm, cves_norm, facet_norm) if (dev_ip and vtype_norm) else None
+            dedup_key = _schedule_dedup_key(vuln)
             if dedup_key is not None and dedup_key in seen_schedule_keys:
                 primary_task = seen_schedule_keys[dedup_key]
                 primary_vuln = primary_task["vuln"]
@@ -1534,6 +1541,57 @@ class VerificationPhase:
 
         _refresh_shared_artifacts()
         remaining_dependent = list(wave1_tasks)
+
+        # Option A (toggleable via run.recursive_p3 / LANCE_HYBRID_RECURSIVE_P3):
+        # Strictly bounded 1-pass recursive P3b peer re-analysis after Wave 0
+        # discovers cross-host artifacts (bearer token, mTLS PEM, OTA manifest,
+        # credentials). Keeps 03_vuln_analysis.json immutable and persists an
+        # append-only 03_recursive_candidates.json sidecar feeding Wave 1.
+        recursive_candidates_added = 0
+        from src.agent.phases.verification.recursive_discovery import (
+            recursive_p3_enabled,
+            run_bounded_recursive_p3,
+        )
+        if (
+            hybrid_phase4
+            and recursive_p3_enabled(self)
+            and shared_wave_artifacts
+            and not _stop_requested()
+        ):
+            recv_candidates = run_bounded_recursive_p3(
+                self,
+                list(shared_wave_artifacts),
+                all_vulns,
+                existing_dedup_keys=set(seen_schedule_keys.keys()),
+                dedup_key_fn=_schedule_dedup_key,
+                stream_callback=stream_callback,
+            )
+            recursive_vuln_ids: list[str] = []
+            for cand in recv_candidates:
+                cand_id = str(cand.get("id") or "").strip()
+                if not cand_id:
+                    continue
+                category = runtime.exploit_category(str(cand.get("type") or "")) or "data_access"
+                requirement = _phase4_verification_plan(cand, compact=self._uses_compact_local_moe())
+                task_entry = {
+                    "vuln": cand,
+                    "category": category,
+                    "verification": requirement,
+                }
+                exploit_tasks.append(task_entry)
+                remaining_dependent.append(task_entry)
+                wave1_vuln_ids.add(cand_id)
+                recursive_vuln_ids.append(cand_id)
+                self._phase4_schedule["scheduled_vuln_ids"].append(cand_id)
+                dkey = _schedule_dedup_key(cand)
+                if dkey is not None:
+                    seen_schedule_keys[dkey] = task_entry
+            if recursive_vuln_ids:
+                recursive_candidates_added = len(recursive_vuln_ids)
+                self._phase4_schedule["recursive_vuln_ids"] = recursive_vuln_ids
+                self._phase4_schedule["scheduled_count"] = len(exploit_tasks)
+                self._phase4_schedule["candidate_count"] = len(all_vulns) + recursive_candidates_added
+
         while remaining_dependent and waves_executed < max_waves and not _stop_requested():
             waves_executed += 1
             prior_art_refs = {
@@ -1633,6 +1691,7 @@ class VerificationPhase:
         if isinstance(getattr(self, "context", None), dict):
             self.context["phase4_waves_executed"] = waves_executed
             self.context["phase4_artifact_count"] = len(shared_wave_artifacts)
+            self.context["phase4_recursive_candidates_count"] = recursive_candidates_added
 
         if _stop_requested():
             self._phase4_execution_status = "stopped"
@@ -1739,7 +1798,23 @@ class VerificationPhase:
         if not vuln_path.exists():
             return
 
-        all_vulns = json.loads(vuln_path.read_text(encoding="utf-8")).get("vulnerabilities", [])
+        all_vulns = list(json.loads(vuln_path.read_text(encoding="utf-8")).get("vulnerabilities", []))
+        # Option A sidecar: include scheduled recursive P3b candidates without
+        # mutating the immutable 03_vuln_analysis.json Phase 3 deliverable.
+        from src.agent.phases.verification.recursive_discovery import RECURSIVE_CANDIDATES_FILENAME
+
+        recv_path = self.run_dir / RECURSIVE_CANDIDATES_FILENAME
+        if recv_path.is_file():
+            try:
+                recv_doc = json.loads(recv_path.read_text(encoding="utf-8"))
+                recv_list = recv_doc.get("candidates") if isinstance(recv_doc, dict) else []
+                existing_ids = {str(v.get("id") or "") for v in all_vulns if isinstance(v, dict)}
+                for rc in recv_list or []:
+                    if isinstance(rc, dict) and str(rc.get("id") or "") and str(rc.get("id")) not in existing_ids:
+                        all_vulns.append(rc)
+                        existing_ids.add(str(rc.get("id")))
+            except (OSError, ValueError) as exc:
+                log.warning("Unable to read %s during Phase 4 aggregation: %s", RECURSIVE_CANDIDATES_FILENAME, exc)
         tests: list[dict] = []
         refs_by_vuln: dict[str, list[str]] = {}
         tools_by_vuln: dict[str, list[str]] = {}

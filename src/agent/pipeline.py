@@ -109,6 +109,7 @@ class Pipeline(
         comparison_unlimited: bool = False,  # Opt-in reserved for the guided public pair controller.
         unlimited_device_timeout: bool = False,  # Interactive runs: no per-device analysis deadline.
         hybrid_routing: bool = False,  # Enable Phase 3/4 Fast-Path deterministic + Deep-Path LLM routing.
+        recursive_p3: bool = False,  # Opt-in Option A bounded recursive P4 Wave 0 -> P3b -> P4 Wave 1 loop.
         roe_policy: dict | None = None,  # Verified Ed25519 signed RoE policy from src.agent.roe.verify_roe()
         camel_isolation: bool = False,  # Opt-in Dual-LLM / CaMeL provenance isolation for untrusted outputs
         quarantined_llm=None,  # Optional tool-less Q-LLM callable(system, user) -> str
@@ -139,6 +140,7 @@ class Pipeline(
             raise ValueError(f"The {decision_policy} policy must not receive a provider")
         self.decision_policy = decision_policy
         self.hybrid_routing = bool(hybrid_routing) and decision_policy == "llm"
+        self.recursive_p3 = bool(recursive_p3) and self.hybrid_routing
         self.experiment_scope = experiment_scope
         self.max_duration_s = max_duration_s
         self.comparison_unlimited = comparison_unlimited
@@ -853,6 +855,7 @@ class Pipeline(
             from src.agent.phases.analysis.hybrid_router import is_hybrid_enabled
             hybrid_active = is_hybrid_enabled(self.decision_policy, hybrid_routing=self.hybrid_routing)
             run_meta["hybrid_routing"] = hybrid_active
+            run_meta["recursive_p3"] = bool(getattr(self, "recursive_p3", False))
             if self.decision_policy == "rules":
                 run_meta["audit_mode"] = "rules"
             elif hybrid_active:

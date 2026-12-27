@@ -34,6 +34,7 @@ PRIVATE_AGENT_ARTIFACT_NAMES: frozenset[str] = frozenset({
     # signed RoE archive or bypass CaMeL by reading raw tool_calls.jsonl.
     "roe_signed.json",
     "tool_calls.jsonl",
+    "04_artifact_store.json",
 })
 
 _LAB_LOG_PREFIX = "ansible_"
