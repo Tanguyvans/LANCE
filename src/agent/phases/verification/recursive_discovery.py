@@ -722,7 +722,7 @@ def run_bounded_recursive_p3(
                 "evidence-backed vulnerability candidates for this peer (pass [] if none found). "
                 "Does NOT write to disk."
             ),
-            "parameters": {
+            "input_schema": {
                 "type": "object",
                 "properties": {
                     "vulnerabilities": {

@@ -563,6 +563,12 @@ def test_recursive_p3_exposes_emit_terminal_tool_with_guaranteed_finalization(tm
     class _FakeProvider:
         def chat_with_tools(self, *, tools, **kwargs):
             observed_kwargs.update(kwargs)
+            # Verify exact provider.py:531 OpenAI tool-schema contract on EVERY tool
+            api_tools = [
+                {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+                for t in tools
+            ]
+            assert any(at["function"]["name"] == "emit_recursive_candidates" for at in api_tools)
             emit_tool = next(t for t in tools if t["name"] == "emit_recursive_candidates")
             emit_tool["function"](vulnerabilities=[{
                 "device_id": "mtls-admin",
