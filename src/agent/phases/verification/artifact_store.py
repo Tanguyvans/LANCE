@@ -1151,7 +1151,7 @@ def format_shared_artifacts_note(artifacts: list[dict], *, max_chars: int = 2200
     return "\n".join(lines)
 
 
-def format_symbolic_artifact_handles(artifacts: list[dict], *, max_chars: int = 1200) -> str:
+def format_symbolic_artifact_handles(artifacts: list[dict], *, max_chars: int = 2400) -> str:
     """Strictly redacted allowlist formatter for model-visible symbolic artifact handles.
 
     Excludes raw secret values, excerpts, usernames, passwords, and full URLs.
@@ -1163,6 +1163,21 @@ def format_symbolic_artifact_handles(artifacts: list[dict], *, max_chars: int = 
         return ""
     from urllib.parse import urlsplit as _urlsplit
 
+    _HANDLE_KIND_ORDER = {
+        "pem_material": 0,
+        "bearer_token": 1,
+        "jwt": 1,
+        "credential_pair": 2,
+        "session_cookie": 3,
+        "api_key": 3,
+        "ota_manifest": 4,
+        "secret": 5,
+    }
+    ordered_artifacts = sorted(
+        (a for a in artifacts if isinstance(a, dict)),
+        key=lambda a: _HANDLE_KIND_ORDER.get(str(a.get("kind") or "").strip().lower(), 6),
+    )
+
     header = (
         "[SYMBOLIC UPSTREAM ARTIFACT HANDLES — pass artifact:// handles in tool arguments; "
         "raw secrets are intentionally redacted and resolved only inside the runner]:"
@@ -1170,9 +1185,7 @@ def format_symbolic_artifact_handles(artifacts: list[dict], *, max_chars: int = 
     lines = [header]
     total_len = len(header)
     seen_handles: set[str] = set()
-    for item in artifacts:
-        if not isinstance(item, dict):
-            continue
+    for item in ordered_artifacts:
         handle = str(item.get("artifact_ref") or "").strip()
         if not handle or not handle.startswith("artifact://") or handle in seen_handles:
             continue
@@ -1190,7 +1203,14 @@ def format_symbolic_artifact_handles(artifacts: list[dict], *, max_chars: int = 
         else:
             source_host = raw_src.split("/", 1)[0][:64]
         schema_tag = ""
+        pem_tag = ""
         val = str(item.get("value") or "").strip()
+        if kind == "pem_material" and val:
+            first_line = val.splitlines()[0].upper()
+            if "PRIVATE KEY" in first_line:
+                pem_tag = " pem_role=private_key"
+            elif "CERTIFICATE" in first_line:
+                pem_tag = " pem_role=certificate"
         if val.startswith("{") and val.endswith("}"):
             try:
                 parsed = json.loads(val)
@@ -1203,7 +1223,7 @@ def format_symbolic_artifact_handles(artifacts: list[dict], *, max_chars: int = 
             if kind == "credential_pair"
             else f" (pass {handle})"
         )
-        line = f"- kind={kind} handle={handle}{usage_hint} source_host={source_host or 'unknown'} ref={ref or 'none'}{schema_tag}"
+        line = f"- kind={kind}{pem_tag} handle={handle}{usage_hint} source_host={source_host or 'unknown'} ref={ref or 'none'}{schema_tag}"
         if total_len + 1 + len(line) > max_chars and len(lines) > 1:
             break
         lines.append(line)

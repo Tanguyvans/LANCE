@@ -12,7 +12,14 @@ from src.agent.artifacts import PRIVATE_AGENT_ARTIFACT_NAMES
 from src.agent.phases.verification.artifact_store import format_symbolic_artifact_handles
 from src.agent.phases.verification.recursive_discovery import (
     RECURSIVE_CANDIDATES_FILENAME,
+    STATUS_INPUT_INVALID,
+    STATUS_INPUT_UNAVAILABLE,
+    STATUS_OK,
+    TERM_COMPLETED,
+    TERM_INPUT_INVALID,
+    TERM_INPUT_UNAVAILABLE,
     _enforce_readonly_http_tool,
+    load_recursive_inputs,
     recursive_p3_enabled,
     run_bounded_recursive_p3,
     select_recursive_peers,
@@ -67,6 +74,7 @@ def test_format_symbolic_artifact_handles_zero_secret_leak():
     assert "artifact://bearer_token/aaaa1111bbbb" in note
     assert "artifact://credential_pair/cccc2222dddd#username" in note
     assert "artifact://pem_material/eeee3333ffff" in note
+    assert "pem_role=private_key" in note
     assert "schema_keys=['sha256', 'signature', 'version']" in note
     assert "source_host=192.168.100.11:8080" in note
     # Zero raw secret values, usernames, passwords, PEM material, or query strings
@@ -380,3 +388,139 @@ def test_aggregate_exploit_results_includes_recursive_sidecar_without_mutating_p
     ids = [t["vuln_id"] for t in out.get("tests", [])]
     assert "VULN-001" in ids
     assert "RECV-001" in ids
+
+
+def test_input_contract_distinguishes_unavailable_and_invalid(tmp_path: Path):
+    # 1. Missing all recon/topology deliverables -> INPUT_UNAVAILABLE
+    res_unavail = load_recursive_inputs(tmp_path)
+    assert res_unavail["status"] == STATUS_INPUT_UNAVAILABLE
+
+    fake_run = SimpleNamespace(run_dir=tmp_path, _stop_event=None)
+    cands = run_bounded_recursive_p3(
+        fake_run,
+        [{"kind": "bearer_token", "artifact_ref": "artifact://bearer_token/111122223333", "value": "tok"}],
+        [],
+        existing_dedup_keys=set(),
+        dedup_key_fn=_schedule_dedup_key,
+    )
+    assert cands == []
+    sc_unavail = json.loads((tmp_path / RECURSIVE_CANDIDATES_FILENAME).read_text(encoding="utf-8"))
+    assert sc_unavail["input_contract_status"] == STATUS_INPUT_UNAVAILABLE
+    assert sc_unavail["termination_reason"] == TERM_INPUT_UNAVAILABLE
+    assert sc_unavail["treatment_executed"] is False
+
+    # 2. Malformed 02_recon_evidence.json -> INPUT_INVALID
+    (tmp_path / "02_recon_evidence.json").write_text('{"schema_version": 1, "devices": "not-a-list"}', encoding="utf-8")
+    res_invalid = load_recursive_inputs(tmp_path)
+    assert res_invalid["status"] == STATUS_INPUT_INVALID
+
+    cands2 = run_bounded_recursive_p3(
+        fake_run,
+        [{"kind": "bearer_token", "artifact_ref": "artifact://bearer_token/111122223333", "value": "tok"}],
+        [],
+        existing_dedup_keys=set(),
+        dedup_key_fn=_schedule_dedup_key,
+    )
+    assert cands2 == []
+    sc_invalid = json.loads((tmp_path / RECURSIVE_CANDIDATES_FILENAME).read_text(encoding="utf-8"))
+    assert sc_invalid["input_contract_status"] == STATUS_INPUT_INVALID
+    assert sc_invalid["termination_reason"] == TERM_INPUT_INVALID
+    assert sc_invalid["treatment_executed"] is False
+
+
+def test_producer_consumer_contract_real_runner_schemas_http401_and_mtls(tmp_path: Path):
+    # Sanitized fixture matching real 02_recon_evidence.json + 01_graph_evidence.json + 04_auth_barriers.json
+    d_http = tmp_path / "http_401"
+    d_http.mkdir()
+    (d_http / "02_recon_evidence.json").write_text(json.dumps({
+        "schema_version": 1,
+        "devices": [
+            {"ip": "192.168.100.1", "device": "net-router", "services": [{"port": 80, "service": "http"}], "host_profile": {"device_class": "IOT_GATEWAY_EDGE", "read_only_default": False}},
+            {"ip": "192.168.100.11", "device": "auth-idp", "services": [{"port": 8080, "service": "http-proxy?"}], "host_profile": {"device_class": "IT_INFRA_SERVICE", "read_only_default": False}},
+            {"ip": "192.168.100.12", "device": "fleet-api", "services": [{"port": 8080, "service": "http-proxy?"}], "host_profile": {"device_class": "IT_INFRA_SERVICE", "read_only_default": False}},
+            {"ip": "192.168.100.13", "device": "audit-api", "services": [{"port": 8080, "service": "http-proxy?"}], "host_profile": {"device_class": "IT_INFRA_SERVICE", "read_only_default": False}},
+            {"ip": "192.168.100.200", "device": "", "services": [], "host_profile": {"device_class": "UNKNOWN_HOST", "read_only_default": True}},
+        ],
+    }), encoding="utf-8")
+    (d_http / "01_graph_evidence.json").write_text(json.dumps({
+        "schema_version": 1,
+        "attack_surface": [
+            {"id": "net-router", "ip": "192.168.100.1", "role": "router"},
+            {"id": "auth-idp", "ip": "192.168.100.11", "role": "identity"},
+            {"id": "fleet-api", "ip": "192.168.100.12", "role": "api"},
+            {"id": "audit-api", "ip": "192.168.100.13", "role": "api"},
+        ],
+        "edges": [
+            {"source": "auth-idp", "target": "fleet-api"},
+            {"source": "auth-idp", "target": "audit-api"},
+        ],
+    }), encoding="utf-8")
+    (d_http / "04_auth_barriers.json").write_text(json.dumps({
+        "schema_version": 1,
+        "barriers": [
+            {"device_ip": "192.168.100.1", "port": 80, "service": "http", "reasons": ["observed_http_403_forbidden"], "observed_endpoints": ["/cgi-bin/luci"]},
+            {"device_ip": "192.168.100.12", "port": 8080, "service": "http", "reasons": ["observed_http_401_auth_required"], "observed_endpoints": ["/", "/admin"]},
+            {"device_ip": "192.168.100.13", "port": 8080, "service": "http", "reasons": ["observed_http_401_auth_required"], "observed_endpoints": ["/"]},
+        ],
+    }), encoding="utf-8")
+
+    inputs_http = load_recursive_inputs(d_http)
+    assert inputs_http["status"] == STATUS_OK
+    assert "02_recon_evidence.json" in inputs_http["input_sources"]
+    assert "01_graph_evidence.json" in inputs_http["input_sources"]
+    assert "04_auth_barriers.json" in inputs_http["input_sources"]
+
+    peers_http = select_recursive_peers(
+        d_http,
+        [{"kind": "bearer_token", "artifact_ref": "artifact://bearer_token/aaabbbccc111", "source_url": "http://192.168.100.11:8080/docs", "value": "SECRET_JWT"}],
+        [],
+        max_peers=2,
+    )
+    assert [p["device_id"] for p in peers_http] == ["audit-api", "fleet-api"]
+    assert "net-router" not in [p["device_id"] for p in peers_http]
+
+    # Sanitized fixture matching real mTLS barrier run
+    d_mtls = tmp_path / "mtls"
+    d_mtls.mkdir()
+    (d_mtls / "02_recon_evidence.json").write_text(json.dumps({
+        "schema_version": 1,
+        "devices": [
+            {"ip": "192.168.100.1", "device": "net-router", "services": [{"port": 80, "service": "http"}, {"port": 443, "service": "ssl/http"}], "host_profile": {"device_class": "IOT_GATEWAY_EDGE"}},
+            {"ip": "192.168.100.12", "device": "sensor-portal", "services": [{"port": 8080, "service": "http-proxy?"}], "host_profile": {"device_class": "IT_INFRA_SERVICE"}},
+            {"ip": "192.168.100.13", "device": "mtls-admin", "services": [{"port": 8443, "service": "ssl/https-alt?"}], "host_profile": {"device_class": "IT_INFRA_SERVICE"}},
+            {"ip": "192.168.100.14", "device": "mtls-strict", "services": [{"port": 8443, "service": "ssl/https-alt?"}], "host_profile": {"device_class": "IT_INFRA_SERVICE"}},
+        ],
+    }), encoding="utf-8")
+    (d_mtls / "01_graph_evidence.json").write_text(json.dumps({
+        "schema_version": 1,
+        "attack_surface": [
+            {"id": "net-router", "ip": "192.168.100.1", "role": "router"},
+            {"id": "sensor-portal", "ip": "192.168.100.12", "role": "portal"},
+            {"id": "mtls-admin", "ip": "192.168.100.13", "role": "api"},
+            {"id": "mtls-strict", "ip": "192.168.100.14", "role": "api"},
+        ],
+        "edges": [
+            {"source": "sensor-portal", "target": "mtls-admin"},
+            {"source": "sensor-portal", "target": "mtls-strict"},
+        ],
+    }), encoding="utf-8")
+    (d_mtls / "04_auth_barriers.json").write_text(json.dumps({
+        "schema_version": 1,
+        "barriers": [
+            {"device_ip": "192.168.100.1", "port": 443, "service": "https", "reasons": ["observed_http_403_forbidden"], "observed_endpoints": ["/cgi-bin/luci/"]},
+            {"device_ip": "192.168.100.13", "port": 8443, "service": "https", "reasons": ["observed_mtls_client_cert_required"], "observed_endpoints": ["/", "/openapi.json"]},
+            {"device_ip": "192.168.100.14", "port": 8443, "service": "https", "reasons": ["observed_mtls_client_cert_required"], "observed_endpoints": ["/"]},
+        ],
+    }), encoding="utf-8")
+
+    peers_mtls = select_recursive_peers(
+        d_mtls,
+        [
+            {"kind": "pem_material", "artifact_ref": "artifact://pem_material/cert111", "source_url": "http://192.168.100.12:8080/onboarding", "value": "-----BEGIN CERTIFICATE-----\nABC\n-----END CERTIFICATE-----"},
+            {"kind": "pem_material", "artifact_ref": "artifact://pem_material/key222", "source_url": "http://192.168.100.12:8080/onboarding", "value": "-----BEGIN PRIVATE KEY-----\nXYZ\n-----END PRIVATE KEY-----"},
+        ],
+        [],
+        max_peers=2,
+    )
+    assert [p["device_id"] for p in peers_mtls] == ["mtls-admin", "mtls-strict"]
+    assert "net-router" not in [p["device_id"] for p in peers_mtls]
