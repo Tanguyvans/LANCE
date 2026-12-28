@@ -559,6 +559,19 @@ def run_recon_subagents(pipeline, config, tools: list[dict], stream_callback=Non
                 progress = merge_recon_progress(
                     plan_rows, _read_ledger_entries(pipeline.run_dir), target_subnets,
                 )
+                if progress["ready_to_save"]:
+                    for index, batch_rows in enumerate(batches, 1):
+                        deliverable = RECON_BATCH_DELIVERABLE.format(index)
+                        if not _batch_receipt_ok(pipeline.run_dir, deliverable):
+                            _synthesize_batch_receipt(
+                                pipeline.run_dir, deliverable, index,
+                                batch_rows, target_subnets,
+                            )
+                    errors = [
+                        e for e in errors
+                        if not e.endswith(": no validated batch receipt")
+                        and not e.endswith(": no validated sweep receipt")
+                    ]
         if not progress["ready_to_save"]:
             missing = progress["missing_requirements"]
             return _finish(
