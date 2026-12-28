@@ -149,6 +149,7 @@ class NetMonSession:
         action: str,
         *,
         timeout_s: float = 5.0,
+        extra_payload: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Send an atomic per-run lifecycle request (.req -> .ack) to lance-netmon and validate the ack."""
         import uuid as _uuid
@@ -162,12 +163,17 @@ class NetMonSession:
         ack_path = req_path.with_suffix(".ack")
         ack_path.unlink(missing_ok=True)
         tmp_req = req_path.with_suffix(".req.tmp")
+        req_payload: dict[str, Any] = {
+            "action": action,
+            "run_id": str(self.run_id),
+            "request_id": request_id,
+        }
+        if isinstance(extra_payload, Mapping):
+            for k, v in extra_payload.items():
+                if v is not None:
+                    req_payload[k] = v
         tmp_req.write_text(
-            json.dumps(
-                {"action": action, "run_id": str(self.run_id), "request_id": request_id},
-                indent=2,
-            )
-            + "\n",
+            json.dumps(req_payload, indent=2) + "\n",
             encoding="utf-8",
         )
         tmp_req.replace(req_path)
@@ -206,9 +212,16 @@ class NetMonSession:
         self.daemon_lifecycle_errors.append(f"{action}:timeout")
         return None
 
-    def request_daemon_start(self, control_dir: Path | str, *, timeout_s: float = 5.0) -> dict[str, Any] | None:
+    def request_daemon_start(
+        self,
+        control_dir: Path | str,
+        *,
+        mode: str | None = None,
+        timeout_s: float = 5.0,
+    ) -> dict[str, Any] | None:
         """Notify a continuously running lance-netmon daemon to bind a fresh PCAPNG to ``self.run_id``."""
-        return self._daemon_control_exchange(control_dir, "start", timeout_s=timeout_s)
+        extra = {"mode": str(mode).strip().lower()} if mode else None
+        return self._daemon_control_exchange(control_dir, "start", timeout_s=timeout_s, extra_payload=extra)
 
     def request_daemon_finalize(self, control_dir: Path | str, *, timeout_s: float = 5.0) -> dict[str, Any] | None:
         """Notify lance-netmon to flush, sign, and rotate the PCAPNG attestation for ``self.run_id``."""

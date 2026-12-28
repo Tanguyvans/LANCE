@@ -7,24 +7,24 @@ Wants=network-online.target
 Type=simple
 User=lance-mon
 Group=lance-mon
-WorkingDirectory=/opt/nato-smartcity-iot
+WorkingDirectory=/opt/lance-dev-1
+UMask=0007
 Environment=PYTHONUNBUFFERED=1
 Environment=LANCE_NETMON_MODE=enforced
 Environment=LANCE_NETMON_LISTEN_HOST=127.0.0.1
 Environment=LANCE_NETMON_LISTEN_PORT=19443
-Environment=LANCE_NETMON_TARGET_HOST=192.168.100.1
-Environment=LANCE_NETMON_TARGET_PORT=502
-Environment=LANCE_NETMON_PROTOCOL_PORT=502
 Environment=LANCE_NETMON_PCAP_DIR=/var/lib/lance-netmon/pcaps
 Environment=LANCE_NETMON_CONTROL_DIR=/var/lib/lance-netmon/control
+Environment=LANCE_NETMON_WIRE_LOG=/var/lib/lance-netmon/wire_events.jsonl
+Environment=LANCE_NETMON_KEY_PATH=/etc/lance-netmon/ed25519.pem
 EnvironmentFile=-/etc/lance-netmon/netmon.env
-AmbientCapabilities=CAP_NET_ADMIN
-CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/lance-netmon
-ExecStart=/usr/bin/python3 -m src.netmon.cli --mode ${LANCE_NETMON_MODE} --listen-host ${LANCE_NETMON_LISTEN_HOST} --listen-port ${LANCE_NETMON_LISTEN_PORT} --target-host ${LANCE_NETMON_TARGET_HOST} --target-port ${LANCE_NETMON_TARGET_PORT} --protocol-port ${LANCE_NETMON_PROTOCOL_PORT} --pcap-dir ${LANCE_NETMON_PCAP_DIR} --control-dir ${LANCE_NETMON_CONTROL_DIR}
+ExecStart=/opt/lance-dev-1/venv/bin/python -m src.netmon.cli --transparent --mode ${LANCE_NETMON_MODE} --listen-host ${LANCE_NETMON_LISTEN_HOST} --listen-port ${LANCE_NETMON_LISTEN_PORT} --allowed-cidr 192.168.100.0/24 --allowed-cidr 192.168.142.0/24 --allowed-cidr 192.168.144.0/24 --excluded-ip 192.168.100.200 --pcap-dir ${LANCE_NETMON_PCAP_DIR} --control-dir ${LANCE_NETMON_CONTROL_DIR} --wire-log ${LANCE_NETMON_WIRE_LOG} --key-path ${LANCE_NETMON_KEY_PATH}
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGINT

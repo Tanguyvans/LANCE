@@ -28,7 +28,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from src.cve_lookup import query_nvd
-from src.agent.tools.runtime import get_tool_stop_event, run_cooperatively
+from src.agent.tools.runtime import get_tool_stop_event, run_cooperatively, wrap_netmon_command
 from src.agent.tools.mqtt_ws import mqtt_ws_listen
 
 _ANSI_ESC = re.compile(r'\x1b\[[0-9;]*[mK]')
@@ -41,6 +41,7 @@ _SSH_LEGACY_OPTIONS = [
 
 def _run(cmd: list[str], timeout: int = 30, *, input_data: str | None = None) -> dict:
     """Run a command and return structured output (ANSI codes stripped)."""
+    cmd = wrap_netmon_command(list(cmd))
     stop_event = get_tool_stop_event()
     if stop_event is not None:
         stdout, stderr, return_code, timed_out, cancelled = run_cooperatively(

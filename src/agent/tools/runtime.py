@@ -18,11 +18,54 @@ from typing import Any
 _tool_stop_event: contextvars.ContextVar[Any | None] = contextvars.ContextVar(
     "tool_stop_event", default=None
 )
+_active_netmon_session: contextvars.ContextVar[Any | None] = contextvars.ContextVar(
+    "active_netmon_session", default=None
+)
 
 
 def get_tool_stop_event():
     """Return the cooperative stop event for the current tool invocation."""
     return _tool_stop_event.get()
+
+
+def get_active_netmon_session():
+    """Return the active NetMonSession bound to the current tool invocation, if any."""
+    return _active_netmon_session.get()
+
+
+class _NetMonSessionContext:
+    def __init__(self, session):
+        self.session = session
+        self.token = None
+
+    def __enter__(self):
+        self.token = _active_netmon_session.set(self.session)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        _active_netmon_session.reset(self.token)
+        return False
+
+
+def netmon_session_context(session):
+    """Bind a NetMonSession for the duration of one network tool call."""
+    return _NetMonSessionContext(session)
+
+
+def wrap_netmon_command(cmd: list[str]) -> list[str]:
+    """Prepend ``ip netns exec <ns>`` when NetMon isolation is active and netns exists on host."""
+    session = get_active_netmon_session()
+    if session is None or not getattr(session, "enabled", False):
+        return cmd
+    netns = str(getattr(session, "netns", "") or "").strip()
+    if not netns or not os.path.exists(f"/var/run/netns/{netns}"):
+        return cmd
+    if len(cmd) >= 3 and cmd[:3] == ["ip", "netns", "exec"]:
+        return cmd
+    wrap_fn = getattr(session, "wrap_command", None)
+    if callable(wrap_fn):
+        return list(wrap_fn(cmd))
+    return cmd
 
 
 class _ToolStopContext:

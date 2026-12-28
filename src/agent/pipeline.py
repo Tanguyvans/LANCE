@@ -325,7 +325,10 @@ class Pipeline(
             control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
             if control_dir and hasattr(self.netmon_session, "request_daemon_start"):
                 try:
-                    start_ack = self.netmon_session.request_daemon_start(control_dir)
+                    start_ack = self.netmon_session.request_daemon_start(
+                        control_dir,
+                        mode=getattr(self, "netmon_mode", None),
+                    )
                     expected_id = str(getattr(self.netmon_session, "run_id", "") or "").strip()
                     if (
                         not isinstance(start_ack, dict)

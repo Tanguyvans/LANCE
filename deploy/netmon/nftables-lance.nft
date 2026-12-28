@@ -12,26 +12,33 @@ table inet lance_netmon {
         elements = { 192.168.100.0/24, 192.168.142.0/24, 192.168.144.0/24, 192.168.150.0/24, 192.168.151.0/24, 192.168.160.0/24, 192.168.161.0/24 }
     }
 
+    # Strictly OT + clinical IoMT TCP ports with verified L7 parsers in
+    # src/netmon/l7_parsers.py (_TCP_PORT_PARSERS). Unlisted IT ports (SSH 22,
+    # HTTP 80/3000/8080, Redis 6379) are excluded so fail-closed L7 inspection
+    # never drops legitimate IT/web recon or auth probes.
     set monitored_tcp_ports {
         type inet_service
-        elements = { 22, 80, 104, 502, 1502, 1883, 2575, 3000, 4242, 4840, 5020, 6379, 8042, 8080, 11112 }
+        elements = { 104, 502, 1502, 1883, 2575, 4242, 4840, 5020, 8042, 11112 }
     }
 
-    set monitored_udp_ports {
-        type inet_service
-        elements = { 5683, 47808 }
-    }
+    # UDP TPROXY (CoAP 5683, BACnet 47808) remains deferred until L7UdpProxy
+    # implements transparent IP_RECVORIGDSTADDR on :19444.
+    # set monitored_udp_ports {
+    #     type inet_service
+    #     elements = { 5683, 47808 }
+    # }
 
     chain prerouting {
         type filter hook prerouting priority mangle; policy accept;
         iifname "veth-lmon" ip daddr != @allowed_cidrs counter drop
         iifname "veth-lmon" tcp dport @monitored_tcp_ports meta mark set 1 tproxy ip to 127.0.0.1:19443 accept
-        iifname "veth-lmon" udp dport @monitored_udp_ports meta mark set 1 tproxy ip to 127.0.0.1:19444 accept
     }
 
     chain forward {
-        type filter hook forward priority filter; policy drop;
-        # Fail-closed: no direct forwarding out of lance-agent bypassing lance-mon
-        iifname "veth-lmon" counter drop
+        type filter hook forward priority filter; policy accept;
+        # Isolate lance-agent strictly without disrupting host Docker/LXC/Tailscale forwarding:
+        # only drop unmonitored direct egress on monitored OT/IoMT ports or outside @allowed_cidrs.
+        iifname "veth-lmon" ip daddr != @allowed_cidrs counter drop
+        iifname "veth-lmon" tcp dport @monitored_tcp_ports counter drop
     }
 }

@@ -229,26 +229,41 @@ async def _serve(args: argparse.Namespace) -> int:
                                 "active_run_id": active_run_id,
                             }
                         else:
-                            current_run_id = req_run_id
-                            active_run_id = req_run_id
-                            daemon_state = "recording"
-                            new_writer = PcapAttestationWriter(
-                                pcap_dir / f"{stem}.pcapng",
-                                evidence_ref=f"daemon:{stem}",
-                                run_id=req_run_id,
-                                priv_pem=priv_pem,
-                                capture_source="daemon_wire_proxy",
-                            )
-                            pcap_writer = new_writer
-                            proxy.pcap_writer = new_writer
-                            ack_doc = {
-                                "status": "started",
-                                "action": action,
-                                "request_id": req_id,
-                                "run_id": req_run_id,
-                                "pcap_file": f"{stem}.pcapng",
-                                "state": daemon_state,
-                            }
+                            req_mode = str(req.get("mode") or "").strip().lower()
+                            if req_mode and req_mode not in {"enforced", "shadow"}:
+                                ack_doc = {
+                                    "status": "rejected",
+                                    "reason": f"invalid_mode:{req_mode}",
+                                    "action": action,
+                                    "request_id": req_id,
+                                    "run_id": req_run_id,
+                                }
+                            else:
+                                if req_mode in {"enforced", "shadow"}:
+                                    proxy.mode = req_mode
+                                else:
+                                    proxy.mode = args.mode
+                                current_run_id = req_run_id
+                                active_run_id = req_run_id
+                                daemon_state = "recording"
+                                new_writer = PcapAttestationWriter(
+                                    pcap_dir / f"{stem}.pcapng",
+                                    evidence_ref=f"daemon:{stem}",
+                                    run_id=req_run_id,
+                                    priv_pem=priv_pem,
+                                    capture_source="daemon_wire_proxy",
+                                )
+                                pcap_writer = new_writer
+                                proxy.pcap_writer = new_writer
+                                ack_doc = {
+                                    "status": "started",
+                                    "action": action,
+                                    "request_id": req_id,
+                                    "run_id": req_run_id,
+                                    "mode": proxy.mode,
+                                    "pcap_file": f"{stem}.pcapng",
+                                    "state": daemon_state,
+                                }
                     elif action == "finalize":
                         if not req_run_id:
                             ack_doc = {
@@ -294,11 +309,13 @@ async def _serve(args: argparse.Namespace) -> int:
                             receipt = attestation.get("receipt") or {}
                             daemon_state = "finalized"
                             active_run_id = None
+                            proxy.mode = args.mode
                             ack_doc = {
                                 "status": "finalized",
                                 "action": action,
                                 "request_id": req_id,
                                 "run_id": immutable_run_id,
+                                "mode": proxy.mode,
                                 "pcap_file": receipt.get("pcap_file"),
                                 "packet_count": receipt.get("packet_count", 0),
                                 "denied_count": receipt.get("denied_count", 0),
