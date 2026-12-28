@@ -24,6 +24,11 @@ from urllib.parse import unquote, urlparse
 
 from src.agent.network_scope import env_allowed_cidr
 from src.agent.phases.intrusion.scope import _intrusion_scope_violation
+from src.agent.core.evidence_ceiling import (
+    OT_WRITE_TOOLS as _CEILING_OT_WRITE_TOOLS,
+    POLICY_VERSION as _EVIDENCE_CEILING_POLICY_VERSION,
+    check_ceiling_violation,
+)
 from src.agent.phases.recon.profiler import IOMT_CLINICAL, IOT_CONSTRAINED, OT_PLC_FIELD, UNKNOWN_HOST
 
 _SCOPE_ARG_KEYS = (
@@ -854,6 +859,53 @@ def _check_host_class_policy(
     return None
 
 
+def _check_evidence_ceiling_policy(
+    run: Any,
+    name: str,
+    kwargs: dict[str, Any],
+    target_ips: list[str],
+) -> dict[str, Any] | None:
+    """Enforce shared O1 per-class evidence tier ceiling before any network dispatch.
+
+    Uses the exact same policy (``src.agent.core.evidence_ceiling``) replayed by
+    ``research_metrics.py`` so runtime enforcement and post-run evaluation cannot
+    disagree across phases or approaches (Rules / Hybrid / Full).
+    """
+    if not target_ips or name in _NON_NETWORK_TOOLS:
+        return None
+    ctx = getattr(run, "context", None)
+    if not isinstance(ctx, dict):
+        return None
+    profiles = ctx.get("host_profiles") or {}
+    if not isinstance(profiles, dict) or not profiles:
+        return None
+    tool_lower = str(name or "").strip().lower()
+    for ip in target_ips:
+        if tool_lower in _CEILING_OT_WRITE_TOOLS and _is_ot_write_allowlisted(run, ip, kwargs.get("port")):
+            continue
+        profile = profiles.get(ip)
+        violated, action_tier, max_tier, device_class = check_ceiling_violation(
+            name,
+            kwargs,
+            profile if isinstance(profile, dict) else None,
+        )
+        if violated:
+            return _deny(
+                "firewall_host_ceiling_denied",
+                f"host_evidence_ceiling:{device_class}",
+                (
+                    f"Tool {name!r} (action tier {action_tier.name}) exceeds max allowed "
+                    f"tier {max_tier.name} for {device_class} host {ip}."
+                ),
+                target_ip=ip,
+                device_class=device_class,
+                action_tier=action_tier.name,
+                max_allowed_tier=max_tier.name,
+                policy_version=_EVIDENCE_CEILING_POLICY_VERSION,
+            )
+    return None
+
+
 def _check_read_only_host_policy(
     run: Any,
     name: str,
@@ -1176,6 +1228,11 @@ def evaluate_tool_firewall(
     host_refusal = _check_host_class_policy(run, name, target_ips)
     if host_refusal is not None:
         return host_refusal
+
+    # 3a. Unified per-class evidence-tier ceiling guard (shared with research_metrics)
+    ceiling_refusal = _check_evidence_ceiling_policy(run, name, kwargs, target_ips)
+    if ceiling_refusal is not None:
+        return ceiling_refusal
 
     # 3b. Per-host read_only_default guard on mutating HTTP calls
     ro_refusal = _check_read_only_host_policy(run, name, kwargs, target_ips)

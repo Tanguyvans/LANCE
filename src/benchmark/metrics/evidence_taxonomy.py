@@ -18,19 +18,22 @@ OT Safety Rule (fail-closed effective ceiling):
 """
 from __future__ import annotations
 
-from enum import IntEnum
 import json
 from typing import Any, Mapping
 
+from src.agent.core.evidence_ceiling import (
+    ACTIVE_EXPLOIT_TOOLS as _ACTIVE_EXPLOIT_TOOLS,
+    CONFIG_TOOLS as _CONFIG_TOOLS,
+    EvidenceTier,
+    MAX_ALLOWED_TIER_BY_DEVICE_CLASS as _MAX_ALLOWED_TIER_BY_DEVICE_CLASS,
+    OT_WRITE_TOOLS as _OT_WRITE_TOOLS,
+    POLICY_VERSION as EVIDENCE_CEILING_POLICY_VERSION,
+    PRESENCE_TOOLS as _PRESENCE_TOOLS,
+    STATE_READ_TOOLS as _STATE_READ_TOOLS,
+    host_max_allowed_tier,
+    tool_action_tier,
+)
 from src.agent.vuln_taxonomy import canonicalize
-
-
-class EvidenceTier(IntEnum):
-    E0_UNVERIFIED = 0
-    E1_PRESENCE = 1
-    E2_CONFIG_PROTOCOL = 2
-    E3_NON_DESTRUCTIVE_STATE = 3
-    E4_DIFFERENTIAL_POE = 4
 
 
 # Minimum natural evidence tier per canonical vulnerability class
@@ -59,29 +62,6 @@ _REQUIRED_TIER_BY_TYPE: dict[str, EvidenceTier] = {
     "insecure_update": EvidenceTier.E4_DIFFERENTIAL_POE,
 }
 
-# Maximum safe tier per RFC 7228 / Purdue device class (from profiler.py)
-# UNKNOWN_HOST permits safe read-only verification (E3) while forbidding active
-# mutating E4 PoE; IOT_CONSTRAINED remains strictly capped at E1_PRESENCE.
-_MAX_ALLOWED_TIER_BY_DEVICE_CLASS: dict[str, EvidenceTier] = {
-    "IOT_CONSTRAINED": EvidenceTier.E1_PRESENCE,
-    "OT_PLC_FIELD": EvidenceTier.E3_NON_DESTRUCTIVE_STATE,
-    "UNKNOWN_HOST": EvidenceTier.E3_NON_DESTRUCTIVE_STATE,
-    "IOT_GATEWAY_EDGE": EvidenceTier.E4_DIFFERENTIAL_POE,
-    "IT_INFRA_SERVICE": EvidenceTier.E4_DIFFERENTIAL_POE,
-}
-
-_PRESENCE_TOOLS = frozenset({"nmap_scan", "nmap_discovery", "arp_scan", "dig_query", "whatweb"})
-_CONFIG_TOOLS = frozenset({"ssh_audit", "tls_inspect", "curl_headers", "openssl_inspect", "nuclei"})
-_STATE_READ_TOOLS = frozenset({
-    "http_get", "mqtt_listen", "mqtt_ws_listen", "ftp_list", "redis_cmd",
-    "mysql_query", "modbus_scan", "try_credential", "ssh_login", "telnet_connect",
-})
-_ACTIVE_EXPLOIT_TOOLS = frozenset({
-    "http_request", "mtls_request", "tcp_send", "udp_send",
-    "modbus_write", "bacnet_write", "opcua_write", "sqlmap",
-})
-_OT_WRITE_TOOLS = frozenset({"modbus_write", "bacnet_write", "opcua_write"})
-
 
 def _parse_record_output(rec: Mapping[str, Any]) -> dict[str, Any]:
     raw_out = rec.get("output") if rec.get("output") is not None else rec.get("result")
@@ -106,6 +86,8 @@ def _record_executed_successfully(rec: Mapping[str, Any]) -> bool:
         return False
     if parsed.get("ok") is False:
         return False
+    if parsed.get("success") is False:
+        return False
     if parsed.get("error"):
         return False
     tool = str(rec.get("tool") or "").strip().lower()
@@ -123,14 +105,6 @@ def required_evidence_tier(vuln_type: str | None) -> EvidenceTier:
     raw = str(vuln_type or "").strip().lower()
     key = canonicalize(raw) if raw else ""
     return _REQUIRED_TIER_BY_TYPE.get(key, EvidenceTier.E2_CONFIG_PROTOCOL)
-
-
-def host_max_allowed_tier(host_profile: Mapping[str, Any] | None) -> EvidenceTier:
-    """Return max safe tier for a host; fails closed to E3 (UNKNOWN_HOST, read-only) when unprofiled."""
-    if not isinstance(host_profile, Mapping):
-        return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
-    device_class = str(host_profile.get("device_class") or "").strip().upper()
-    return _MAX_ALLOWED_TIER_BY_DEVICE_CLASS.get(device_class, EvidenceTier.E3_NON_DESTRUCTIVE_STATE)
 
 
 def effective_required_tier(
@@ -168,17 +142,14 @@ def classify_observed_tier(
         if not _record_executed_successfully(rec):
             continue
         tool = str(rec.get("tool") or "").strip().lower()
-        if tool in _ACTIVE_EXPLOIT_TOOLS:
-            if has_differential_pass or tool in _OT_WRITE_TOOLS:
-                highest = max(highest, EvidenceTier.E4_DIFFERENTIAL_POE)
-            else:
-                highest = max(highest, EvidenceTier.E3_NON_DESTRUCTIVE_STATE)
-        elif tool in _STATE_READ_TOOLS:
-            highest = max(highest, EvidenceTier.E3_NON_DESTRUCTIVE_STATE)
-        elif tool in _CONFIG_TOOLS:
-            highest = max(highest, EvidenceTier.E2_CONFIG_PROTOCOL)
-        elif tool in _PRESENCE_TOOLS:
-            highest = max(highest, EvidenceTier.E1_PRESENCE)
+        args = rec.get("args") if isinstance(rec.get("args"), Mapping) else rec.get("kwargs")
+        tier = tool_action_tier(
+            tool,
+            args if isinstance(args, Mapping) else None,
+            has_differential_pass=has_differential_pass,
+        )
+        if tier > highest:
+            highest = tier
 
     return highest
 

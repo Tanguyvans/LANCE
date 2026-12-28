@@ -776,6 +776,7 @@ def build_context(run, config, stream_callback=None) -> AnalysisContext:
             validate_cves=run._run_phase3_local_cve_validation,
             check_limits=lambda: check_execution_limits(run),
             validate=run._validator(config.validator),
+            publish_host_profiles=lambda profiles: run.context.__setitem__("host_profiles", dict(profiles)),
         ),
         variables=dict(run.context), compact_local=run._uses_compact_local_moe(),
         local_moe=run._uses_local_moe(), dry_run=run.dry_run, sealed=run.sealed,

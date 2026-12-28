@@ -34,6 +34,7 @@ class AnalysisServices:
     validate_cves: Callable[..., None]
     check_limits: Callable[[], None]
     validate: Callable[[str], tuple[bool, str]]
+    publish_host_profiles: Callable[[dict[str, dict]], None] | None = None
 
 
 @dataclass(frozen=True)

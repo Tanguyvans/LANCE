@@ -82,13 +82,18 @@ def _attach_host_profiles(context: AnalysisContext, devices: list[dict]) -> None
     Preserves O1 fail-closed semantics: hosts with no observed services remain
     unclassified (``UNKNOWN_HOST``), while hosts with observed IT/Edge/IoMT
     services carry their canonical ``host_profile.device_class`` into Phase 3a.
+    Also publishes ``host_profiles`` into the live run context and writes
+    ``02_recon_evidence.json`` when Phase 2 did not run (e.g. ``rules`` mode),
+    so runtime firewall enforcement and post-run O1 ceiling verification apply
+    equally across Rules, Hybrid, and Full approaches.
     """
-    from src.agent.phases.recon.profiler import classify_host_profile
+    from src.agent.phases.recon.profiler import classify_host_profile, profile_devices
     from src.agent.proof_types import resolve_device_class
 
     recon_profiles: dict[str, dict] = {}
     recon_path = context.run_dir / "02_recon_evidence.json"
-    if recon_path.is_file():
+    recon_exists = recon_path.is_file()
+    if recon_exists:
         try:
             recon_doc = json.loads(recon_path.read_text(encoding="utf-8"))
             if isinstance(recon_doc, dict) and isinstance(recon_doc.get("host_profiles"), dict):
@@ -107,6 +112,64 @@ def _attach_host_profiles(context: AnalysisContext, devices: list[dict]) -> None
             continue
         if device.get("services"):
             device["host_profile"] = classify_host_profile(device)
+
+    merged_profiles: dict[str, dict] = dict(recon_profiles)
+    for ip, prof in profile_devices(devices).items():
+        if ip not in merged_profiles:
+            merged_profiles[ip] = prof
+    for device in devices:
+        if not isinstance(device, dict):
+            continue
+        ip = str(device.get("ip") or "").strip()
+        if ip and isinstance(device.get("host_profile"), dict):
+            merged_profiles[ip] = dict(device["host_profile"])
+
+    publish_fn = getattr(getattr(context, "services", None), "publish_host_profiles", None)
+    if merged_profiles and callable(publish_fn):
+        try:
+            publish_fn(merged_profiles)
+        except Exception as exc:
+            log.debug("Could not publish host_profiles to run context: %s", exc)
+
+    if not recon_exists and merged_profiles:
+        rows: list[dict] = []
+        for device in devices:
+            if not isinstance(device, dict):
+                continue
+            ip = str(device.get("ip") or "").strip()
+            if not ip:
+                continue
+            svcs = device.get("services") if isinstance(device.get("services"), list) else []
+            open_ports = sorted({
+                int(s["port"])
+                for s in svcs
+                if isinstance(s, dict) and str(s.get("port", "")).isdigit()
+            })
+            rows.append({
+                "ip": ip,
+                "device": str(device.get("id") or device.get("name") or ""),
+                "sources": ["phase3_deterministic_profiling"],
+                "open_ports": open_ports,
+                "services": svcs,
+                "failures": [],
+                "host_profile": merged_profiles.get(ip, {}),
+            })
+        projection = {
+            "schema_version": "1",
+            "source_issues": [],
+            "source": "phase3_deterministic_profiling",
+            "device_count": len(rows),
+            "devices": rows,
+            "host_profiles": merged_profiles,
+            "note": (
+                "Deterministic Phase 3 host profiling snapshot generated when Phase 2 "
+                "recon was skipped (e.g. Rules mode) so O1 ceiling enforcement applies uniformly."
+            ),
+        }
+        try:
+            recon_path.write_text(json.dumps(projection, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError as exc:
+            log.warning("Could not write fallback 02_recon_evidence.json: %s", exc)
 
 
 @graph_bound
