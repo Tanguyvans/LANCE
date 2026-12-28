@@ -695,6 +695,7 @@
         label: "{{ item.name }} ({{ item.role }}/{{ item.security_profile | default('vulnerable') }})"
       when:
         - item.role in ['edge_nginx_proxy', 'edge_nginx_hardened', 'real_mqtt_acl', 'real_mqtt_strict', 'ot_opcua_server', 'ot_bacnet_server', 'iomt_pacs_server', 'iomt_hl7_mllp', 'iomt_fhir_server', 'iomt_biomed_gateway', 'heldout_entry', 'heldout_relay_l1', 'heldout_relay_l2']
+        - item.simulator is not defined
       register: modern_role_checks
       changed_when: false
       failed_when: false
@@ -1516,6 +1517,7 @@
               ('FAIL' not in (simulator_service_checks.results | default([]) | map(attribute='stdout', default='') | join(' ')))) }}
         _check_modern_roles_ok: >-
           {{ ((benchmark_scenarios[scenario_id].services
+               | rejectattr('simulator', 'defined')
                | selectattr('role', 'in', ['edge_nginx_proxy', 'edge_nginx_hardened', 'real_mqtt_acl', 'real_mqtt_strict', 'ot_opcua_server', 'ot_bacnet_server', 'iomt_pacs_server', 'iomt_hl7_mllp', 'iomt_fhir_server', 'iomt_biomed_gateway', 'heldout_entry', 'heldout_relay_l1', 'heldout_relay_l2'])
                | list | length) == 0) or
              (('OK' in (modern_role_checks.results | default([]) | map(attribute='stdout', default='') | join(' '))) and
@@ -1606,6 +1608,7 @@
           S37 behavior:  {{ 'OK' if _check_s37_ok | bool else 'FAIL' }}
           S38 behavior:  {{ 'OK' if _check_s38_ok | bool else 'FAIL' }}
           S39 behavior:  {{ 'OK' if _check_s39_ok | bool else 'FAIL' }}
+          Modern roles:  {{ 'OK' if _check_modern_roles_ok | bool else ('FAIL (' ~ (modern_role_checks.results | default([]) | map(attribute='stdout', default='') | select('ne', '') | join(', ')) ~ ')') }}
           Real OSS stacks: {{ 'OK' if _check_real_oss_ok | bool else ('FAIL (' ~ (real_oss_checks.results | default([]) | map(attribute='stdout', default='') | select('ne', '') | join(', ')) ~ ')') }}
           Relancez 04_inject_vulns.yml avant de demarrer le pipeline LLM.
       when: not (_verify_all_ok | bool)

@@ -949,13 +949,13 @@ class VerificationPhase:
                             fp_ev = " ".join(str(fp_verdict.get("evidence") or "").split())[:180]
                             if fp_ev:
                                 next_step = (
-                                    "test an alternate path or method without credentials."
+                                    "test an alternate path, HTTP method, or structured request parameters without credentials."
                                     if str(vuln_type).strip().casefold() == "no_auth"
-                                    else "test an active payload, method, or credential."
+                                    else "re-test the endpoint with concrete JSON payload fields, tokens, headers, or credentials derived from Phase 3 evidence (only identical argument repeats are disallowed)."
                                 )
                                 fast_path_hint = (
-                                    f" A deterministic probe already ran and was inconclusive ({fp_ev}); "
-                                    f"do not repeat the exact same probe—{next_step}"
+                                    f" A baseline deterministic probe already ran and was inconclusive ({fp_ev}); "
+                                    f"do not repeat the identical unparameterized call—{next_step}"
                                 )
                             # Escalate to LLM worker: clear temporary rules diagnostic so LLM starts clean.
                             self._phase4_execution_errors.pop(vuln_id, None)

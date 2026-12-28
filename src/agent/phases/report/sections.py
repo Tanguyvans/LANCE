@@ -206,6 +206,7 @@ def generation_policy(provider: str, token_limit: int, *, allow_retry: bool | No
     reasoning_effort control. Other compatible APIs receive no extra option.
     """
     ollama = provider == "ollama" or provider.startswith("ollama-")
+    openrouter = provider == "openrouter"
     if allow_retry is None:
         env_retry = os.environ.get("LANCE_REPORT_ALLOW_RETRY", "").strip().lower()
         if env_retry in {"0", "false", "no", "off"}:
@@ -219,9 +220,10 @@ def generation_policy(provider: str, token_limit: int, *, allow_retry: bool | No
         if allow_retry
         else [min(token_limit, 512)]
     )
+    reasoning_effort = "none" if ollama else ("low" if openrouter else None)
     return {
         "token_limits": limits,
-        "reasoning_effort": "none" if ollama else None,
+        "reasoning_effort": reasoning_effort,
     }
 
 

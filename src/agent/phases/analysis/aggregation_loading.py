@@ -258,7 +258,14 @@ def add_pki_candidates(context: AggregationContext, registry: CandidateRegistry)
                 # Repeated requests, duplicate topology rows and aliases for one
                 # IP must not become independent device observations.
                 if device_id not in devices and not any(item["ip"] == device_ip for item in devices.values()):
-                    devices[device_id] = {"id": device_id, "ip": device_ip}
+                    obs_port = url.port or (443 if url.scheme == "https" else 80)
+                    devices[device_id] = {
+                        "id": device_id,
+                        "ip": device_ip,
+                        "service": url.scheme,
+                        "port": obs_port,
+                        "endpoint": url.path,
+                    }
     for fingerprint, devices in pki_fingerprints.items():
         observations = list(devices.values())
         if len(observations) < 2:
@@ -272,11 +279,10 @@ def add_pki_candidates(context: AggregationContext, registry: CandidateRegistry)
             "device_ip": clone["ip"],
             "type": "weak_cipher",
             "severity": "CRITICAL",
-            # The strict S16 contract classifies cloned key material as
-            # weak_crypto; project it onto the mTLS service so the
-            # cryptographic queue does not confuse it with plain HTTP.
-            "service": "https", "port": 8443, "protocol": "tcp",
-            "endpoint": "",
+            "service": str(clone.get("service") or "http"),
+            "port": int(clone.get("port") or 8080),
+            "protocol": "tcp",
+            "endpoint": str(clone.get("endpoint") or "/identity/fingerprint"),
             "details": "Device identity public-key fingerprint is identical to another device; cloned key material is confirmed",
             "evidence": f"/identity/fingerprint returned the same SHA-256 value {fingerprint} for {len(observations)} devices",
             "status": "confirmed", "exploitation_status": "confirmed",

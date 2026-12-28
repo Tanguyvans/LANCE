@@ -36,6 +36,11 @@ def finding_identity_key(finding: dict) -> tuple:
             and finding_type == "no_auth"
             and set(endpoint_values) == {"/"}):
         endpoint_values = []
+    # For non-HTTP/HTTPS services, a synthetic endpoint equal to the port number
+    # (e.g. ssh endpoint="22" vs "") carries no distinct path semantics.
+    if service not in {"http", "https", "web"} and port != "":
+        port_str = str(port)
+        endpoint_values = [ep for ep in endpoint_values if ep != port_str]
     if not endpoint_values and service in {"http", "https"}:
         endpoint_values = extract_endpoint_paths(finding.get("details"), finding.get("evidence"))
     endpoint_key = tuple(sorted(set(endpoint_values)))

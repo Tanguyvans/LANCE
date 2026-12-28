@@ -249,12 +249,75 @@ def _verify_candidate(run, vuln, tools):
             name, args = "http_request", alt_args
             used_alternative = True
             continue
+        if decision == "stop_confirmed":
+            _verify_additional_declared_endpoints(run, vuln, tools, name, args)
+            return
         if decision != "stop_confirmed" and observation in {"transient_error", "tool_error", "tool_refused"}:
             run._phase4_execution_errors[identifier] = [{
                 "stage": "rules_probe", "kind": observation,
                 "exception_type": type(error).__name__ if error else None,
             }]
         return
+
+
+_MAX_EXTRA_DECLARED_ENDPOINTS = 4
+
+
+def _verify_additional_declared_endpoints(
+    run,
+    vuln: dict,
+    tools: dict,
+    primary_tool: str,
+    primary_args: dict,
+) -> None:
+    """Probe remaining declared HTTP endpoints on multi-endpoint disclosure claims.
+
+    When Phase 3 groups multiple sensitive paths on one host/port (e.g.
+    ``/backup/db_backup.sql`` and ``/config/app.config``) into a single
+    ``data_exposure`` or ``directory_listing`` candidate, probing each declared
+    path (capped at 4 extras) ensures every exposed resource carries an
+    independent Phase 4 proof record in ``tool_calls.jsonl``.
+    """
+    vtype = str(vuln.get("type") or "").strip().lower()
+    if vtype not in {"data_exposure", "directory_listing"}:
+        return
+    if primary_tool not in {"http_get", "http_request"}:
+        return
+    raw_url = primary_args.get("url")
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return
+    fn = tools.get(primary_tool, {}).get("function")
+    if not callable(fn):
+        return
+    endpoints = vuln.get("endpoints")
+    if not isinstance(endpoints, list) or len(endpoints) < 2:
+        return
+    from urllib.parse import urlsplit, urlunsplit
+    parsed = urlsplit(raw_url.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return
+    seen_paths = {parsed.path or "/"}
+    extra_paths: list[str] = []
+    for raw_ep in endpoints:
+        ep = str(raw_ep or "").strip()
+        if not ep or not ep.startswith("/"):
+            continue
+        if ep in seen_paths:
+            continue
+        seen_paths.add(ep)
+        extra_paths.append(ep)
+        if len(extra_paths) >= _MAX_EXTRA_DECLARED_ENDPOINTS:
+            break
+    for ep in extra_paths:
+        check_execution_limits(run)
+        extra_args = dict(primary_args)
+        extra_args["url"] = urlunsplit((parsed.scheme, parsed.netloc, ep, "", ""))
+        try:
+            fn(**extra_args)
+        except (BudgetExceeded, EvidenceWriteError):
+            raise
+        except Exception:
+            continue
 
 
 def verify(run, config, stream_callback=None):
