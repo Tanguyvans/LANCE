@@ -333,6 +333,55 @@ def _synthesize_batch_receipt(
     return True
 
 
+def _gap_fill_missing_recon(
+    missing_requirements: list[dict],
+    tools: list[dict],
+    *,
+    check_stop=None,
+) -> int:
+    """Execute firewall- and ledger-wrapped probes for planned targets missed by recon batches.
+
+    Runs identically for Hybrid and Full (shared Phase 2). Uses ONLY the already-wrapped
+    tools passed to Phase 2 so every probe stays subject to ToolFirewall, NetMon, and
+    tool_calls.jsonl recording.
+    """
+    by_name = {
+        str(t.get("name")): t.get("function")
+        for t in (tools or [])
+        if isinstance(t, dict) and t.get("name") and callable(t.get("function"))
+    }
+    executed = 0
+    for req in missing_requirements:
+        if check_stop is not None and check_stop():
+            break
+        kind = str(req.get("requirement") or "")
+        try:
+            if kind == "local_discovery" and "arp_scan" in by_name:
+                by_name["arp_scan"]()
+                executed += 1
+            elif kind == "subnet_discovery" and "nmap_discovery" in by_name and req.get("target"):
+                by_name["nmap_discovery"](target=str(req["target"]))
+                executed += 1
+            elif kind == "phase1_context" and "read_deliverable" in by_name and req.get("filename"):
+                by_name["read_deliverable"](filename=str(req["filename"]))
+                executed += 1
+            elif kind == "minimum_port_coverage" and "nmap_scan" in by_name and req.get("target"):
+                ports = ",".join(str(p) for p in (req.get("missing_ports") or []) if p)
+                if not ports:
+                    continue
+                target = str(req["target"])
+                for _attempt in range(2):
+                    if check_stop is not None and check_stop():
+                        break
+                    out = by_name["nmap_scan"](target=target, ports=ports, skip_discovery=True)
+                    executed += 1
+                    if _scan_success(out):
+                        break
+        except Exception as exc:
+            log.warning("Phase 2 gap-fill probe %s failed: %s", kind, exc)
+    return executed
+
+
 @graph_bound
 def run_recon_subagents(pipeline, config, tools: list[dict], stream_callback=None) -> str | None:
     """Sweep, per-batch coverage agents, then deterministic merge.
@@ -492,11 +541,24 @@ def run_recon_subagents(pipeline, config, tools: list[dict], stream_callback=Non
                     errors.append(
                         f"recon_batch_{index:02d}: no validated batch receipt")
 
-        # Stage C: deterministic merge from the shared ledger.
+        # Stage C: deterministic merge from the shared ledger, with an arm-neutral
+        # firewall-wrapped gap-fill pass when a batch agent missed planned targets.
         projection = pipeline._build_recon_evidence_projection()
         progress = merge_recon_progress(
             plan_rows, _read_ledger_entries(pipeline.run_dir), target_subnets,
         )
+        if not progress["ready_to_save"] and not check_stop():
+            filled = _gap_fill_missing_recon(
+                progress.get("missing_requirements") or [],
+                tools,
+                check_stop=check_stop,
+            )
+            if filled:
+                log.info("Phase 2 deterministic gap-fill executed %d missing recon probe(s)", filled)
+                projection = pipeline._build_recon_evidence_projection()
+                progress = merge_recon_progress(
+                    plan_rows, _read_ledger_entries(pipeline.run_dir), target_subnets,
+                )
         if not progress["ready_to_save"]:
             missing = progress["missing_requirements"]
             return _finish(

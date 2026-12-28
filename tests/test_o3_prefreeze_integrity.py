@@ -359,3 +359,29 @@ def test_o3_statistical_script_handles_itt_zero_gt_ties_and_gatekeeping():
     assert report["p_zero_hardened"]["by_arm"]["hybrid"]["mean_actionable_fp_per_host"] == 0.0
     assert "unexposed" in report["exposure_subgroups"]
     assert "historically_exposed" in report["exposure_subgroups"]
+
+
+def test_phase2_recon_gap_fill_executes_missing_planned_probes():
+    from src.agent.phases.recon.subagents import _gap_fill_missing_recon
+
+    calls: list[tuple[str, dict]] = []
+
+    def _nmap_scan(**kwargs):
+        calls.append(("nmap_scan", kwargs))
+        return "22/tcp open ssh"
+
+    def _arp_scan(**kwargs):
+        calls.append(("arp_scan", kwargs))
+        return "192.168.100.1 aa:bb:cc:dd:ee:ff"
+
+    missing = [
+        {"requirement": "local_discovery", "tool": "arp_scan"},
+        {"requirement": "minimum_port_coverage", "target": "192.168.100.15", "missing_ports": [22, 80]},
+    ]
+    filled = _gap_fill_missing_recon(
+        missing,
+        [{"name": "nmap_scan", "function": _nmap_scan}, {"name": "arp_scan", "function": _arp_scan}],
+    )
+    assert filled == 2
+    assert calls[0] == ("arp_scan", {})
+    assert calls[1] == ("nmap_scan", {"target": "192.168.100.15", "ports": "22,80", "skip_discovery": True})

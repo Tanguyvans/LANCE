@@ -156,7 +156,10 @@ class ReportPhase:
                                         {"type": "text_chunk", "text": text})
                                 if stopped():
                                     record["cause"] = "stopped"
-                                elif time.monotonic() > call_deadline:
+                                elif time.monotonic() > deadline or (
+                                    time.monotonic() > call_deadline
+                                    and not (metadata.get("finish_reason") == "stop" and text)
+                                ):
                                     record["cause"] = "timeout"
                                 elif metadata.get("finish_reason") == "length":
                                     record["cause"] = "memo_truncated"
