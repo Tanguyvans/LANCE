@@ -100,8 +100,9 @@ def test_http_credential_requires_successful_authenticated_response(monkeypatch,
 
 @pytest.mark.parametrize("service,stdout,rc,expected", [
     ("telnet", "Welcome #", 0, False),
-    ("telnet", "uid=1000(operator)", 0, True),
-    ("telnet", "uid=0(root)", 1, False),
+    ("telnet", "uid=1000(operator)", 0, False),
+    ("telnet", "login: admin\nPassword: \nuid=1000(operator)", 0, True),
+    ("telnet", "login: admin\nPassword: \nuid=0(root)", 1, False),
     ("redis", "-WRONGPASS invalid credentials\r\n+PONG\r\n", 0, False),
     ("redis", "+PONG\r\n", 0, False),
     ("redis", "+OK\r\n+PONG\r\n", 0, True),
