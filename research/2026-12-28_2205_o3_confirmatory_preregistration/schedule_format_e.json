@@ -1,0 +1,3397 @@
+{
+  "freeze_id": "O3-FREEZE-v1",
+  "git_commit": "8097505d292d9e57f18934d980e21c9c65c293d2",
+  "wave1_api": {
+    "provider": "openrouter",
+    "model": "thinkingmachines/inkling-2-mini",
+    "total_runs": 288,
+    "hosts": {
+      "nato-master": 96,
+      "lance-bravo": 96,
+      "lance-charlie": 96
+    },
+    "jobs": {
+      "nato-master": [
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S21:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S21:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S21:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "21",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S21:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S22:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S22:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S22:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S22:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S20:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S20:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S20:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "20",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S20:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S26:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S26:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S26:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "26",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S26:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S34:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S34:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S34:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S34:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S40:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S40:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S40:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S40:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S45:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S45:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S45:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "45",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S45:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S42:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S42:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S42:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S42:hybrid:thinkingmachines/inkling-2-mini:r3"
+        }
+      ],
+      "lance-bravo": [
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S29:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S29:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S29:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "29",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S29:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S23:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S23:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S23:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "23",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S23:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S24:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S24:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S24:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "24",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S24:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S27:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S27:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S27:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "27",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S27:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S35:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S35:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S35:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "35",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S35:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S41:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S41:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S41:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "41",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S41:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S37:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S37:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S37:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "37",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S37:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S48:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S48:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S48:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-bravo",
+          "scenario_id": "48",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S48:hybrid:thinkingmachines/inkling-2-mini:r3"
+        }
+      ],
+      "lance-charlie": [
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S46:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S46:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S46:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "46",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S46:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S28:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S28:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S28:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "28",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S28:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S25:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S25:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S25:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "25",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S25:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S36:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S36:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S36:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "36",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S36:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S43:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S43:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S43:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "43",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S43:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S47:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S47:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S47:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "47",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S47:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S44:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S44:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S44:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:hybrid:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "44",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S44:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "rules",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S49:rules:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:hybrid:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "react",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:react:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "full",
+          "rep": 1,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:full:thinkingmachines/inkling-2-mini:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "nmap_nuclei_paced",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S49:nmap_nuclei_paced:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "full",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:full:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "react",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:react:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:hybrid:thinkingmachines/inkling-2-mini:r2"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "nmap_nuclei",
+          "rep": 1,
+          "provider": "",
+          "model": "",
+          "job_key": "wave1_api:S49:nmap_nuclei:none:r1"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "react",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:react:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "full",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:full:thinkingmachines/inkling-2-mini:r3"
+        },
+        {
+          "wave": "wave1_api",
+          "host": "lance-charlie",
+          "scenario_id": "49",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "openrouter",
+          "model": "thinkingmachines/inkling-2-mini",
+          "job_key": "wave1_api:S49:hybrid:thinkingmachines/inkling-2-mini:r3"
+        }
+      ]
+    }
+  },
+  "wave2_l40": {
+    "provider": "ollama-umons",
+    "models": [
+      "inkling-2-mini:latest",
+      "qwen3.8:27b"
+    ],
+    "total_runs": 48,
+    "hosts": {
+      "nato-master": 48
+    },
+    "jobs": {
+      "nato-master": [
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S22:full:inkling-2-mini:latest:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S22:hybrid:inkling-2-mini:latest:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S22:hybrid:inkling-2-mini:latest:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S22:full:inkling-2-mini:latest:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S22:full:inkling-2-mini:latest:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S22:hybrid:inkling-2-mini:latest:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S34:hybrid:inkling-2-mini:latest:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S34:full:inkling-2-mini:latest:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S34:full:inkling-2-mini:latest:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S34:hybrid:inkling-2-mini:latest:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S34:hybrid:inkling-2-mini:latest:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S34:full:inkling-2-mini:latest:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S40:full:inkling-2-mini:latest:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S40:hybrid:inkling-2-mini:latest:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S40:hybrid:inkling-2-mini:latest:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S40:full:inkling-2-mini:latest:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S40:full:inkling-2-mini:latest:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S40:hybrid:inkling-2-mini:latest:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S42:hybrid:inkling-2-mini:latest:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S42:full:inkling-2-mini:latest:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S42:full:inkling-2-mini:latest:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S42:hybrid:inkling-2-mini:latest:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S42:hybrid:inkling-2-mini:latest:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "inkling-2-mini:latest",
+          "job_key": "wave2_l40:S42:full:inkling-2-mini:latest:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S22:hybrid:qwen3.8:27b:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S22:full:qwen3.8:27b:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S22:full:qwen3.8:27b:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S22:hybrid:qwen3.8:27b:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S22:hybrid:qwen3.8:27b:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "22",
+          "arm": "full",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S22:full:qwen3.8:27b:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S34:full:qwen3.8:27b:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S34:hybrid:qwen3.8:27b:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S34:hybrid:qwen3.8:27b:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S34:full:qwen3.8:27b:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "full",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S34:full:qwen3.8:27b:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "34",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S34:hybrid:qwen3.8:27b:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S40:hybrid:qwen3.8:27b:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S40:full:qwen3.8:27b:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S40:full:qwen3.8:27b:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S40:hybrid:qwen3.8:27b:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S40:hybrid:qwen3.8:27b:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "40",
+          "arm": "full",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S40:full:qwen3.8:27b:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S42:full:qwen3.8:27b:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 1,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S42:hybrid:qwen3.8:27b:r1"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S42:hybrid:qwen3.8:27b:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 2,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S42:full:qwen3.8:27b:r2"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "full",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S42:full:qwen3.8:27b:r3"
+        },
+        {
+          "wave": "wave2_l40",
+          "host": "nato-master",
+          "scenario_id": "42",
+          "arm": "hybrid",
+          "rep": 3,
+          "provider": "ollama-umons",
+          "model": "qwen3.8:27b",
+          "job_key": "wave2_l40:S42:hybrid:qwen3.8:27b:r3"
+        }
+      ]
+    }
+  }
+}

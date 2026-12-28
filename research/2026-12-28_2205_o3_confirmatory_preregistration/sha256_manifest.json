@@ -1,0 +1,28 @@
+{
+  "freeze_id": "O3-FREEZE-v1",
+  "git_commit": "8097505d292d9e57f18934d980e21c9c65c293d2",
+  "benchmark_version": "3.8.0",
+  "nuclei_binary_sha256_all_3_hosts": "c49588140f357cbdddd5436dec11201953a4c5390faeec90777f9ee2cfd70251",
+  "nuclei_version": "v3.11.1",
+  "frozen_files_sha256": {
+    "benchmarks/catalog.yaml": "c3ec6a633ab4289bc658de7472f7667b309634faac7a260682610e963a37aa5f",
+    "benchmarks/ground_truth/matching_contracts.yaml": "b942b06abdc6bbf78916a904b32e16b62c3c18034a844975ec58bc769de836f6",
+    "benchmarks/known_incidental_manifest.yaml": "fa18a2f289344025e81553dd47704c609bff6bc072a50472649c5e7c9943d258",
+    "scripts/analyze_o3_confirmatory.py": "411dff79f9a2d12a5fe26586675b7d27ae04f36a43522f968deaa10d34ab1c33",
+    "src/benchmark/evaluator.py": "58c39a417d25b33a7a315497842f9e2312880cf805d7bf197f8fbad7eb7046d2",
+    "src/benchmark/baselines/run_nmap_nuclei.py": "6e5ba722326d1815d368a70b6fc9ea8af9982c7b9c11aee84c3eb153ecdcd4bb",
+    "src/benchmark/baselines/react_agent.py": "f2f68bb2af6bfb78c8d0115f59e3bda481c510dd56e5b11f7d5b9ab7881d4605",
+    "src/agent/pipeline.py": "73e29514c4a7be44e9b2b9cb7e0f44c22d5a9754637cb92e033c16f5f6d3ceab",
+    "src/agent/exploit_evidence.py": "b578b034ac2ac4b6c609e3ee9ac5e70086cf2784a2f91a5e4f724ffe6ef3405d",
+    "src/agent/scanner.py": "26825cab51b084273c88c98916ec517a3d1b89a92c0dda8b5f4b939e8dacc66d",
+    "src/agent/core/evidence_ceiling.py": "5507fc043733ec608b2be456315c438ddbd45e1006372a30508f3719291bf8c5",
+    "src/agent/phases/analysis/hybrid_router.py": "d3c947f2e6a55e2056dee5117b01ebb53755d5f6107309bb7b675bfeeaaae826",
+    "src/agent/phases/analysis/aggregation_loading.py": "3780700ec075cfa17831b7263259e8780a8077940c38a956623e7e2079746aae",
+    "src/agent/phases/analysis/supplemental.py": "7083c9f77b14ab0e3c9e2472ba7576d24dc59d7932c15bcdd45b302d7dd7af93",
+    "src/agent/phases/recon/subagents.py": "36fe4a950e7718d2e4aa81a17997f59fe4ffe02a62714b0f043bf9466f66622b",
+    "src/agent/phases/report/run.py": "01779f79c5ea138629768813f53b1b81130ccc640bd6ee4a9f9d86cd263ab731",
+    "src/agent/phases/verification/artifact_store.py": "176d51a1cb8e10b3b34d9200b8b57e364acbe8c372e0ca13c9a37274c8c30422",
+    "src/agent/tools/recon_tools.py": "7625303e78ddb98bf5bfcc5877d56f6650dec43e0ee906a44aaef903cfae1786",
+    "src/config.py": "ada47f67d8ecb568ca5b5e9dba09afdebad6f77f5b18955b287382facbe8c33a"
+  }
+}
