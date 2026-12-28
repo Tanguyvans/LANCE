@@ -146,16 +146,13 @@ def _probe_ota(context, surface, scanner_results, scanner_tool_map, errors):
             old = fixtures.get("1")
             current = fixtures.get("2")
             if old and current:
-                device_a = next(
-                    (device for device in ota_devices
-                     if str(device.get("id") or "").endswith("device-a")),
-                    ota_devices[0],
+                ordered_ota = sorted(
+                    ota_devices,
+                    key=lambda device: (str(device.get("ip") or ""), str(device.get("id") or "")),
                 )
-                device_b = next(
-                    (device for device in ota_devices
-                     if str(device.get("id") or "").endswith("device-b")),
-                    None,
-                )
+                device_a = ordered_ota[0]
+                device_b = ordered_ota[1] if len(ordered_ota) > 1 else None
+                source_peer_id = str(device_a.get("id") or device_a.get("ip") or "peer")
                 base_url = lambda device: f"http://{device.get('ip', '')}:8080/install"
                 # The vulnerable device signs payload bytes only. Test the
                 # metadata mutation, then rollback, and restore v2.
@@ -188,13 +185,13 @@ def _probe_ota(context, surface, scanner_results, scanner_tool_map, errors):
                         "url": base_url(device_b), "method": "POST",
                         "headers": {
                             "Content-Type": "application/json",
-                            "X-Benchmark-Cross-Device": "s17-device-a",
+                            "X-Benchmark-Cross-Device": source_peer_id,
                         },
                         "body": json.dumps(current), "follow_redirects": False,
                     }
                     append_probe(device_b, cross_kwargs, http_request(**cross_kwargs), service_key="ota_cross_device")
         except (OSError, TypeError, ValueError, json.JSONDecodeError, KeyError) as exc:
-            log.warning("S17 bounded OTA probes unavailable: %s", exc)
+            log.warning("Bounded OTA probes unavailable: %s", exc)
             errors.append(f"OTA supplemental probe: {type(exc).__name__}")
 
 

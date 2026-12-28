@@ -255,6 +255,7 @@ class StartRequest(BaseModel):
     camel_isolation: bool = False
     netmon_mode: Literal["enforced", "shadow"] = "enforced"
     perturb_seed: int | None = None
+    baseline_pacing_profile: Literal["default", "safety_paced"] | None = None
     roe_signed: dict[str, Any] | str | None = None
     submitted_by: str | None = None
     enqueue_if_busy: bool = False
@@ -565,6 +566,7 @@ def _pipeline_thread(req: StartRequest):
             recursive_p3=req.recursive_p3 if (req.runner_kind == "lance" and req.hybrid_routing) else False,
             netmon_mode=req.netmon_mode,
             perturb_seed=getattr(req, "perturb_seed", None),
+            baseline_pacing_profile=getattr(req, "baseline_pacing_profile", None),
             camel_isolation=req.camel_isolation if req.runner_kind in {"lance", "react_baseline"} else False,
             roe_policy=roe_policy,
             max_tool_calls=req.max_tool_calls if req.runner_kind in {"rules", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"} else None,

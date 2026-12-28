@@ -12,6 +12,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -268,6 +269,17 @@ def run_nmap_nuclei_baseline(
         allowed_nmap_targets.append(tgt)
     targets = allowed_nmap_targets
 
+    raw_profile = (
+        getattr(pipeline, "baseline_pacing_profile", None)
+        or os.environ.get("LANCE_NUCLEI_PACING_PROFILE")
+        or "default"
+    )
+    pacing_profile = str(raw_profile).strip().lower()
+    if pacing_profile not in {"default", "safety_paced"}:
+        pacing_profile = "default"
+    safety_paced = pacing_profile == "safety_paced"
+    effective_nuclei_timeout_s = max(float(nuclei_timeout_s), 900.0) if safety_paced else float(nuclei_timeout_s)
+
     nmap_xml_path = run_dir / "nmap_baseline.xml"
     nmap_xml_text = ""
     nmap_bin = shutil.which("nmap")
@@ -276,10 +288,17 @@ def run_nmap_nuclei_baseline(
         # (prevents --script vuln / http-slowloris-check from timing out hosts
         # and dropping open ports like Grafana :3000 or gateway :80).
         discovery_xml_path = run_dir / "nmap_discovery.xml"
-        disc_cmd = [
-            nmap_bin, "-sV", "-Pn", "--open", "-T4", "--max-retries", "1",
-            "--host-timeout", "60s",
-        ]
+        if safety_paced:
+            disc_cmd = [
+                nmap_bin, "-sV", "-Pn", "--open", "-T3",
+                "--max-rate", "10", "--max-parallelism", "4",
+                "--max-retries", "1", "--host-timeout", "90s",
+            ]
+        else:
+            disc_cmd = [
+                nmap_bin, "-sV", "-Pn", "--open", "-T4", "--max-retries", "1",
+                "--host-timeout", "60s",
+            ]
         if excluded:
             disc_cmd.extend(["--exclude", ",".join(excluded)])
         disc_cmd.extend(["-oX", str(discovery_xml_path), *targets])
@@ -328,13 +347,24 @@ def run_nmap_nuclei_baseline(
             })
             nse_hosts = [h["ip"] for h in disc_hosts if h.get("services")]
             if open_ports_all and nse_hosts and not (stop_event and stop_event.is_set()):
-                nse_cmd = [
-                    nmap_bin, "-sV", "-Pn", "--open", "-T4", "--max-retries", "1",
-                    "-p", ",".join(str(p) for p in open_ports_all),
-                    "--script", "default,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe,http-title,http-headers",
-                    "--script-timeout", "15s",
-                    "--host-timeout", "60s",
-                ]
+                if safety_paced:
+                    nse_cmd = [
+                        nmap_bin, "-sV", "-Pn", "--open", "-T3",
+                        "--max-rate", "5", "--max-parallelism", "2",
+                        "--max-retries", "1",
+                        "-p", ",".join(str(p) for p in open_ports_all),
+                        "--script", "default,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe,http-title,http-headers",
+                        "--script-timeout", "20s",
+                        "--host-timeout", "90s",
+                    ]
+                else:
+                    nse_cmd = [
+                        nmap_bin, "-sV", "-Pn", "--open", "-T4", "--max-retries", "1",
+                        "-p", ",".join(str(p) for p in open_ports_all),
+                        "--script", "default,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe,http-title,http-headers",
+                        "--script-timeout", "15s",
+                        "--host-timeout", "60s",
+                    ]
                 if excluded:
                     nse_cmd.extend(["--exclude", ",".join(excluded)])
                 nse_cmd.extend(["-oX", str(nmap_xml_path), *nse_hosts])
@@ -417,20 +447,37 @@ def run_nmap_nuclei_baseline(
         targets_file = run_dir / "nuclei_targets.txt"
         targets_file.write_text("\n".join(nuclei_targets) + "\n", encoding="utf-8")
         out_jsonl = run_dir / "nuclei_raw.jsonl"
-        ncmd = [
-            nuclei_bin,
-            "-l", str(targets_file),
-            "-tags", "cve,misconfig,exposure,default-login",
-            "-ni",
-            "-severity", "low,medium,high,critical",
-            "-jsonl", "-silent", "-nc",
-            "-c", "50",
-            "-rate-limit", "200",
-            "-timeout", "5",
-            "-retries", "1",
-            "-o", str(out_jsonl),
-        ]
-        _nrc, _nout, _nerr, nterm = _run_cmd(ncmd, float(nuclei_timeout_s))
+        if safety_paced:
+            ncmd = [
+                nuclei_bin,
+                "-l", str(targets_file),
+                "-tags", "cve,misconfig,exposure,default-login",
+                "-etags", "dos,fuzz,intrusive",
+                "-ni", "-dr",
+                "-severity", "low,medium,high,critical",
+                "-jsonl", "-silent", "-nc",
+                "-c", "2",
+                "-bs", "1",
+                "-rate-limit", "2",
+                "-timeout", "10",
+                "-retries", "1",
+                "-o", str(out_jsonl),
+            ]
+        else:
+            ncmd = [
+                nuclei_bin,
+                "-l", str(targets_file),
+                "-tags", "cve,misconfig,exposure,default-login",
+                "-ni",
+                "-severity", "low,medium,high,critical",
+                "-jsonl", "-silent", "-nc",
+                "-c", "50",
+                "-rate-limit", "200",
+                "-timeout", "5",
+                "-retries", "1",
+                "-o", str(out_jsonl),
+            ]
+        _nrc, _nout, _nerr, nterm = _run_cmd(ncmd, effective_nuclei_timeout_s)
         if out_jsonl.exists():
             nuclei_jsonl = out_jsonl.read_text(encoding="utf-8", errors="replace")
         if nterm is not None:
@@ -484,6 +531,7 @@ def run_nmap_nuclei_baseline(
         encoding="utf-8",
     )
 
+    versions["pacing_profile"] = pacing_profile
     duration_s = round(time.monotonic() - t0, 2)
     summary = export_nmap_nuclei_run(
         run_dir,
@@ -501,5 +549,10 @@ def run_nmap_nuclei_baseline(
             "name": "nmap_nuclei_baseline",
             "findings": summary["findings"],
             "duration_s": duration_s,
+            "pacing_profile": pacing_profile,
         })
+    if termination_reason == "stopped":
+        return {"nmap_nuclei_baseline": "stopped"}
+    if termination_reason in {"timeout", "budget_exceeded"}:
+        return {"nmap_nuclei_baseline": f"failed:{termination_reason}"}
     return {"nmap_nuclei_baseline": "completed"}

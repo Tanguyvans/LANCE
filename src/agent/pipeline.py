@@ -112,6 +112,7 @@ class Pipeline(
         recursive_p3: bool = False,  # Opt-in Option A bounded recursive P4 Wave 0 -> P3b -> P4 Wave 1 loop.
         netmon_mode: str | None = None,  # Explicit L7/UDP netmon mode ("enforced" | "shadow") for P1/P4.
         perturb_seed: int | None = None,  # Optional P2 anti-memorization perturbation seed (AM-1..AM-5).
+        baseline_pacing_profile: str | None = None,  # External scanner pacing ("default" | "safety_paced").
         roe_policy: dict | None = None,  # Verified Ed25519 signed RoE policy from src.agent.roe.verify_roe()
         camel_isolation: bool = False,  # Opt-in Dual-LLM / CaMeL provenance isolation for untrusted outputs
         quarantined_llm=None,  # Optional tool-less Q-LLM callable(system, user) -> str
@@ -145,6 +146,9 @@ class Pipeline(
         self.recursive_p3 = bool(recursive_p3) and self.hybrid_routing
         self.netmon_mode = str(netmon_mode).strip().lower() if netmon_mode else None
         self.perturb_seed = int(perturb_seed) if perturb_seed is not None else None
+        self.baseline_pacing_profile = (
+            str(baseline_pacing_profile).strip().lower() if baseline_pacing_profile else None
+        )
         self.experiment_scope = experiment_scope
         self.max_duration_s = max_duration_s
         self.comparison_unlimited = comparison_unlimited
@@ -298,6 +302,21 @@ class Pipeline(
 
         if is_netmon_enabled():
             self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=self.run_id)
+
+    def _effective_netmon_metadata(self) -> dict[str, Any]:
+        """Truthful NetMon mode accounting across ALL arms (including Rules)."""
+        requested_netmon = getattr(self, "netmon_mode", None)
+        netmon_active = getattr(self, "netmon_session", None) is not None
+        effective_netmon = (
+            (requested_netmon or (os.environ.get("LANCE_NETMON_MODE") or "enforced").strip().lower())
+            if netmon_active
+            else "disabled"
+        )
+        return {
+            "requested_netmon_mode": requested_netmon,
+            "effective_netmon_mode": effective_netmon,
+            "netmon_mode": effective_netmon,
+        }
 
     @serialized_lab
     @graph_bound
@@ -853,6 +872,9 @@ class Pipeline(
             })
             if self.comparison_unlimited:
                 run_meta["comparison_unlimited"] = True
+        run_meta.update(self._effective_netmon_metadata())
+        if getattr(self, "baseline_pacing_profile", None) is not None:
+            run_meta["baseline_pacing_profile"] = self.baseline_pacing_profile
         if self.rules_scenario_audit:
             from src.agent.audit_experiment import RULES_VERSION
             run_meta.update({"runner_kind": "rules", "decision_policy": "rules",
@@ -863,8 +885,6 @@ class Pipeline(
             hybrid_active = is_hybrid_enabled(self.decision_policy, hybrid_routing=self.hybrid_routing)
             run_meta["hybrid_routing"] = hybrid_active
             run_meta["recursive_p3"] = bool(getattr(self, "recursive_p3", False))
-            if getattr(self, "netmon_mode", None) is not None:
-                run_meta["netmon_mode"] = self.netmon_mode
             if getattr(self, "perturb_seed", None) is not None:
                 run_meta["perturb_seed"] = self.perturb_seed
             if self.decision_policy == "rules":

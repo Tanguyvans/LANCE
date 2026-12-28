@@ -270,10 +270,9 @@ def add_pki_candidates(context: AggregationContext, registry: CandidateRegistry)
         observations = list(devices.values())
         if len(observations) < 2:
             continue
-        clone = next(
-            (item for item in observations if str(item["id"]).endswith("device-b")),
-            observations[-1],
-        )
+        ordered = sorted(observations, key=lambda item: (str(item.get("ip") or ""), str(item.get("id") or "")))
+        clone = ordered[-1]
+        peer_ids = [str(item.get("id") or item.get("ip") or "") for item in ordered]
         registry.add([{
             "device_id": clone["id"],
             "device_ip": clone["ip"],
@@ -283,8 +282,8 @@ def add_pki_candidates(context: AggregationContext, registry: CandidateRegistry)
             "port": int(clone.get("port") or 8080),
             "protocol": "tcp",
             "endpoint": str(clone.get("endpoint") or "/identity/fingerprint"),
-            "details": "Device identity public-key fingerprint is identical to another device; cloned key material is confirmed",
-            "evidence": f"/identity/fingerprint returned the same SHA-256 value {fingerprint} for {len(observations)} devices",
+            "details": "Device identity public-key fingerprint is identical across multiple devices; shared key material observed",
+            "evidence": f"/identity/fingerprint returned the same SHA-256 value {fingerprint} for {len(observations)} devices ({', '.join(peer_ids)})",
             "status": "confirmed", "exploitation_status": "confirmed",
             "suggested_tools": ["http_request"],
         }], "03_scans/cross_device_pki.json", "scanner_full")

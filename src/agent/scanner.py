@@ -2670,8 +2670,8 @@ def _extract_ot_protocol_findings(
             return [_make_finding(
                 device, "weak_cipher", "HIGH", "opcua", 4840,
                 "OPC UA endpoint advertises SecurityPolicy None with no signing or encryption",
-                "GET /protocol returned security_policy=None",
-                status="confirmed", endpoint="/protocol",
+                "HTTP metadata endpoint /protocol returned security_policy=None for OPC UA service",
+                status="confirmed", endpoint="",
                 technique="Require a signed and encrypted OPC UA security policy",
                 tools=["http_request"],
             )]

@@ -725,14 +725,35 @@ def try_credential(ip: str, service: str, user: str, password: str, port: int | 
         # The shell program is constant. Credentials are positional data,
         # never interpolated into executable source (including quotes/$()/`).
         cmd = ["bash", "-c",
-               '(printf "%s\\n" "$1"; sleep 0.5; printf "%s\\n" "$2"; '
+               '(sleep 0.4; printf "%s\\n" "$1"; sleep 0.5; printf "%s\\n" "$2"; '
                'sleep 1; printf "%s\\n" id) | nc -w 5 "$3" "$4" 2>/dev/null',
                "lance-telnet-credential", user, password, ip, str(p)]
         result = _run(cmd, timeout=12)
         stdout = result["stdout"]
-        success = result["return_code"] == 0 and bool(re.search(r"\buid=\d+\b", stdout))
-        return json.dumps({"success": success, "authenticated": success, "service": "telnet", "port": p,
-                           "stdout": stdout[:300]})
+        shell_reached = result["return_code"] == 0 and bool(re.search(r"\buid=\d+\b", stdout))
+        # Credential-specific attribution requires an observed authentication boundary
+        # (login/username/password prompt); a passwordless shell is unauthenticated access
+        # (no_auth), not verified credential authentication.
+        auth_prompt_seen = bool(re.search(r"(?i)(?:login|user(?:name)?|password)\s*:", stdout))
+        if shell_reached and not auth_prompt_seen:
+            return json.dumps({
+                "success": False,
+                "authenticated": False,
+                "auth_required": False,
+                "anonymous_access": True,
+                "service": "telnet",
+                "port": p,
+                "stdout": stdout[:300],
+            })
+        success = shell_reached and auth_prompt_seen
+        return json.dumps({
+            "success": success,
+            "authenticated": success,
+            "auth_required": auth_prompt_seen,
+            "service": "telnet",
+            "port": p,
+            "stdout": stdout[:300],
+        })
 
     if service == "redis":
         p = port or 6379

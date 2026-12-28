@@ -474,8 +474,20 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
             "excerpt": val[:120],
         })
 
-    # 2. Signed OTA firmware manifests / versions (full payload stored, compact excerpt for prompt)
-    if "signature" in text.lower() and any(k in text.lower() for k in ("firmware", "version", "artifacts")):
+    # 2. Signed OTA firmware manifests / versions (structural discrimination so pure
+    # X.509 certificate dumps with "Version: 3" + "Signature Algorithm:" are never
+    # misclassified as OTA firmware manifests, while genuine manifests including those
+    # embedding certificates remain preserved).
+    text_lower = text.lower()
+    is_pure_x509_cert = (
+        ("-----begin certificate-----" in text_lower or "signature algorithm:" in text_lower or "subject public key info" in text_lower)
+        and not any(k in text_lower for k in ('"firmware"', '"artifacts"', '"payload"', "firmware_url", "ota_manifest"))
+    )
+    if (
+        not is_pure_x509_cert
+        and "signature" in text_lower
+        and any(k in text_lower for k in ("firmware", "version", "artifacts"))
+    ):
         full_manifest = text.strip()
         found.append({
             "artifact_ref": _make_artifact_ref("ota_manifest", full_manifest),

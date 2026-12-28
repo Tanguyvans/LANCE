@@ -455,30 +455,41 @@ def _synthesize_recon_evidence(
     vulns: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Build 02_recon_evidence.json so pre-teardown OOB target_health.json captures all entry hosts."""
-    hosts_map: dict[str, dict[int, str]] = {}
+    hosts_map: dict[str, dict[tuple[int, str], str]] = {}
     rc = getattr(pipeline, "run_context", None)
     graph = getattr(rc, "graph", None) if rc is not None else None
     topo = (getattr(graph, "scenario_topology", None) or {}) if graph is not None else {}
+    raw_subnet = (
+        getattr(pipeline, "target_network", None)
+        or (getattr(pipeline, "context", None) or {}).get("target_subnet")
+        or "192.168.100.0/24"
+    )
+    try:
+        allowed_net = ipaddress.ip_network(str(raw_subnet).strip(), strict=False)
+    except ValueError:
+        allowed_net = ipaddress.ip_network("192.168.100.0/24")
     for node in topo.get("nodes", []) if isinstance(topo, dict) else []:
         ip = str(node.get("ip") or "").strip()
         if not ip:
             continue
         try:
-            if ipaddress.ip_address(ip) not in ipaddress.ip_network("192.168.100.0/24"):
+            if ipaddress.ip_address(ip) not in allowed_net:
                 continue
         except ValueError:
             continue
         hosts_map.setdefault(ip, {})
         for svc in node.get("services") or []:
             if isinstance(svc, dict) and svc.get("port"):
-                hosts_map[ip][int(svc["port"])] = str(svc.get("name") or svc.get("service") or "tcp")
+                proto = str(svc.get("protocol") or "tcp").strip().lower() or "tcp"
+                hosts_map[ip][(int(svc["port"]), proto)] = str(svc.get("name") or svc.get("service") or proto)
     for v in vulns:
         ip = str(v.get("device_ip") or "").strip()
         port = int(v.get("port") or 0)
         if ip and ip != "unknown":
             hosts_map.setdefault(ip, {})
             if port > 0:
-                hosts_map[ip][port] = str(v.get("service") or "tcp")
+                proto = str(v.get("protocol") or "tcp").strip().lower() or "tcp"
+                hosts_map[ip][(port, proto)] = str(v.get("service") or proto)
     for r in tool_records:
         if r.get("ok") is not True:
             continue
@@ -491,7 +502,10 @@ def _synthesize_recon_evidence(
     hosts = [
         {
             "ip": ip,
-            "services": [{"port": p, "service": svc, "protocol": "tcp", "state": "open"} for p, svc in sorted(ports.items())],
+            "services": [
+                {"port": p, "service": svc, "protocol": proto, "state": "open"}
+                for (p, proto), svc in sorted(ports.items())
+            ],
         }
         for ip, ports in sorted(hosts_map.items())
     ]
