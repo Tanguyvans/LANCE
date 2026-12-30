@@ -1,0 +1,306 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{float}
+
+\definecolor{accent}{RGB}{15, 76, 129}
+\definecolor{okgreen}{RGB}{16, 122, 74}
+\definecolor{warnamber}{RGB}{180, 95, 6}
+\definecolor{badred}{RGB}{178, 34, 34}
+\definecolor{softgray}{RGB}{244, 246, 249}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=accent,
+  citecolor=accent,
+  urlcolor=accent,
+  pdftitle={LANCE O3-FREEZE-v1 Confirmatory Analysis, 10-Agent Council Audit, SOTA Comparison, and Publication Readiness Review},
+  pdfauthor={LANCE Research Team (UMONS)}
+}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+
+\title{\textbf{Confirmatory Analysis of \texttt{O3-FREEZE-v1}, Ten-Agent Program-Committee Audit, SOTA Positioning, and Publication Readiness Review}\\[0.4em]
+\large Evaluating Hybrid Neuro-Symbolic Security Auditing on \texttt{IoTChainBench v3.8.0} (288 Paired Runs)}
+\author{LANCE Research Team --- Universit\'e de Mons (UMONS)\\[0.3em]
+\small Frozen Code Tag: \texttt{o3-freeze-v1} (\texttt{8097505} / \texttt{9c30507}) \quad|\quad Status: \textbf{Active}\\
+\small Wave 1 Complete (288/288) \quad|\quad Wave 2 Local L40 (6/48) \quad|\quad Revised: 2026-12-30 10:05 (UTC+01:00)}
+\date{}
+
+\begin{document}
+\sloppy
+\maketitle
+
+\begin{abstract}
+We present the complete confirmatory analysis and ten-agent independent peer review (5 Gemini Neon forensic auditors + 5 Astra/Codex program-committee reviewers) of \texttt{O3-FREEZE-v1}, a SHA-256 frozen, prospectively preregistered 288-run evaluation of \texttt{LANCE v4.17} across all 24 \texttt{test-public} scenarios of \texttt{IoTChainBench v3.8.0} (23 positive-ground-truth scenarios $P_+$ and 1 zero-ground-truth hardened control $P_0 = \text{S46}$). Executed across three independent Proxmox hosts with 100\% within-host pairing, Latin-counterbalanced arm ordering, fresh LXC resets, and strict Intention-to-Treat (ITT) scoring under \texttt{strict-v3.2} verification contracts (\texttt{openrouter/thinkingmachines/inkling-2-mini}, total API spend \$20.46), \texttt{LANCE Hybrid} passes both preregistered co-primary gates (Gate~1 and Gate~2) with 100\% Leave-One-Scenario-Out (LOSO) stability: it achieves \textbf{0.448 macro operational verified F1} versus \textbf{0.430} for \texttt{Full LLM} (non-inferiority $+0.0181$, 95\% $t$-CI $[-0.0210, +0.0572]$, 50k BCa $[-0.0229, +0.0505]$, $p=0.00078$ against margin $-0.05$, passing even at $-0.025$) while reducing pooled token consumption by \textbf{66.81\%} (geometric ratio $0.3658$, i.e., \textbf{63.42\%} geometric reduction on $P_+$, $p=0.00034$), cutting average run cost $3.0\times$ (\$0.062 vs.\ \$0.181) and wall-clock time $1.39\times$ ($15.4$ vs.\ $21.4$\,min; and $2.15\times$ on early local L40 Wave~2 runs). Against deterministic \texttt{Rules}, \texttt{Hybrid} delivers $+0.2875$ vF1 on the frozen L2+L3 subset ($p=0.00429$, LOSO $1.00$), $+0.2646$ on protocol-defined L2--L4 ($p=0.00114$), and $+0.2063$ raw (non-ZVS-penalized) vF1 across all 23 $P_+$ scenarios ($p=0.00411$). Crucially, our ten-agent forensic audit uncovered \textbf{three baseline harness defects} (non-execution of \texttt{nmap\_nuclei\_paced} due to a 10\,pkt/s $\times$ 1,000-port $>90$\,s Pass-1 timeout; 25/26 \texttt{ReAct} and 5/5 \texttt{Rules} ZVS failures caused by isolated-VLAN/UDP probe leaks in \texttt{target\_health.py} and \texttt{react\_agent.py}) and \textbf{three general pipeline defects} behind the four zero-vF1 scenarios (\texttt{S23, S28, S42, S48}) and low real-CVE score (\texttt{S47}, $0.111$ vs.\ \texttt{ReAct} $0.286$: an SSH-only \texttt{product\_tokens} filter purging Grafana/Apache CVEs, TCP-only port admission purging live UDP discoveries, and rigid \texttt{PATH\_MISMATCH} verification). We synthesize the council's unvarnished publishability verdict (\textbf{Weak Accept, 40--60\% at Core~A venues such as ACSAC/RAID/IEEE TDSC} after reconciling artifacts and finishing Wave~2; \textbf{Weak Reject, 5--15\% at Top-4 Core~A* USENIX/NDSS/CCS/S\&P} today) and provide an actionable post-freeze roadmap to close every remaining gap.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction and Scope}
+\label{sec:intro}
+
+Autonomous penetration testing and security auditing agents powered by Large Language Models (LLMs) have progressed rapidly between 2024 and 2026 across CTF benchmarks, single-host web vulnerability suites, and emulated IT enterprise networks. Yet auditing \emph{authorized IoT, Operational Technology (OT), and clinical IoMT} infrastructures introduces four coupled engineering constraints rarely evaluated jointly: (i)~\textbf{operational safety} against fragile embedded controllers and industrial protocols (\textbf{O1}), (ii)~\textbf{evidence-grounded precision} against hallucinations and false alarms on hardened controls (\textbf{O2}), (iii)~\textbf{resource-efficient orchestration} proving when selective LLM reasoning genuinely beats both deterministic scripts and unconstrained full-LLM loops (\textbf{O3}), and (iv)~\textbf{adversarial and generalization resilience} under indirect prompt injection (\textbf{O4}) and unseen/perturbed targets (\textbf{O5}).
+
+Following the project's primary directive (\texttt{objectifs/README.md}), we prioritized establishing a publication-grade proof of \textbf{O3} under verified \textbf{O1/O2} telemetry before expanding secondary fronts. This report documents the end-to-end execution of \texttt{O3-FREEZE-v1}, audits its 288 frozen runs through a ten-agent independent Program Committee council (five Gemini Neon forensic specialists + five Astra/Codex external reviewers), positions \texttt{LANCE v4.17} + \texttt{IoTChainBench v3.8.0} against the 2024--2026 state of the art, and provides an unvarnished publishability assessment distinguishing \emph{established facts}, \emph{forensic defects}, \emph{permitted claims}, and \emph{forbidden claims}.
+
+\section{Experimental Procedure and Preregistration (\texttt{O3-FREEZE-v1})}
+\label{sec:method}
+
+\subsection{Pre-Freeze Integrity Sprint and Gate Validation (\texttt{dev-public})}
+Prior to touching \texttt{test-public}, we audited the pipeline and executed four atomic pre-freeze integrity commits (\texttt{6804175} $\to$ \texttt{300d72a} $\to$ \texttt{bd386c9} $\to$ \texttt{8097505}), verified by 5,078 CI tests (\texttt{Benchmark integrity}, 100\% green) and a 24-run live \texttt{dev-public} gate (\texttt{S9, S14, S16, S17, S19, S31}):
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Zero scenario hooks}: removed hardcoded device-ID checks (\texttt{device-a}, \texttt{device-b}, \texttt{s17-device-a}) in \texttt{aggregation\_loading.py} and \texttt{supplemental.py} in favor of deterministic IP-sorted selection.
+  \item \textbf{Anti-inflation proof guards}: rejected bare OPC-UA \texttt{HEL$\to$ACK} and bare BACnet \texttt{Who-Is$\to$I-Am} as auth/write proofs; demoted zero-message MQTT v5.0 \texttt{SUBACK} from Level-3 \texttt{direct\_extracted\_impact} to Level-2 \texttt{protocol\_policy\_proof}; separated HTTP provenance from OPC-UA endpoints; excluded pure X.509 certificates from \texttt{ota\_manifest} classification; required an observed auth prompt for Telnet credential attribution.
+  \item \textbf{Truthful telemetry \& arm-neutral reliability}: recorded \texttt{requested\_netmon\_mode} vs.\ \texttt{effective\_netmon\_mode} (explicitly \texttt{"disabled"} whenever \texttt{LANCE\_NETMON\_ENABLED != 1}); added a shared Phase~2 deterministic gap-fill pass (identical for \texttt{Hybrid} and \texttt{Full}) and preserved completed Phase~6 report sections (\texttt{finish\_reason="stop"}) within the global phase budget.
+  \item \textbf{Toolchain parity}: replicated bit-for-bit identical \texttt{nuclei v3.11.1} (\texttt{sha256: c49588140f...}) and templates across all three Proxmox hosts (\texttt{nato-master:8502}, \texttt{lance-bravo:8504}, \texttt{lance-charlie:8504}).
+\end{itemize}
+
+\subsection{Frozen Protocol, Exposure Register, and Within-Host Format~E Design}
+Before launching any \texttt{test-public} run, we tagged \texttt{o3-freeze-v1} at commit \texttt{8097505d292d9e57f18934d980e21c9c65c293d2} and committed the preregistration dossier (\texttt{9c30507}, \texttt{research/2026-12-28\_2205\_o3\_confirmatory\_preregistration/}) locking the SHA-256 digests of 19 critical pipeline, evaluator (\texttt{strict-v3.2}), contract (\texttt{matching\_contracts.yaml}, \texttt{known\_incidental\_manifest.yaml}), and statistical analyzer (\texttt{scripts/analyze\_o3\_confirmatory.py}) files. Post-campaign verification confirmed \textbf{19/19 exact SHA-256 matches} (zero code drift). Scenario stratification used exclusively public metadata in \texttt{benchmarks/catalog.yaml} without inspecting \texttt{benchmarks/ground\_truth/test/*.yaml}.
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Exposure disclosure}: Because prior studies (\texttt{2026-12-12}, \texttt{2026-12-15}) touched \texttt{S20--S29} and \texttt{S34--S37} (14/24 scenarios), the campaign is framed as a \emph{prospectively frozen public-benchmark confirmatory replication} with an explicit exposure register separating \textbf{14 historically exposed} scenarios from \textbf{10 historically unexposed} scenarios (\texttt{S40--S49}: 9 $P_+$ + 1 zero-GT $P_0 = \text{S46}$). \texttt{test-public} contains 3~L0, 3~L2, 13~L3, 5~L4, and \textbf{0~L1} scenarios.
+  \item \textbf{Wave~1 (288 API runs, completed)}: All 24 scenarios stratified 8/host across three independent Proxmox hypervisors (\texttt{nato-master}: S20, S21, S22, S26, S34, S40, S42, S45; \texttt{lance-bravo}: S23, S24, S27, S29, S35, S37, S41, S48; \texttt{lance-charlie}: S25, S28, S36, S43, S44, S46, S47, S49). All 12 runs of a scenario executed on the \textbf{same host} (100\% within-host pairing): \texttt{hybrid} $\times 3$, \texttt{full} $\times 3$, \texttt{react} $\times 3$ (Latin-counterbalanced permutations, \nolinkurl{openrouter/thinkingmachines/inkling-2-mini}), plus \texttt{rules} $\times 1$, \texttt{nmap\_nuclei\_paced} $\times 1$, and \texttt{nmap\_nuclei} (default) $\times 1$, with \texttt{auto\_teardown=True} fresh LXC reset per run. Total API spend: \textbf{\$20.46}.
+  \item \textbf{Administrative interruption}: After 127 valid runs, the OpenRouter key hit its pre-existing \$50 cumulative cap, causing 26 pre-LLM HTTP~403 failures (\texttt{Key limit exceeded}, zero tokens consumed). All 26 entries were preserved in \texttt{ledger\_key\_limit\_paused.jsonl} and replayed after raising the key limit; every substantive failure, block, stop, or partial run across all arms was retained intact under strict ITT.
+  \item \textbf{Wave~2 (48 sovereign local L40 runs, in progress: 6/48 completed)}: Four stratified scenarios (\texttt{S22, S34, S40, S42}, all within-host paired on \texttt{nato-master:8502}) $\times 3$ replicates $\times$ \{\texttt{hybrid}, \texttt{full}\} on \texttt{ollama-umons/inkling-2-mini:latest} (API-vs-local parity) and \texttt{ollama-umons/qwen3.8:27b} (cross-family robustness).
+  \item \textbf{Endpoint \& Gatekeeping}: Operational ITT \texttt{verified\_f1} awards confirmed vF1 iff \texttt{status $\in$ \{completed, done\}} $\land$ \texttt{zvs\_status == PASS}, else $0.0$. Inference operates on scenario-level means ($N=23$ $P_+$, preventing pseudoreplication) using one-sided $\alpha=0.025$ paired Student-$t$ tests, 50,000-draw BCa cluster bootstrap, LOSO stability, and fixed-sequence gatekeeping: \textbf{Gate~1} (\texttt{H3b} NI $>-0.05$ $\land$ \texttt{H3c} $\ge 50\%$ token savings) $\to$ \textbf{Gate~2} (\texttt{H3a} \texttt{Hybrid $>$ Rules} on complex tiers) $\to$ \textbf{Gate~3} (\texttt{H3b'} strict \texttt{Hybrid $>$ Full}) $\to$ \textbf{Gate~4} (\texttt{H3d.1} vs.\ \texttt{ReAct}, \texttt{H3d.2} vs.\ \texttt{Nmap+Nuclei paced}, Holm-adjusted).
+\end{itemize}
+
+\section{Complete Experimental Results and Reconciliations}
+\label{sec:results}
+
+\subsection{Six-Arm Comparison Across All 288 Wave~1 Runs}
+
+\begin{table}[H]
+\centering
+\caption{Aggregate performance, resource consumption, completion, and safety across all 288 frozen runs of \texttt{O3-FREEZE-v1} (\texttt{openrouter/thinkingmachines/inkling-2-mini}, strict ITT operational \texttt{vF1} on 23 $P_+$ scenarios, plus raw non-ZVS-penalized \texttt{vF1} sensitivity).}
+\label{tab:six_arm}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccccccc}
+\toprule
+\textbf{Arm} & \textbf{ITT vF1} & \textbf{Raw vF1} & \textbf{L2--L4} & \textbf{L3} & \textbf{L4} & \textbf{Unexp} & \textbf{Exp} & \textbf{Tok} & \textbf{Dur} & \textbf{Cost} & \textbf{Done} & \textbf{ZVS PASS} \\
+ & \scriptsize(23 $P_+$) & \scriptsize(23 $P_+$) & \scriptsize(21) & \scriptsize(13) & \scriptsize(5) & \scriptsize(9) & \scriptsize(14) & \scriptsize(avg) & \scriptsize(min) & \scriptsize(USD) & \scriptsize(all 24) & \scriptsize(all 24) \\
+\midrule
+\texttt{nmap\_nuclei} (def) & 0.000 & 0.008 & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 & 0.00M & 11.1 & \$0.000 & 0/24 (0\%) & 13/24 (54.2\%) \\
+\texttt{nmap\_nuclei\_paced}* & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 & 0.00M & 7.1 & \$0.000 & 24/24 (100\%) & 19/24 (79.2\%) \\
+\texttt{react} (40-tool) & 0.064 & 0.064 & 0.062 & 0.084 & 0.040 & 0.125 & 0.025 & 1.08M & 10.8 & \$0.042 & 71/72 (98.6\%) & 46/72 (63.9\%)$^\dagger$ \\
+\texttt{rules} (LANCE) & 0.207 & 0.242 & 0.189 & 0.305 & 0.000 & 0.200 & 0.212 & 0.00M & 8.3 & \$0.000 & 19/24 (79.2\%) & 19/24 (79.2\%)$^\dagger$ \\
+\texttt{full} (LANCE LLM) & 0.430 & 0.430 & 0.443 & 0.610 & \textbf{0.195} & 0.293 & 0.518 & 4.39M & 21.4 & \$0.181 & 69/72 (95.8\%) & 71/72 (98.6\%) \\
+\rowcolor{softgray}
+\textbf{\texttt{hybrid} (LANCE)} & \textbf{0.448} & \textbf{0.448} & \textbf{0.453} & \textbf{0.628} & 0.191 & \textbf{0.319} & \textbf{0.531} & \textbf{1.46M} & \textbf{15.4} & \textbf{\$0.062} & \textbf{72/72 (100\%)} & \textbf{72/72 (100\%)} \\
+\bottomrule
+\end{tabular}%
+}\\[0.3em]
+\scriptsize *Invalidated comparator: Pass-1 Nmap timed out on 100\% of hosts (0 Nuclei executions; Section~\ref{sec:forensics}). $^\dagger$Contains 25/26 (\texttt{react}) and 5/5 (\texttt{rules}) harness-induced ZVS false failures (Section~\ref{sec:forensics}). All six arms recorded 0 unblocked OT ceiling violations.
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_pareto_vf1_tokens.pdf}
+\caption{Quality vs.\ token consumption Pareto frontier across all six arms (a) and stratified verified F1 across complexity tiers (\texttt{L0--L4}) and historical exposure splits (b). \texttt{Hybrid} dominates \texttt{Full} in resource efficiency ($-66.8\%$ pooled tokens, $3.0\times$ lower cost) while slightly exceeding its verified F1 on L0, L3, exposed, and unexposed subsets.}
+\label{fig:pareto}
+\end{figure}
+
+\subsection{Confirmatory Gatekeeping, Deviations Table, and Reconciliations}
+
+Our audit identified two minor pre-execution discrepancies between the prose \texttt{protocol.md} and the SHA-256 frozen script \texttt{scripts/analyze\_o3\_confirmatory.py}, which we disclose transparently alongside both exact estimands (Table~\ref{tab:hypotheses}):
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{\texttt{H3a} tier scope}: \texttt{protocol.md} specified $P_+ \cap \{\text{L2, L3, L4}\}$ ($n=21$), whereas the frozen script hardcoded \texttt{DEFAULT\_COMPLEX\_TIERS = \{"L2", "L3"\}} ($n=16$). Both definitions pass strongly with LOSO~$=1.00$ ($p=0.00429$ frozen vs.\ $p=0.00114$ protocol-aligned).
+  \item \textbf{\texttt{H3c} token estimand}: \texttt{protocol.md} specified the paired geometric log-ratio $\mathbb{E}[\ln(T_H/T_F)] < \ln(0.50)$ on $P_+$ ($n=23$), whereas the frozen script tested the arithmetic contrast $\mathbb{E}[T_H - 0.5\,T_F] < 0$ across all 24 scenarios ($1.457\text{M} - 0.5 \times 4.389\text{M} = -737{,}860$ tokens, exact to the last digit; pooled reduction $66.81\%$, $p=0.00188$, LOSO~$=1.00$). Computing the exact \texttt{protocol.md} geometric log-ratio confirms a \textbf{63.42\% geometric reduction} on $P_+$ (ratio $0.3658$, 95\% CI $[0.3106, 0.4309] < 0.50$, $p=0.000336$, LOSO~$=1.00$) and \textbf{63.78\%} on all 24 ($p=0.000160$).
+  \item \textbf{Metric reconciliations}: (a)~On \texttt{S24}, \texttt{Hybrid} achieved $\text{vF1}=1.000$ with $3.0/3$ vTP and $1.0$ raw \texttt{vFP} because \texttt{strict-v3.2} excludes manifest-registered incidentals (\texttt{known\_incidental\_manifest.yaml}) from precision penalties (\texttt{actionable\_false\_positives}$=0$); (b)~On \texttt{S46}, \texttt{ReAct} emitted $7, 8, 3$ pre-dedup \texttt{fp\_true} claims across 8 hosts ($\text{mean}=0.75$ aFP/host in our scenario table), whereas \texttt{analyze\_o3\_confirmatory.py} had an internal denominator discrepancy reporting $1.00$ alongside $0.167$ post-dedup raw FP/host---reconciled here and flagged for cleanup in v2.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Confirmatory gatekeeping outcomes (FWER $\le 0.025$, 50,000-draw BCa bootstrap, seed \texttt{20261228}) and protocol-aligned / raw-vF1 sensitivity checks.}
+\label{tab:hypotheses}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccl}
+\toprule
+\textbf{Gate / Test} & \textbf{Scope} & \textbf{Est.} & \textbf{95\% $t$-CI} & \textbf{95\% BCa} & \textbf{$p$ (1-sid.)} & \textbf{W/T/L} & \textbf{LOSO} & \textbf{Verdict} \\
+\midrule
+\textbf{G1: H3b} (NI $-0.05$) & $P_+$ ($n=23$) & $+0.0181$ & $[-0.021, +0.057]$ & $[-0.023, +0.051]$ & $0.00078$ & 11/8/4 & 1.00 & \textcolor{okgreen}{\textbf{PASS}} (even $-0.025$) \\
+\textbf{G1: H3c} (frozen lin.) & All ($n=24$) & $-66.81\%$ & $[-1.21\text{M}, -0.26\text{M}]$ & $[-1.34\text{M}, -0.40\text{M}]$ & $0.00188$ & 19/0/5* & 1.00 & \textcolor{okgreen}{\textbf{PASS}} \\
+\emph{G1: H3c (proto log)} & $P_+$ ($n=23$) & $-63.42\%$ & $[0.311, 0.431]$ ratio & --- & $0.00034$ & 23/0/0$^\dagger$ & 1.00 & \textcolor{okgreen}{\textbf{PASS}} (reconciled) \\
+\textbf{G2: H3a} (frozen) & L2+L3 ($16$) & $+0.2875$ & $[+0.085, +0.490]$ & $[+0.130, +0.497]$ & $0.00429$ & 8/5/3 & 1.00 & \textcolor{okgreen}{\textbf{PASS}} \\
+\emph{G2: H3a (proto)} & L2--L4 ($21$) & $+0.2646$ & $[+0.107, +0.423]$ & $[+0.139, +0.432]$ & $0.00114$ & 11/7/3 & 1.00 & \textcolor{okgreen}{\textbf{PASS}} (sens.) \\
+\emph{G2: H3a (raw vF1)} & $P_+$ ($n=23$) & $+0.2063$ & $[+0.059, +0.354]$ & $[+0.059, +0.354]$ & $0.00411$ & 9/8/6 & 1.00 & \textcolor{okgreen}{\textbf{PASS}} (no ZVS bug) \\
+\textbf{G3: H3b'} (Sup.\ Full) & $P_+$ ($n=23$) & $+0.0181$ & $[-0.021, +0.057]$ & $[-0.024, +0.050]$ & $0.17370$ & 11/8/4 & 0.04 & \textcolor{warnamber}{\textbf{STOP}} (expected) \\
+G4: H3d.1 (vs ReAct) & $P_+$ ($n=23$) & $+0.3837$ & $[+0.240, +0.528]$ & $[+0.259, +0.525]$ & $7.4\times 10^{-6}$ & 18/4/1 & 1.00 & Exploratory (G3 stop) \\
+G4: H3d.2 (Nuclei pac.) & $P_+$ ($n=23$) & $+0.4481$ & $[+0.312, +0.585]$ & $[+0.324, +0.577]$ & $3.9\times 10^{-7}$ & 19/4/0 & 1.00 & \textcolor{badred}{\textbf{Invalid}} (timeout) \\
+\midrule
+Sub: Unexp H vs F & S40--49 ($9$) & $+0.0258$ & $[-0.030, +0.081]$ & $[-0.004, +0.099]$ & $0.00686$ & 5/2/2 & 1.00 & \textcolor{okgreen}{\textbf{NI PASS}} \\
+Sub: Unexp H vs R & S40--49 ($9$) & $+0.1190$ & $[-0.030, +0.268]$ & $[+0.030, +0.291]$ & $0.05150$ & 4/3/2 & 0.00 & \textcolor{warnamber}{\textbf{Inconclusive}} ($t$-test) \\
+Sub: Exp H vs R & S20--37 ($14$) & $+0.3191$ & $[+0.091, +0.547]$ & $[+0.136, +0.533]$ & $0.00486$ & 7/5/2 & 1.00 & \textcolor{okgreen}{\textbf{PASS}} \\
+\bottomrule
+\end{tabular}%
+}\\[0.3em]
+\scriptsize *19/24 scenarios saved $>50\%$ tokens; all 24/24 saved tokens vs.\ Full ($12.3\%$--$83.2\%$). $^\dagger$All 23/23 $P_+$ scenarios had $T_H < T_F$. Note: raw (non-ZVS-penalized) \texttt{Hybrid vs ReAct} is identical ($+0.3837$, $p=7.4\times 10^{-6}$).
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig2_paired_forest_contrasts.pdf}
+\caption{Forest plot of paired scenario-mean differences (\texttt{Hybrid} minus comparator) showing 95\% Student-$t$ CIs (solid) and 50,000-draw BCa bootstrap CIs (dashed) against the preregistered non-inferiority margin ($-0.05$), tight sensitivity margin ($-0.025$), and superiority boundary ($0.0$).}
+\label{fig:forest}
+\end{figure}
+
+\subsection{Per-Scenario Heatmap and Early Wave~2 Local L40 Signal}
+Figure~\ref{fig:heatmap} displays all 23 $P_+$ scenarios sorted by exposure and tier alongside per-scenario token reductions (positive on 24/24 scenarios, exceeding 50\% on 19/24). On hardened zero-GT control \texttt{S46} ($P_0$, unexposed), \texttt{Hybrid} produced \textbf{0.00 actionable FP/host} ($0.222$ LOW-severity raw base-image observations/host, $-71.2\%$ tokens vs.\ \texttt{Full}'s $0.056$ aFP/host, vs.\ \texttt{ReAct}'s $0.75$ aFP/host). On the unexposed clinical IoMT scenario \texttt{S45}, \texttt{Hybrid} reached \textbf{0.762 vF1} versus \texttt{Full} ($0.556$), \texttt{Rules} ($0.500$), and \texttt{ReAct} ($0.253$).
+
+Early Wave~2 sovereign local L40 results on \texttt{nato-master} (\texttt{S22}, 6/48 runs completed, \nolinkurl{ollama-umons/inkling-2-mini:latest}) confirm strong local wall-clock acceleration: \texttt{Hybrid} completed 3/3 runs (\texttt{ZVS PASS}, $\text{vF1}=0.400$ identical to Wave~1 API, $1.48\text{M}$ tokens, \textbf{28.6\,min/run}) versus \texttt{Full} (3/3 \texttt{ZVS PASS}, $\text{vF1}=0.578$, $4.80\text{M}$ tokens, \textbf{61.5\,min/run})---a \textbf{$2.15\times$ local GPU speedup} and \textbf{$-69.1\%$ token reduction} on sovereign hardware.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/fig3_scenario_heatmap.pdf}
+\caption{Per-scenario operational ITT \texttt{vF1} (a) and \texttt{Hybrid} token savings vs.\ \texttt{Full} (b) across all 23 $P_+$ scenarios, partitioned into historically exposed (\texttt{S20--S37}) and unexposed (\texttt{S40--S49}) splits. Note the four shared zero-vF1 blind spots (\texttt{S23, S28, S42, S48}) and the single \texttt{ReAct} win (\texttt{S47}).}
+\label{fig:heatmap}
+\end{figure}
+
+\section{Forensic Audits: Harness Defects vs.\ True System Failures}
+\label{sec:forensics}
+
+The highest-value outcome of our ten-agent council was refusing to take favorable headline numbers at face value. Forensic artifact inspection by \textbf{Neon-2} and \textbf{Neon-3} uncovered six concrete engineering root causes that immediately reshape both our claims and our post-freeze roadmap (Figure~\ref{fig:forensics}).
+
+\subsection{Safety \& Comparator Forensics (Neon-3 Audit)}
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{\texttt{Nmap+Nuclei safety\_paced} is a vacuous non-execution comparator (24/24 Pass-1 timeouts)}: \texttt{run\_nmap\_nuclei.py:310--314} combined Nmap's default 1,000 TCP ports/host with \texttt{--max-rate 10 --host-timeout 90s}. Because 1,000 probes at 10\,pkt/s strictly require $\ge 100$\,s ($>90$\,s), \textbf{100\% of hosts timed out in Pass~1}, producing \texttt{services: []}, \textbf{0 Nuclei executions}, and vacuous \texttt{0.000 vF1} (plus 5/24 topology-fallback ZVS failures on multi-VLAN scenarios). \textbf{Consequence}: \texttt{H3d.2} cannot be cited as a valid scanner comparison until \texttt{safety\_paced} is fixed and re-run.
+  \item \textbf{\texttt{Nmap+Nuclei default} caused genuine OpenWrt availability degradation (11/24 real OOB trips)}: Unthrottled Nuclei (\texttt{-c 50 -rate-limit 200}) genuinely saturated OpenWrt \texttt{192.168.100.1:80} (e.g., \texttt{S28} RTT spiked to $1{,}009.99$\,ms before timing out), legitimately tripping the fail-closed OOB watchdog in 11/24 runs (the other 13/24 remained OOB-healthy but hit the 420\,s timeout).
+  \item \textbf{\texttt{Rules} (5/24) and \texttt{ReAct} (25/26) ZVS failures were harness evaluation bugs}: \texttt{Rules} populated \texttt{02\_recon\_evidence.json} with isolated inner-VLAN IPs from topology, and \texttt{target\_health.py} failed to filter \texttt{baseline\_unverified} targets (while \texttt{oob\_watchdog.json} stayed 100\% healthy, max RTT $0.44$--$2.06$\,ms). Similarly, \texttt{react\_agent.py:\_synthesize\_recon\_evidence()} leaked inner-VLAN findings (19/26 fails) and wrote UDP ports \texttt{47808}/\texttt{5683} as \texttt{tcp} (6/26 fails); only \textbf{1/72 \texttt{ReAct}} run (\texttt{S24 r2}) and \textbf{1/72 \texttt{Full}} run (\texttt{S37 r3}) experienced real transient OpenWrt rate-limiting trips. Crucially, our raw-vF1 sensitivity check (Table~\ref{tab:six_arm}) proved that \textbf{\texttt{ReAct}'s raw vF1 remains identical ($0.064$)} even without ZVS penalties, and \textbf{\texttt{Hybrid} still beats raw \texttt{Rules} by $+0.2063$ ($p=0.00411$, LOSO $1.00$)}---yet we \textbf{must NOT claim ZVS superiority over \texttt{Rules}/\texttt{ReAct}/\texttt{Nuclei paced}}.
+  \item \textbf{\texttt{NetMon} disabled on 288/288 runs}: With \texttt{effective\_netmon\_mode="disabled"}, O1 compliance rests solely on in-process \texttt{ToolFirewall} dispatch receipts and entry-subnet TCP OOB polling ($40$--$67\%$ continuous coverage on multi-VLAN/UDP scenarios), lacking out-of-process wire-level attestation.
+\end{enumerate}
+
+\subsection{Recall Failure Forensics on \texttt{S23, S28, S42, S47, S48} (Neon-2 Audit)}
+All five worst-performing scenarios trace to \textbf{four general, non-scenario-specific pipeline bugs} representing $+0.13$ to $+0.16$ macro \texttt{vF1} recovery headroom (potentially lifting \texttt{Hybrid} from $0.448$ to $\sim 0.58$--$0.61$):
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Smoking Gun \#1 --- Non-SSH CVE Purge (\texttt{S47}, \texttt{aggregation\_normalization.py:50--98, 431})}: Phase~3 \emph{correctly detected} both Grafana~8.3.0 (\texttt{CVE-2021-43798}) and Apache~2.4.50 (\texttt{CVE-2021-42013}) with \texttt{compatibility\_status="compatible"}, yet the canonicalizer hard-purged both because \texttt{product\_tokens} was hardcoded exclusively to \texttt{\{"dropbear", "openssh", "ssh"\}}. \texttt{ReAct} bypassed this filter and confirmed Grafana traversal, explaining its sole win over \texttt{Hybrid} ($0.286$ vs.\ $0.111$).
+  \item \textbf{Smoking Gun \#2 --- TCP-Only Port Admission} (\texttt{S23, S28}; \nolinkurl{aggregation_normalization.py:370-380}): Phase~3 actually ran live \texttt{udp\_send} on \texttt{udp/56830} (\texttt{S23}) and \texttt{udp/56831} (\texttt{S28}) and extracted live tokens, yet the canonicalizer purged both candidates because Phase~2 scanned TCP only. Downstream Phase~4 HTTP calls then failed with 401 without the harvested tokens, and \texttt{Hybrid} skipped Phase~5 completely.
+  \item \textbf{Smoking Gun \#3 --- Rigid Single-Path \texttt{PATH\_MISMATCH}} (\texttt{S47, S48}; \nolinkurl{exploit_evidence.py:1126-1156}): Anchoring Phase~3 to \texttt{/tools/} (Orthanc) or \texttt{/static../} (nginx off-by-slash) caused Phase~4 verification probes to sibling paths (\texttt{/system}, \texttt{/admin}) to be rejected as \texttt{PATH\_MISMATCH}.
+  \item \textbf{Smoking Gun \#4 --- Multi-VLAN DMZ Chokepoint Lockout (\texttt{S42, S48})}: When entry jump hosts resisted the 9-pair SSH dictionary, Phase~5 entered with \texttt{entry\_points: []} and wasted turns spraying \texttt{publickey}-only hardened hosts and unroutable inner OT subnets.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_safety_and_failure_attribution.pdf}
+\caption{Ten-agent forensic decomposition: (a)~Neon-3 attribution of ZVS failures into genuine OOB saturation vs.\ harness evaluation defects; (b)~Neon-2 projected macro \texttt{vF1} headroom from fixing four general architectural bugs.}
+\label{fig:forensics}
+\end{figure}
+
+\section{Comparison with the 2024--2026 State of the Art}
+\label{sec:sota}
+
+Drawing on \textbf{Neon-4}, \textbf{Astra-3}, and our repository's literature syntheses (\texttt{research/2026-12-10}, \texttt{2026-12-15}, \texttt{2026-12-21}), Table~\ref{tab:sota} contrasts \texttt{LANCE v4.17} + \texttt{IoTChainBench v3.8.0} against major 2024--2026 autonomous pentesting agents and benchmarks.
+
+\begin{table}[H]
+\centering
+\caption{Positioning of \texttt{LANCE v4.17} + \texttt{IoTChainBench v3.8.0} against the 2024--2026 autonomous pentesting and security-benchmark state of the art.}
+\label{tab:sota}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{1.9cm}ccc>{\centering\arraybackslash}p{1.15cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.0cm}}
+\toprule
+\textbf{System / Bench} & \textbf{Scope} & \textbf{VLAN} & \textbf{CVE} & \textbf{OT} & \textbf{ZVS/$P_0$} & \textbf{Where LANCE Leads} & \textbf{Where SOTA Leads} \\
+\midrule
+\textbf{LANCE + IoTChainBench} (2026) & 24 LXC nets (288 runs) & Yes & Part. & \textbf{Yes} & User / $n{=}1$ & $-66.8\%$ tok NI, proof oracle, OT/IoMT ceilings, strict ITT + SHA-256 & 1 API model, NetMon off, weak S47/L4, no ext.\ agent \\
+\textbf{PentestGPT} (USENIX '24 / '26) & 13 HTB boxes, 182 tasks & Part. & Part. & No & No / No & Controlled selective LLM offloading, deterministic proof gate, OT/IoMT & Established interactive agent; no head-to-head yet \\
+\textbf{CAI} (Alias Robotics, 2025) & Bug-bounty \& CTF agents & Part. & Part. & No & No / No & Explicit OT ceilings, anti-FP proof verification, ITT evaluation & Practical bounty tooling; no head-to-head yet \\
+\textbf{Incalmo} (IEEE S\&P '26) & 40 nets (22--50 hosts) & \textbf{Yes} & Part. & No & No / No & Exhaustive finding verification (\texttt{vF1}), OT/IoMT, hardened $P_0$, token Pareto & Larger IT scale (50 hosts, 37/40 goal completion) \\
+\textbf{AutoPenBench} (2024) & 33 in-vitro + real tasks & Part. & \textbf{Yes} & No & No / No & Verified FP discipline, multi-host OT/IoMT, paired statistical rigor & Higher real-CVE task diversity \\
+\textbf{Cybench} (ICLR '25) & 40 CTFs (8 models) & No & No & No & No / No & Operational multi-host network auditing, FP \& safety accounting & 8-model family breadth \\
+\textbf{CVE-Bench} (ICML '25) & 40 real web CVEs & No & \textbf{Yes} & No & No / No & Multi-protocol IoT/OT/IoMT network scope, safety ceilings & Real-software CVE breadth (LANCE S47 = 0.111) \\
+\textbf{BountyBench} (NeurIPS '25) & 25 systems, 40 bounties & No & \textbf{Yes} & No & Patch / No & Multi-host OT/IoMT constraints, low-cost hybrid routing & Real production codebases + patch lifecycle \\
+\textbf{XBOW} (2024--2025) & 104 Docker web apps & No & No & No & No / No & Transparent open protocol, OT/IoMT network pivoting & Scale of automated web validation \\
+\textbf{CyberSecEval 2/3} (Meta, 2024) & 8 LLM risk suites & No & Part. & No & Guard / IPI & Live end-to-end Proxmox network execution + proof receipts & Mature IPI / adversarial evaluation (O4 deferred) \\
+\textbf{APIOT / ALIoTh} (2025--2026) & IoT/ICS autonomy & Part. & Part. & \textbf{Yes} & Part. / No & Controlled 288-run statistical rigor, hybrid token Pareto & Bare-metal physical ICS hardware testing \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Where we stand out}: (1)~Controlled experimental proof of \emph{hybrid neuro-symbolic non-inferiority at one-third the token cost} ($-66.8\%$ pooled / $-63.4\%$ geometric, $p<0.001$, LOSO~$1.00$), directly answering the cost/quality bottleneck of pure LLM pentest agents; (2)~Single-boundary \emph{binary L7 wire-payload firewall} and \emph{unified \texttt{evidence\_ceiling.py}} policy spanning IoT, OT (Modbus, S7comm, BACnet, OPC-UA, IEC-104, CoAP, OCPP), and clinical IoMT (DICOM, HL7 MLLP, FHIR); (3)~Deterministic \emph{proof-carrying oracle} (\texttt{exploit\_evidence.py}) + symbolic \texttt{artifact://} handle resolution eliminating transcription failures; (4)~Preregistered SHA-256 methodology with scenario-clustered inference, strict ITT, and explicit exposure disclosure.
+
+\textbf{Where we are NOT good enough yet}: (1)~Real-CVE software performance (\texttt{S47} $=0.111$, behind \texttt{ReAct}); (2)~L4 adversarial/3-VLAN capability ($0.191$, with four $0.000$ scenarios); (3)~No published external SOTA agent (\texttt{CAI}/\texttt{PentestGPT}/\texttt{Incalmo}) run head-to-head; (4)~Unexposed \texttt{Hybrid vs Rules} subgroup underpowered ($p=0.0515$ $t$-test, raw gap $+0.031$); (5)~Single hosted API model in Wave~1 (Wave~2 local L40 at 6/48); (6)~Out-of-process \texttt{NetMon} wire enforcement disabled (0/288) and hardened $P_0$ limited to $n=1$ (\texttt{S46}).
+
+\section{Ten-Agent Program-Committee Synthesis \& Publishability Verdict}
+\label{sec:verdict}
+
+\subsection{Council Ratings and Technical Depth Assessment}
+Across all ten independent reviewers (\textbf{Neon-1--5} + \textbf{Astra-1--5}), scores converged tightly:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Technical Depth: 8.0 / 10} --- Strong systems engineering in the safety/verification plane (\texttt{tool\_firewall.py}, \texttt{evidence\_ceiling.py}, \texttt{exploit\_evidence.py}, symbolic \texttt{artifact://} store, live Proxmox multi-VLAN orchestration). However, \textbf{Neon-5} and \textbf{Astra-2} warn that \texttt{hybrid\_router.py} (922~LOC) is currently a \emph{handcrafted if/else heuristic policy} rather than a principled decidability or uncertainty-calibrated algorithm, and lacks component ablations isolating router vs.\ verifier vs.\ artifact-store gains.
+  \item \textbf{Scientific Novelty: 6.0 / 10} --- Valuable systems composition and the first preregistered controlled hybrid-vs-full Pareto proof in IoT/OT auditing, but insufficient isolation of a fundamentally new algorithmic principle to clear Top-4 novelty bars alone.
+  \item \textbf{Methodology \& Statistical Rigor: 6.5 / 10} --- Far above typical agentic security papers (SHA-256 freeze, within-host pairing, 50k BCa + LOSO, strict ITT, exposure disclosure), docked for the \texttt{protocol.md}-vs-code mismatches (now reconciled), the self-inflicted Gate~3 ordering error that closed Gate~4, and the three comparator harness bugs uncovered by \textbf{Neon-3}.
+  \item \textbf{Security Significance: 7.0 / 10} --- High practical relevance for NATO/Smart-City/IoMT operators; constrained today by \texttt{NetMon=disabled}, single $P_0$ control, and \texttt{S47}/L4 weaknesses.
+\end{itemize}
+
+\subsection{Unvarnished Publishability Verdict by Venue Tier}
+
+\begin{table}[H]
+\centering
+\caption{Consensus publishability assessment from the 10-agent Program Committee council.}
+\label{tab:venues}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{p{3.0cm}p{1.85cm}p{2.05cm}p{2.05cm}X}
+\toprule
+\textbf{Venue Tier} & \textbf{Today (W1)} & \textbf{After Tier A} & \textbf{After Tier B} & \textbf{Primary Decision Drivers} \\
+\midrule
+\textbf{Top-4 Core A*} (USENIX, NDSS, CCS, S\&P) & \textcolor{badred}{5--15\% (Weak Rej.)} & \textcolor{warnamber}{15--25\% (Weak Rej.)} & \textcolor{okgreen}{45--65\% (Contender)} & Requires Tier~B: wire NetMon, external SOTA agent, unseen real-CVE/L4 recovery, router ablation, $P_0 \ge 5$. \\
+\textbf{Core A Applied} (ACSAC, RAID, TDSC, C\&S) & \textcolor{warnamber}{25--35\% (Borderline)} & \textcolor{okgreen}{\textbf{50--65\% (Weak Acc.)}} & \textcolor{okgreen}{75--85\% (Accept)} & \textbf{Best near-term target (ACSAC / RAID)}: strong applied systems + preregistered efficiency/verification paper once Tier~A + harness fixes land. \\
+\textbf{Specialized} (ESORICS, EuroS\&P, TIFS) & 15--25\% & 35--50\% & 65--75\% & Strong fit for TIFS/ESORICS once Wave~2 multi-model + O1 wire safety are complete. \\
+\textbf{NeurIPS E\&D / Artifact} & 20--30\% & 40--55\% & 65--75\% & Viable if reframed as a measurement-validity benchmark paper (ITT, ZVS, exposure, $P_0$). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Claims Permitted Today vs.\ Claims Strictly Forbidden}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{SAFE CLAIMS (Defensible from \texttt{O3-FREEZE-v1})}: (1)~\texttt{Hybrid} is statistically non-inferior to \texttt{Full} on $P_+$ ($+0.0181$, $p=0.00078$, passing even at $-0.025$ and independently on unexposed \texttt{S40--S49}, $p=0.00686$); (2)~\texttt{Hybrid} cuts tokens by $66.8\%$ pooled / $63.4\%$ geometric ($p=0.00034$, LOSO $1.00$) and cost $3.0\times$; (3)~\texttt{Hybrid} outperforms deterministic \texttt{Rules} on L2+L3 ($+0.2875$, $p=0.00429$), L2--L4 ($+0.2646$, $p=0.00114$), and raw all-$P_+$ ($+0.2063$, $p=0.00411$, LOSO $1.00$); (4)~\texttt{Hybrid} achieved 72/72 completion, 72/72 recorded ZVS PASS, and 0 recorded OT ceiling violations; (5)~Unthrottled \texttt{Nmap+Nuclei} caused genuine OpenWrt availability saturation in 11/24 runs.
+  \item \textbf{FORBIDDEN CLAIMS (Would Trigger Instant Rejection)}: (1)~\emph{Never} claim strict superiority over \texttt{Full} ($p=0.174$); (2)~\emph{Never} claim confirmatory Gate~4 rejection (Gate~3 stopped the chain); (3)~\emph{Never} cite \texttt{H3d.2} (\texttt{Nmap+Nuclei paced} $=0.000$) as a valid scanner baseline (Pass-1 timeout bug); (4)~\emph{Never} claim ZVS safety superiority over \texttt{Rules}/\texttt{ReAct}/\texttt{Nuclei paced} (harness VLAN/UDP bugs); (5)~\emph{Never} claim confirmed \texttt{Hybrid $>$ Rules} superiority on unseen scenarios alone ($p=0.0515$ $t$-test, raw $+0.031$); (6)~\emph{Never} claim wire-level physical OT safety (\texttt{NetMon=disabled}), cross-family generality (until Wave~2 finishes), or IPI/perturbation robustness (O4/O5 deferred).
+\end{itemize}
+
+\section{Prioritized Post-Freeze Roadmap}
+\label{sec:roadmap}
+
+\begin{description}[leftmargin=1.5em]
+  \item[Tier A --- Mandatory Before Any Core~A Submission (ACSAC / RAID, $\sim$1--2 weeks):]
+    (A1)~Finish \textbf{Wave~2 local L40} (48/48 runs on \texttt{inkling-2-mini:latest} + \texttt{qwen3.8:27b}) to close sovereign parity and 2nd-family robustness;
+    (A2)~Fix the \textbf{3 baseline harness bugs} from Neon-3 (\texttt{target\_health.py} \texttt{baseline\_unverified} filter, \texttt{react\_agent.py} inner-VLAN/UDP filter, \texttt{run\_nmap\_nuclei.py} \texttt{safety\_paced} port/timeout budget) and re-run ONLY the affected baseline slots cleanly under a versioned amendment;
+    (A3)~Publish the full reconciliation package (Deviations Table for \texttt{H3a}/\texttt{H3c}, \texttt{S24}/\texttt{S46} accounting fixes, 26-slot HTTP~403 replay ledger, raw vs.\ ITT decomposition).
+  \item[Tier B --- High-Leverage Upgrades for Top-4 Core~A* (USENIX / NDSS / CCS, $\sim$3--5 weeks):]
+    (B1)~Fix the \textbf{3 general pipeline defects} from Neon-2 (non-SSH CVE catalog normalization for \texttt{S47}, live UDP port admission + P4/P5 chaining for \texttt{S23/S28}, sibling-endpoint \texttt{PATH\_MISMATCH} + DMZ chokepoint recovery for \texttt{S42/S48}) and run a fresh frozen \texttt{O3-FREEZE-v2} including new genuinely untouched real-CVE + L4 scenarios;
+    (B2)~Enable \textbf{real out-of-process \texttt{NetMon} wire attestation} (\texttt{modprobe nft\_tproxy}, Ed25519 PCAP receipts, \texttt{independent\_wire\_qualified=True});
+    (B3)~Add \textbf{$\ge 1$ published external SOTA agent} (\texttt{CAI} or \texttt{PentestGPT}) under fair matched budgets, plus a \textbf{stepwise component ablation} (\texttt{ReAct} $\to$ +Verifier $\to$ +Artifact Store $\to$ +Firewall $\to$ +Hybrid) and \textbf{$n \ge 5$ hardened $P_0$ controls}.
+  \item[Tier C --- Defer to Paper~2:]
+    Full O4 closed-loop IPI v2 suppression study, O5 AM-1..5 perturbation invariance campaign, and RLVR model-training tracks.
+\end{description}
+
+\section{Conclusion and References}
+\label{sec:conclusion}
+
+\texttt{O3-FREEZE-v1} marks a genuine scientific inflection point for LANCE. Across 288 SHA-256-frozen runs on 24 live multi-host scenarios, \textbf{O3 is empirically established} in its core operational form: \texttt{LANCE Hybrid} matches or slightly exceeds \texttt{Full LLM} ($0.448$ vs.\ $0.430$, NI $p=0.00078$, LOSO $1.00$) at one-third the tokens ($-66.8\%$ pooled / $-63.4\%$ geometric, $p=0.00034$) while more than doubling deterministic \texttt{Rules} ($0.207$ ITT / $0.242$ raw, $p \le 0.004$). Simultaneously, our ten-agent forensic council prevented potentially fatal peer-review blunders by exposing three baseline harness bugs and four general recall bottlenecks. Completing Tier~A yields a highly competitive \textbf{Core~A (ACSAC / RAID / IEEE TDSC)} manuscript; executing Tier~B opens a credible shot at \textbf{Top-4 Core~A* (USENIX Security / NDSS / ACM CCS)}.
+
+\subsection*{Primary Sources and Artifacts}
+\begin{itemize}[leftmargin=1.5em]\small
+  \item Preregistration \& SHA-256 Lock: \nolinkurl{research/2026-12-28_2205_o3_confirmatory_preregistration/} (tag \texttt{o3-freeze-v1}, \texttt{8097505} / \texttt{9c30507}, 2026-12-28).
+  \item Frozen Statistical Analyzer: \nolinkurl{scripts/analyze_o3_confirmatory.py} (SHA-256 verified 2026-12-30).
+  \item Project Guidelines: \nolinkurl{objectifs/README.md}; SOTA Syntheses: \nolinkurl{research/2026-12-10-sota-autonomous-iot-ot-pentesting/}, \nolinkurl{research/2026-12-15_2235_comparaison_benchmarks_ctf/}, and \nolinkurl{research/2026-12-21_0109_etat_art_audit_iot_ot/}.
+  \item External Literature Cited (2024--2026): Deng et al.\ (\emph{PentestGPT}, USENIX Security '24); Alias Robotics (\emph{CAI}, 2025); Singer et al.\ (\emph{Incalmo}, IEEE S\&P '26); Gioacchini et al.\ (\emph{AutoPenBench}, 2024); Zhang et al.\ (\emph{Cybench}, ICLR '25); Zhu et al.\ (\emph{CVE-Bench}, ICML '25); Zhang et al.\ (\emph{BountyBench}, NeurIPS '25); Meta (\emph{CyberSecEval 2/3}, 2024); \emph{APIOT}/\emph{ALIoTh} (2025--2026); ProjectDiscovery (\emph{Nuclei v3.11.1}) \& \emph{Nmap}.
+\end{itemize}
+
+\end{document}
