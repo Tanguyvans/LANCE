@@ -1256,7 +1256,8 @@ class IntrusionPhase:
         pivot_ids.discard("")
         attack_chain_hints_count = len(chains) if isinstance(chains, list) else 0
         # Collect IPs where Phase 4 already tested and failed default_credentials
-        # so Phase 5 does not waste turns re-spraying the exact same default matrix.
+        # or observed SSH publickey-only authentication so Phase 5 does not
+        # waste turns re-spraying passwords on hardened/publickey-only SSH hosts.
         phase4_refuted_default_creds_ips: list[str] = []
         if exploit_path.is_file():
             try:
@@ -1277,6 +1278,32 @@ class IntrusionPhase:
                 phase4_refuted_default_creds_ips = sorted(_refuted_ips)
             except (OSError, ValueError, TypeError):
                 phase4_refuted_default_creds_ips = []
+
+        ssh_publickey_only_ips_set: set[str] = set()
+        _ledger_path = self.run_dir / "tool_calls.jsonl"
+        if _ledger_path.is_file():
+            try:
+                for _line in _ledger_path.read_text(encoding="utf-8").splitlines():
+                    if not _line.strip():
+                        continue
+                    _rec = json.loads(_line)
+                    if not isinstance(_rec, dict):
+                        continue
+                    if _rec.get("tool") not in {"ssh_login", "try_credential"}:
+                        continue
+                    _out_cf = str(_rec.get("output") or _rec.get("result") or "").casefold()
+                    if "permission denied (publickey)" in _out_cf and "password" not in _out_cf.split("permission denied", 1)[-1][:40]:
+                        _args = _rec.get("args") or {}
+                        _cand_ip = str(_args.get("ip") or _args.get("host") or "").strip()
+                        if not _cand_ip:
+                            _m_ip = re.search(r"@(\d{1,3}(?:\.\d{1,3}){3})\b", str(_args.get("command_string") or ""))
+                            if _m_ip:
+                                _cand_ip = _m_ip.group(1)
+                        if _cand_ip:
+                            ssh_publickey_only_ips_set.add(_cand_ip)
+            except (OSError, ValueError, TypeError):
+                pass
+        ssh_publickey_only_ips = sorted(ssh_publickey_only_ips_set)
 
         has_actionable_surface = bool(unique_entries) or bool(credentials) or bool(shared_artifact_refs)
         _SHELL_ENTRY_TYPES = frozenset({
@@ -1317,11 +1344,14 @@ class IntrusionPhase:
             "recovered_credentials": credentials[:30],
             "shared_artifact_refs": shared_artifact_refs[:24],
             "phase4_refuted_default_creds_ips": phase4_refuted_default_creds_ips,
+            "ssh_publickey_only_ips": ssh_publickey_only_ips,
             "hop_complexity": hop_complexity,
             "NOTE": (
-                "STRATEGY: (1) Use entry_points as starting devices. "
-                "(2) After gaining access, harvest all credentials from the host. "
-                "(3) Spray ALL harvested credentials against ALL devices in all_targets. "
+                "STRATEGY: (1) Use entry_points and shared_artifact_refs (tokens, keys, creds) as starting footholds. "
+                "(2) Do NOT spray passwords against hosts listed in ssh_publickey_only_ips or phase4_refuted_default_creds_ips "
+                "unless you harvested a new SSH key or fresh credential; do NOT probe inner-VLAN targets directly before "
+                "gaining a jump-host pivot. "
+                "(3) After gaining access, harvest all credentials/keys from the host and pivot laterally. "
                 "(4) Repeat from each newly compromised device until no new hosts are reachable. "
                 "Goal: maximize compromised devices and reach crown jewels (db, plc, historian, admin)."
             ),

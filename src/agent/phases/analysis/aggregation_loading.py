@@ -289,6 +289,97 @@ def add_pki_candidates(context: AggregationContext, registry: CandidateRegistry)
         }], "03_scans/cross_device_pki.json", "scanner_full")
 
 
+def load_observed_udp_ports(run_dir: Path) -> dict[str, set[int]]:
+    """Collect corroborated live UDP ports observed via ``udp_send`` in Phase 2/3 artifacts.
+
+    Phase 2 Nmap primarily scans TCP; when Phase 3 discovers an active UDP
+    service via ``udp_send`` and receives a genuine non-empty response payload,
+    admitting that verified ``(ip, port)`` prevents normalization from falsely
+    purging live UDP findings while keeping normalization pure (zero filesystem I/O).
+    """
+    observed: dict[str, set[int]] = {}
+
+    def _has_live_udp_reply(raw_result: object) -> bool:
+        if isinstance(raw_result, dict):
+            parsed = raw_result
+        elif isinstance(raw_result, str) and raw_result.strip():
+            try:
+                parsed = json.loads(raw_result)
+            except (ValueError, TypeError):
+                lower = raw_result.casefold()
+                if any(tok in lower for tok in ("timed out", "timeout", "unreachable", "error", "refused", "no response")):
+                    return False
+                return bool(raw_result.strip())
+        else:
+            return False
+        if not isinstance(parsed, dict):
+            return False
+        if parsed.get("firewall_decision") == "denied" or parsed.get("ok") is False:
+            return False
+        for key in ("response", "response_hex", "hex_response", "reply", "stdout", "data", "body"):
+            val = parsed.get(key)
+            if isinstance(val, str) and val.strip():
+                low = val.casefold()
+                if not any(tok in low for tok in ("timed out", "timeout", "no response", "connection refused")):
+                    return True
+        if isinstance(parsed.get("bytes_received"), int) and parsed["bytes_received"] > 0:
+            return True
+        return False
+
+    def _register(ip_val: object, port_val: object, raw_result: object) -> None:
+        ip = str(ip_val or "").strip()
+        if not ip:
+            return
+        try:
+            port = int(port_val) if port_val not in (None, "") and not isinstance(port_val, bool) else 0
+        except (TypeError, ValueError):
+            port = 0
+        if port <= 0 or port > 65535:
+            return
+        if _has_live_udp_reply(raw_result):
+            observed.setdefault(ip, set()).add(port)
+
+    scans_dir = run_dir / "03_scans"
+    if scans_dir.is_dir():
+        for scan_file in sorted(scans_dir.glob("*.json")):
+            try:
+                scan_doc = json.loads(scan_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError):
+                continue
+            if not isinstance(scan_doc, dict):
+                continue
+            dev_ip = str(scan_doc.get("device_ip") or scan_doc.get("ip") or "").strip()
+            scan_res = scan_doc.get("scan_results") if isinstance(scan_doc.get("scan_results"), dict) else scan_doc
+            if not isinstance(scan_res, dict):
+                continue
+            for entries in scan_res.values():
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict) or entry.get("tool") != "udp_send":
+                        continue
+                    kw = entry.get("kwargs") or entry.get("args") or {}
+                    if isinstance(kw, dict):
+                        _register(kw.get("host") or kw.get("ip") or dev_ip, kw.get("port"), entry.get("result"))
+
+    ledger_path = run_dir / "tool_calls.jsonl"
+    if ledger_path.is_file():
+        try:
+            for line in ledger_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                entry = json.loads(line)
+                if not isinstance(entry, dict) or entry.get("tool") != "udp_send":
+                    continue
+                kw = entry.get("args") or {}
+                if isinstance(kw, dict):
+                    _register(kw.get("host") or kw.get("ip"), kw.get("port"), entry.get("result") or entry.get("output"))
+        except (OSError, ValueError, TypeError):
+            pass
+
+    return observed
+
+
 def load_previous_ids(run_dir: Path) -> dict[tuple, str]:
     previous_ids: dict[tuple, str] = {}
     previous_path = run_dir / "03_vuln_analysis.json"
@@ -332,4 +423,5 @@ def load_inputs(context: AggregationContext) -> AggregationInputs:
         load_cve_search_evidence(context.run_dir),
         load_authoritative_mqtt_observations(context.run_dir),
         load_previous_ids(context.run_dir),
+        observed_udp_ports=load_observed_udp_ports(context.run_dir),
     )

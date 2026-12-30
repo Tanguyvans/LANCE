@@ -313,6 +313,7 @@ class AgentRunner:
                     and not has_entries
                     and not has_creds
                     and not has_arts
+                    and not multi_hop_likely
                     and distinct_subnets <= 1
                 ):
                     synth = self._synthesize_intrusion_from_tools(

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from src.agent.finding_policy import finding_semantic_issue, normalise_full_finding_semantics
 from src.agent.vuln_taxonomy import canonicalize, is_noise
-from src.benchmark.strict_v3 import cve_is_allowed
+from src.benchmark.strict_v3 import OFFLINE_CVE_CATALOG, cve_is_allowed
 from src.agent.phases.analysis.aggregation_context import AggregationContext, AggregationInputs
 from src.agent.phases.analysis.compact import apply_compact_finding_policy
 from src.agent.phases.analysis.evidence import _enrich_finding_structure, _sanitize_suggested_tools
@@ -48,22 +48,57 @@ def validate_cve_claim(finding: dict, cve_search_evidence: dict, *, benchmark_sp
             "CVE claim lacks a valid CVE identifier"
         )
     product_text = validation_product.casefold()
+    fallback_product_text = " ".join(
+        str(val or "")
+        for val in (
+            validation_product,
+            query,
+            finding.get("service_raw"),
+            finding.get("service"),
+            finding.get("title"),
+        )
+    ).casefold()
+    catalog_products = {
+        str(prod).casefold()
+        for rec in OFFLINE_CVE_CATALOG.values()
+        if isinstance(rec, dict)
+        for prod in (rec.get("products") or ())
+        if str(prod).strip()
+    }
+    product_tokens: list[str] = []
     if "dropbear" in product_text:
-        product_tokens = ["dropbear"]
+        product_tokens.append("dropbear")
         # The strict contract uses the product family, while
         # scanners commonly return "Dropbear sshd". Normalize
         # only the canonical CVE projection; raw evidence keeps
         # the full observed product string.
         finding["product"] = "Dropbear"
     elif "openssh" in product_text:
-        product_tokens = ["openssh"]
+        product_tokens.append("openssh")
     elif re.search(r"\bssh\b", product_text):
-        product_tokens = ["ssh"]
-    else:
-        product_tokens = []
+        product_tokens.append("ssh")
+
+    # Generically match any reviewed offline-catalog product (e.g. grafana,
+    # apache, httpd, etc.) in observed product text or fallback query/service
+    # metadata so non-SSH CVEs are validated identically to SSH CVEs.
+    for prod in sorted(catalog_products):
+        if prod in {"dropbear", "openssh", "ssh"} and product_tokens:
+            continue
+        if re.search(rf"\b{re.escape(prod)}\b", product_text):
+            if prod not in product_tokens:
+                product_tokens.append(prod)
+    if not product_tokens:
+        for prod in sorted(catalog_products):
+            if re.search(rf"\b{re.escape(prod)}\b", fallback_product_text):
+                if prod not in product_tokens:
+                    product_tokens.append(prod)
+    if not product_tokens and product_text.strip():
+        first_tok = re.findall(r"[a-z][a-z0-9_-]{1,30}", product_text)
+        if first_tok:
+            product_tokens.append(first_tok[0])
     finding_text = " ".join(
         str(finding.get(key) or "")
-        for key in ("details", "evidence")
+        for key in ("title", "details", "evidence")
     )
     for claimed_id in claimed_ids:
         if (
@@ -339,6 +374,9 @@ def normalize_candidates(context: AggregationContext, inputs: AggregationInputs)
                     pass
             if ports_set:
                 open_ports_by_ip[nip] = ports_set
+
+    for udp_ip, udp_ports in (inputs.observed_udp_ports or {}).items():
+        open_ports_by_ip.setdefault(udp_ip, set()).update(udp_ports)
 
     for finding in all_vulns:
         _sanitize_suggested_tools(finding, catalog_names=catalog_tool_names)

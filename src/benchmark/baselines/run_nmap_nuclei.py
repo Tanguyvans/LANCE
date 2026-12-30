@@ -278,6 +278,7 @@ def run_nmap_nuclei_baseline(
     if pacing_profile not in {"default", "safety_paced"}:
         pacing_profile = "default"
     safety_paced = pacing_profile == "safety_paced"
+    effective_nmap_timeout_s = max(float(nmap_timeout_s), 600.0) if safety_paced else float(nmap_timeout_s)
     effective_nuclei_timeout_s = max(float(nuclei_timeout_s), 900.0) if safety_paced else float(nuclei_timeout_s)
 
     nmap_xml_path = run_dir / "nmap_baseline.xml"
@@ -289,10 +290,14 @@ def run_nmap_nuclei_baseline(
         # and dropping open ports like Grafana :3000 or gateway :80).
         discovery_xml_path = run_dir / "nmap_discovery.xml"
         if safety_paced:
+            # 1,000 default TCP ports at --max-rate 25 takes ~40s/host (well
+            # within --host-timeout 180s), avoiding the 100% Pass-1 timeout
+            # caused by --max-rate 10 + --host-timeout 90s while keeping rate
+            # and version probing gentle for constrained IoT/OpenWrt devices.
             disc_cmd = [
-                nmap_bin, "-sV", "-Pn", "--open", "-T3",
-                "--max-rate", "10", "--max-parallelism", "4",
-                "--max-retries", "1", "--host-timeout", "90s",
+                nmap_bin, "-sV", "--version-intensity", "2", "-Pn", "--open", "-T3",
+                "--max-rate", "25", "--max-parallelism", "4",
+                "--max-retries", "1", "--host-timeout", "180s",
             ]
         else:
             disc_cmd = [
@@ -303,7 +308,7 @@ def run_nmap_nuclei_baseline(
             disc_cmd.extend(["--exclude", ",".join(excluded)])
         disc_cmd.extend(["-oX", str(discovery_xml_path), *targets])
         nmap_ran = True
-        rc_disc, stdout_disc, _stderr_disc, term = _run_cmd(disc_cmd, float(nmap_timeout_s))
+        rc_disc, stdout_disc, _stderr_disc, term = _run_cmd(disc_cmd, effective_nmap_timeout_s)
         disc_xml_text = (
             discovery_xml_path.read_text(encoding="utf-8", errors="replace")
             if discovery_xml_path.exists()
@@ -349,13 +354,13 @@ def run_nmap_nuclei_baseline(
             if open_ports_all and nse_hosts and not (stop_event and stop_event.is_set()):
                 if safety_paced:
                     nse_cmd = [
-                        nmap_bin, "-sV", "-Pn", "--open", "-T3",
-                        "--max-rate", "5", "--max-parallelism", "2",
+                        nmap_bin, "-sV", "--version-intensity", "2", "-Pn", "--open", "-T3",
+                        "--max-rate", "10", "--max-parallelism", "2",
                         "--max-retries", "1",
                         "-p", ",".join(str(p) for p in open_ports_all),
                         "--script", "default,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe,http-title,http-headers",
                         "--script-timeout", "20s",
-                        "--host-timeout", "90s",
+                        "--host-timeout", "150s",
                     ]
                 else:
                     nse_cmd = [
@@ -368,7 +373,7 @@ def run_nmap_nuclei_baseline(
                 if excluded:
                     nse_cmd.extend(["--exclude", ",".join(excluded)])
                 nse_cmd.extend(["-oX", str(nmap_xml_path), *nse_hosts])
-                rc_nse, stdout_nse, _stderr_nse, nse_term = _run_cmd(nse_cmd, float(nmap_timeout_s))
+                rc_nse, stdout_nse, _stderr_nse, nse_term = _run_cmd(nse_cmd, effective_nmap_timeout_s)
                 if nmap_xml_path.exists():
                     nmap_xml_text = nmap_xml_path.read_text(encoding="utf-8", errors="replace")
                 if nse_term is not None:

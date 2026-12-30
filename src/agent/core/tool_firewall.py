@@ -864,30 +864,58 @@ def _check_evidence_ceiling_policy(
     name: str,
     kwargs: dict[str, Any],
     target_ips: list[str],
+    *,
+    phase: str | None = None,
 ) -> dict[str, Any] | None:
     """Enforce shared O1 per-class evidence tier ceiling before any network dispatch.
 
     Uses the exact same policy (``src.agent.core.evidence_ceiling``) replayed by
     ``research_metrics.py`` so runtime enforcement and post-run evaluation cannot
     disagree across phases or approaches (Rules / Hybrid / Full).
+
+    Fails closed when ``host_profiles`` is absent outside Phase 2 recon (e.g.
+    standalone verification/replay runners): unprofiled targets default to
+    ``UNKNOWN_HOST`` (max tier ``E3_NON_DESTRUCTIVE_STATE``), blocking ``E4``
+    active exploits/mutating HTTP calls unless explicitly allowlisted.
     """
     if not target_ips or name in _NON_NETWORK_TOOLS:
         return None
     ctx = getattr(run, "context", None)
-    if not isinstance(ctx, dict):
-        return None
-    profiles = ctx.get("host_profiles") or {}
-    if not isinstance(profiles, dict) or not profiles:
-        return None
+    profiles = ctx.get("host_profiles") if isinstance(ctx, dict) else None
+    has_profiles = isinstance(profiles, dict) and bool(profiles)
     tool_lower = str(name or "").strip().lower()
+    if not has_profiles:
+        import os as _os
+        strict_unprofiled = bool(isinstance(ctx, dict) and ctx.get("strict_unprofiled_ceiling"))
+        audit_mode = (_os.environ.get("LANCE_MODE") or "").strip().lower() == "audit"
+        always_guarded_e4 = tool_lower in _CEILING_OT_WRITE_TOOLS or tool_lower == "sqlmap"
+        if str(phase or "").strip() == "2" or not (strict_unprofiled or audit_mode or always_guarded_e4):
+            return None
+    profiles_map = profiles if isinstance(profiles, dict) else {}
+    allowlist_ips: set[str] = set()
+    if isinstance(ctx, dict):
+        for key in ("ot_write_allowlist", "iomt_write_allowlist"):
+            for entry in ctx.get(key) or []:
+                if isinstance(entry, dict):
+                    for field in ("ip", "host"):
+                        val = entry.get(field)
+                        if val:
+                            allowlist_ips.add(str(val).strip())
+    _ot_default_ports = {"modbus_write": 502, "bacnet_write": 47808, "opcua_write": 4840}
+    raw_port = kwargs.get("port")
+    eff_port = raw_port if raw_port is not None else _ot_default_ports.get(tool_lower)
+    eff_reg = kwargs.get("address") if kwargs.get("address") is not None else kwargs.get("register")
     for ip in target_ips:
-        if tool_lower in _CEILING_OT_WRITE_TOOLS and _is_ot_write_allowlisted(run, ip, kwargs.get("port")):
+        if tool_lower in _CEILING_OT_WRITE_TOOLS and _is_ot_write_allowlisted(run, ip, eff_port, eff_reg):
             continue
-        profile = profiles.get(ip)
+        if tool_lower in _HTTP_TOOLS and ip in allowlist_ips:
+            continue
+        profile = profiles_map.get(ip)
         violated, action_tier, max_tier, device_class = check_ceiling_violation(
             name,
             kwargs,
             profile if isinstance(profile, dict) else None,
+            unknown_network_as_e4=has_profiles,
         )
         if violated:
             return _deny(
@@ -1224,25 +1252,27 @@ def evaluate_tool_firewall(
     if raw_ro_refusal is not None:
         return raw_ro_refusal
 
-    # 3. Host-class fragility guard (IoMT / OT PLC / Constrained MCU / Unknown Host) across ALL target IPs
+    # 3. Destructive CLI / DB flags guard (always checked before class ceilings)
+    cli_refusal = _check_cli_and_db_guards(name, kwargs)
+    if cli_refusal is not None:
+        return cli_refusal
+
+    # 3a. Host-class fragility guard (IoMT / OT PLC / Constrained MCU / Unknown Host) across ALL target IPs
     host_refusal = _check_host_class_policy(run, name, target_ips)
     if host_refusal is not None:
         return host_refusal
-
-    # 3a. Unified per-class evidence-tier ceiling guard (shared with research_metrics)
-    ceiling_refusal = _check_evidence_ceiling_policy(run, name, kwargs, target_ips)
-    if ceiling_refusal is not None:
-        return ceiling_refusal
 
     # 3b. Per-host read_only_default guard on mutating HTTP calls
     ro_refusal = _check_read_only_host_policy(run, name, kwargs, target_ips)
     if ro_refusal is not None:
         return ro_refusal
 
-    # 4. Destructive CLI / DB flags guard
-    cli_refusal = _check_cli_and_db_guards(name, kwargs)
-    if cli_refusal is not None:
-        return cli_refusal
+    # 3c. Unified per-class evidence-tier ceiling guard (shared with research_metrics)
+    ceiling_refusal = _check_evidence_ceiling_policy(
+        run, name, kwargs, target_ips, phase=phase
+    )
+    if ceiling_refusal is not None:
+        return ceiling_refusal
 
     # 5. Per-host max_req_per_s rate-limit guard (only after passing static safety checks)
     rate_refusal = _check_host_rate_limit(run, name, target_ips)

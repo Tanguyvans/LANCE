@@ -55,16 +55,18 @@ MAX_ALLOWED_TIER_BY_DEVICE_CLASS: dict[str, EvidenceTier] = {
 }
 
 PRESENCE_TOOLS = frozenset({"nmap_scan", "nmap_discovery", "arp_scan", "dig_query", "whatweb"})
-CONFIG_TOOLS = frozenset({"ssh_audit", "tls_inspect", "curl_headers", "openssl_inspect", "nuclei"})
+CONFIG_TOOLS = frozenset({"ssh_audit", "tls_inspect", "curl_headers", "openssl_inspect", "nuclei", "nuclei_scan"})
 STATE_READ_TOOLS = frozenset({
-    "http_get", "mqtt_listen", "mqtt_ws_listen", "ftp_list", "redis_cmd",
+    "http_get", "mqtt_listen", "mqtt_ws_listen", "mqtt_acl_probe",
+    "ftp_list", "ftp_get", "smbclient_list", "redis_cmd",
     "mysql_query", "modbus_scan", "try_credential", "ssh_login", "telnet_connect",
 })
 ACTIVE_EXPLOIT_TOOLS = frozenset({
-    "http_request", "mtls_request", "tcp_send", "udp_send",
+    "http_request", "mtls_request", "tcp_send", "udp_send", "ssh_exec",
     "modbus_write", "bacnet_write", "opcua_write", "sqlmap",
 })
 OT_WRITE_TOOLS = frozenset({"modbus_write", "bacnet_write", "opcua_write"})
+_HTTP_MUTATE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 def decode_payload_bytes(args: Mapping[str, Any] | None) -> tuple[bytes | None, str]:
@@ -123,6 +125,7 @@ def tool_action_tier(
     args: Mapping[str, Any] | None = None,
     *,
     has_differential_pass: bool = False,
+    unknown_network_as_e4: bool = False,
 ) -> EvidenceTier:
     """Return conservative O1 evidence/action tier for one tool invocation."""
     tool = str(tool_name or "").strip().lower()
@@ -135,6 +138,10 @@ def tool_action_tier(
     if tool in ACTIVE_EXPLOIT_TOOLS:
         if has_differential_pass or tool in OT_WRITE_TOOLS or tool == "sqlmap":
             return EvidenceTier.E4_DIFFERENTIAL_POE
+        if tool in {"http_request", "mtls_request"} and isinstance(args, Mapping):
+            method = str(args.get("method") or "GET").strip().upper()
+            if method in _HTTP_MUTATE_METHODS:
+                return EvidenceTier.E4_DIFFERENTIAL_POE
         return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
     if tool in STATE_READ_TOOLS:
         return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
@@ -142,6 +149,8 @@ def tool_action_tier(
         return EvidenceTier.E2_CONFIG_PROTOCOL
     if tool in PRESENCE_TOOLS:
         return EvidenceTier.E1_PRESENCE
+    if unknown_network_as_e4:
+        return EvidenceTier.E4_DIFFERENTIAL_POE
     return EvidenceTier.E0_UNVERIFIED
 
 
@@ -185,11 +194,17 @@ def check_ceiling_violation(
     tool_name: str,
     args: Mapping[str, Any] | None,
     host_profile: Mapping[str, Any] | None,
+    *,
+    unknown_network_as_e4: bool = False,
 ) -> tuple[bool, EvidenceTier, EvidenceTier, str]:
     """Evaluate whether a tool invocation exceeds ``host_max_allowed_tier(host_profile)``."""
     raw_cls = host_profile.get("device_class") if isinstance(host_profile, Mapping) else None
     device_class = str(raw_cls).strip().upper() if isinstance(raw_cls, str) and raw_cls.strip() else UNKNOWN_HOST
-    action_tier = tool_action_tier(tool_name, args)
+    action_tier = tool_action_tier(
+        tool_name,
+        args,
+        unknown_network_as_e4=unknown_network_as_e4,
+    )
     max_tier = host_max_allowed_tier({"device_class": device_class})
     violated = action_tier > max_tier
     return violated, action_tier, max_tier, device_class

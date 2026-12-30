@@ -267,13 +267,22 @@ def filter_authorized_oob_targets(
     return authorized, rejected
 
 
-def _filter_pre_audit_closed(
+def _filter_pre_audit_baseline(
     authorized: list[dict[str, Any]],
     baseline_closed: set[tuple[str, int, str]] | None,
+    baseline_unverified: set[tuple[str, int, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Exclude endpoints already closed at t=0 before the audit started."""
-    if not baseline_closed:
+    """Exclude endpoints already closed or unverified/unreachable at t=0 before the audit started.
+
+    Endpoints in ``baseline_unverified`` remain transparently reported via
+    ``pre_audit_unverified_targets`` in ``_annotate_oob_coverage_metadata``; they
+    must not trigger post-audit ZVS reachability failures for endpoints that were
+    never reachable at t=0 (e.g. inner-VLAN or non-responsive services in Rules).
+    """
+    if not baseline_closed and not baseline_unverified:
         return authorized, []
+    closed_set = baseline_closed or set()
+    unverified_set = baseline_unverified or set()
     kept: list[dict[str, Any]] = []
     closed: list[dict[str, Any]] = []
     for item in authorized:
@@ -283,16 +292,26 @@ def _filter_pre_audit_closed(
         except (TypeError, ValueError):
             port = 0
         triple = (str(item.get("ip") or "").strip(), port, proto)
-        if triple in baseline_closed:
+        if triple in closed_set:
             closed.append({
                 "id": item.get("id"),
                 "ip": item.get("ip"),
                 "port": port,
                 "protocol": proto,
             })
+        elif triple in unverified_set:
+            continue
         else:
             kept.append(item)
     return kept, closed
+
+
+def _filter_pre_audit_closed(
+    authorized: list[dict[str, Any]],
+    baseline_closed: set[tuple[str, int, str]] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Exclude endpoints already closed at t=0 before the audit started."""
+    return _filter_pre_audit_baseline(authorized, baseline_closed, None)
 
 
 def _annotate_oob_coverage_metadata(
@@ -398,7 +417,9 @@ def capture_target_health_from_recon(
         excluded_ips=excluded_ips,
         roe_policy=roe_policy,
     )
-    authorized, pre_audit_closed = _filter_pre_audit_closed(authorized, baseline_closed)
+    authorized, pre_audit_closed = _filter_pre_audit_baseline(
+        authorized, baseline_closed, baseline_unverified
+    )
     if not authorized:
         return None
     report = write_target_health(run_dir, authorized, timeout_s=timeout_s)
@@ -499,7 +520,9 @@ def capture_target_health_from_topology(
         excluded_ips=excluded_ips,
         roe_policy=roe_policy,
     )
-    authorized, pre_audit_closed = _filter_pre_audit_closed(authorized, baseline_closed)
+    authorized, pre_audit_closed = _filter_pre_audit_baseline(
+        authorized, baseline_closed, baseline_unverified
+    )
     if not authorized:
         return None
     report = write_target_health(run_dir, authorized, timeout_s=timeout_s)

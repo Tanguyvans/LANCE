@@ -218,6 +218,16 @@ def _normalize_react_findings(
         if not tools_used:
             tools_used = ["react_baseline"]
 
+        raw_proto = str(item.get("protocol") or "").strip().lower()
+        if raw_proto in {"tcp", "udp"}:
+            protocol = raw_proto
+        elif service in {"coap", "snmp", "bacnet"} or port in {161, 5683, 47808}:
+            protocol = "udp"
+        elif tools_used == ["udp_send"]:
+            protocol = "udp"
+        else:
+            protocol = "tcp"
+
         vid = f"REACT-{idx:04d}"
         device_id = str(item.get("device_id") or f"host-{ip.replace('.', '-')}")
         vuln_entry: dict[str, Any] = {
@@ -225,6 +235,7 @@ def _normalize_react_findings(
             "device_id": device_id,
             "device_ip": ip,
             "port": port,
+            "protocol": protocol,
             "service": service,
             "endpoint": endpoint,
             "type": vtype,
@@ -468,14 +479,31 @@ def _synthesize_recon_evidence(
         allowed_net = ipaddress.ip_network(str(raw_subnet).strip(), strict=False)
     except ValueError:
         allowed_net = ipaddress.ip_network("192.168.100.0/24")
+    excluded_ips = list(getattr(pipeline, "excluded_ips", None) or [])
+
+    def _in_entry_scope(ip_str: str) -> bool:
+        if not ip_str or ip_str == "unknown" or _is_excluded(ip_str, excluded_ips):
+            return False
+        try:
+            return ipaddress.ip_address(ip_str) in allowed_net
+        except ValueError:
+            return False
+
+    udp_probed_endpoints: set[tuple[str, int]] = set()
+    for r in tool_records:
+        if r.get("tool") == "udp_send" and r.get("ok") is True:
+            r_args = r.get("args") or {}
+            try:
+                r_port = int(r_args.get("port") or 0)
+            except (TypeError, ValueError):
+                r_port = 0
+            if r_port > 0:
+                for ip_hit in _extract_target_ips(r_args):
+                    udp_probed_endpoints.add((ip_hit, r_port))
+
     for node in topo.get("nodes", []) if isinstance(topo, dict) else []:
         ip = str(node.get("ip") or "").strip()
-        if not ip:
-            continue
-        try:
-            if ipaddress.ip_address(ip) not in allowed_net:
-                continue
-        except ValueError:
+        if not _in_entry_scope(ip):
             continue
         hosts_map.setdefault(ip, {})
         for svc in node.get("services") or []:
@@ -485,11 +513,24 @@ def _synthesize_recon_evidence(
     for v in vulns:
         ip = str(v.get("device_ip") or "").strip()
         port = int(v.get("port") or 0)
-        if ip and ip != "unknown":
-            hosts_map.setdefault(ip, {})
-            if port > 0:
-                proto = str(v.get("protocol") or "tcp").strip().lower() or "tcp"
-                hosts_map[ip][(port, proto)] = str(v.get("service") or proto)
+        if not _in_entry_scope(ip):
+            continue
+        hosts_map.setdefault(ip, {})
+        if port > 0:
+            svc_name = str(v.get("service") or "").strip().lower()
+            raw_proto = str(v.get("protocol") or "").strip().lower()
+            if raw_proto in {"tcp", "udp"}:
+                proto = raw_proto
+            elif (port, "udp") in hosts_map[ip]:
+                proto = "udp"
+            elif svc_name in {"coap", "snmp", "bacnet"} or port in {161, 5683, 47808} or (ip, port) in udp_probed_endpoints:
+                proto = "udp"
+            else:
+                proto = "tcp"
+            # Never duplicate an already-known UDP endpoint as TCP (triggers false OOB ECONNREFUSED).
+            if proto == "tcp" and (port, "udp") in hosts_map[ip]:
+                continue
+            hosts_map[ip].setdefault((port, proto), svc_name or proto)
     for r in tool_records:
         if r.get("ok") is not True:
             continue
@@ -497,7 +538,8 @@ def _synthesize_recon_evidence(
         if isinstance(res, dict) and res.get("firewall_decision") == "denied":
             continue
         for ip in _extract_target_ips(r.get("args") or {}):
-            hosts_map.setdefault(ip, {})
+            if _in_entry_scope(ip):
+                hosts_map.setdefault(ip, {})
 
     hosts = [
         {

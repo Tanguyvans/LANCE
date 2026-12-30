@@ -25,6 +25,7 @@ class AggregationInputs:
     cve_evidence: dict[tuple[str, str], dict]
     mqtt_observations: list[dict]
     previous_ids: dict[tuple, str]
+    observed_udp_ports: dict[str, set[int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
