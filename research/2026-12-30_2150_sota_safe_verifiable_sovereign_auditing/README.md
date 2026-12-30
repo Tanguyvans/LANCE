@@ -1,0 +1,30 @@
+# État de l'art révisé (2018–2026) : audit autonome sûr, vérifiable et souverain sur réseaux IoT/OT/IoMT (Papier 1 & perspectives Papier 2)
+
+- **Question et périmètre** : Comment se positionne **LANCE Papier 1** (*audit de sécurité autonome sûr par construction, à preuves vérifiables et 100 % local sur GPU open-weight pour réseaux hétérogènes IT/IoT/OT/IoMT*) face aux agents, benchmarks, moniteurs de référence, défenses IPI et modèles souverains publiés jusqu'au 30 décembre 2026 — et quelles questions ouvertes structurer pour un **Papier 2** dédié à l'audit en continu ($T > 1$) ?
+- **Statut** : **Actif** (ouvert le `2026-12-30`, dernière révision du rapport : **`2026-12-30 22:45 (Europe/Brussels, UTC+01:00)`**, commit de référence `896bf0e` sur `feat/hybrid-mode` ; Vague 1 gelée `o3-freeze-v1` sur `8097505`).
+- **Travaux antérieurs étendus** :
+  - [État de l'art initial du 10 décembre 2026 (86 références)](../2026-12-10-sota-autonomous-iot-ot-pentesting/README.md) — conservé comme socle non-IA et taxonomies ; cette révision l'actualise et l'étend sur la littérature 2025–2026 et le recadrage Papier 1 / Papier 2.
+  - [État de l'art thématique du 21 décembre 2026](../2026-12-21_0109_etat_art_audit_iot_ot/README.md).
+  - [Analyse confirmatoire `O3-FREEZE-v1` et revue de publiabilité (30 déc. 2026)](../2026-12-30_1005_o3_confirmatory_analysis_and_publication_review/README.md).
+- **Documents du dossier** :
+  - [report.pdf](report.pdf) ([source LaTeX](report.tex), [bibliographie BibTeX](references.bib)) — rapport scientifique complet en anglais (**106 références primaires vérifiées**, distinguant articles évalués par les pairs, prépublications arXiv datées, normes/lois et documentations produits, 3 figures vectorielles éditables, registre strict des revendications et synthèse de la revue indépendante à 10 agents Extra High).
+  - [figures/generate_figures.py](figures/generate_figures.py) — script de génération des 3 figures vectorielles (`fig1_sota_coverage_matrix.pdf`, `fig2_trust_boundaries_and_pillars.pdf`, `fig3_two_paper_program.pdf`).
+
+## Synthèse rapide
+
+1. **Positionnement primaire du Papier 1** : recadré loin d'une simple optimisation « `Hybrid` vs `Full` » vers la mesure conjointe d'un auditeur autonome qui maintient une utilité vérifiée sous contraintes opérationnelles par classe d'équipement, garde-fous indépendants du modèle et exécution 100 % locale sur un seul GPU souverain (L40).
+2. **Cartographie 2018–2026 (106 sources primaires)** : comparaison directe contre `PentestGPT`, `CAI v0.5.10` (archivé le 28 août 2026, comparateur historique open-source), `Incalmo` (IEEE S&P '26), `ARTEMIS` (ICLR '26), `APIOT v2` (arXiv mai/sept. '26), `NeuroSploit` (Dos Santos, arXiv sept. '26), `FirmAgent` (NDSS '26), `ALIoTh` (IEEE NOMS '26), `XBOW`, `CyberGym`/`CyberGym-E2E` (ICLR/ICML '26), `PLCBench` (arXiv août '26), `From Controlled to the Wild` (arXiv mai/juil. '26), `ATOBench` (arXiv août '26), `CHeaT` (USENIX Sec '25), `CSA APAS` (2026), `SoundGate` (IEEE Access '26), `AgentSpec` (ICSE '26), `P4Ward` (LCN '25), `CaMeL` (SaTML '26), `MELON` (ICML '25), `FIDES` (NeurIPS '26), `PoC-Gym`, `Peng et al.`, `Trust but Verify` (USENIX Sec '25), `Defensive Refusal Bias` (ICLRw '26) et `PrivacyTrace`.
+3. **Registre strict des revendications & verrous pré-Étape 3** : séparation nette entre preuves gelées Vague 1 (`8097505`, 288 runs), mesures locales L40 Vague 2 en cours (`26/48` à 21h06 CET), validations live dues en Étapes 3–4 et **5 verrous techniques pré-Étape 3** mis au jour par la revue Extra High (`NetMon` TPROXY/routage, harnais `CAI v0.5.10`, déconfondement du prompt IPI 2×2, activation du watchdog OOB en `LANCE_MODE=audit`, et pivot `ssh_exec` / généralisation `v2` sur nouveaux scénarios inédits `S54+`).
+4. **Perspectives Papier 2 (audit continu $T > 1$)** : synthèse sourcée (`NIST SP 800-137`, `VeriFlow`/`Batfish`/`DNA`/`Snowcap`/`Chameleon`, `CORAL`, `Concord` EuroSys '26, `PatchWeaver` USENIX Sec '26, `AWS Continuum`, `NIST IR 8356`) formulant 4 questions de recherche propres hors périmètre du Papier 1.
+
+## Journal de relecture indépendante & limites de lecture
+
+- **Relecture indépendante (2026-12-30, 10 agents Extra High)** : revue critique conduite par 5 agents `Gemini Neon (XHigh)` (audit code, ingénierie Étape 3, généralisation rappel, banc physique Pi 5, conformité SOTA/`AGENTS.md`) et 5 agents `Astra (xhigh)` (président de comité hostile, vérificateur de sources primaires, méthodologie statistique, modèle de menace & sûreté, stratège publication). Périmètre inspecté : `report.tex`, `report.pdf`, `references.bib`, `figures/generate_figures.py`, `objectifs/README.md`, `research/README.md` et le code source associé (`src/netmon/`, `src/benchmark/baselines/`, `src/agent/`).
+- **Corrections intégrées dans la révision `22:45`** : ajout des 5 sources 2025–2026 manquantes (`101 → 106` références), corrections métriques/citations exactes (`Peng et al.`, `AnonVul`, `MELON-Aug`, `FIDES`, `Watchtower`, `CaMeL`, `ATOBench`, `APIOT v2`, `Incalmo`, `ARTEMIS`, `NIS2 Art. 21(2)(f)`, `OpenVEX 0.2.0`), suppression des formulations absolues et prédictions de venue, séparation visuelle de la ligne cible dans Fig. 1 et badges `[Pending]` dans Fig. 2, ancrage du Tableau 2 et ajout des `References` au sommaire, plus ajout de §7.4 listant les 5 verrous code avant Étape 3.
+- **Limites de lecture** : plusieurs travaux 2026 restent des prépublications arXiv explicitement étiquetées comme telles ; les clauses IEC s'appuient sur les résumés publics officiels.
+
+## Suite et documentation liée
+
+- **Ligne directrice et priorités** : [`objectifs/README.md`](../../objectifs/README.md).
+- **Protocole et analyse `O3-FREEZE-v1`** : [`2026-12-30_1005_o3_confirmatory_analysis_and_publication_review/`](../2026-12-30_1005_o3_confirmatory_analysis_and_publication_review/README.md).
+- **Prochaines décisions ouvertes** : clore la Vague 2 L40 (`48/48`), résoudre les 5 verrous code identifiés en §7.4 (`NetMon`, `CAI`, `IPI 2×2`, `LANCE_MODE=audit`, `ssh_exec`) et ajouter 4 contrôles $P_0$ + 5–6 scénarios inédits avant l'exécution des Étapes 3–4.

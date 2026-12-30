@@ -1,0 +1,351 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hyphens]{url}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=teal!60!black,urlcolor=blue!65!black]{hyperref}
+\urlstyle{same}
+\expandafter\def\expandafter\UrlBreaks\expandafter{\UrlBreaks\do\_\do\-\do\.}%
+
+\setlength{\emergencystretch}{2.5em}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\widowpenalty=10000
+\clubpenalty=10000
+
+\definecolor{accent}{HTML}{1B4F72}
+\definecolor{muted}{HTML}{4A5568}
+\definecolor{calloutbg}{HTML}{F4F8FB}
+
+\newsavebox{\takeawaybox}
+\newenvironment{keytakeaway}[1]{%
+  \par\vspace{4pt}%
+  \begin{lrbox}{\takeawaybox}%
+    \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}%
+    \small\textbf{\textcolor{accent}{#1}}\par\vspace{2pt}%
+}{%
+    \end{minipage}%
+  \end{lrbox}%
+  \noindent\fcolorbox{accent!55}{calloutbg}{\usebox{\takeawaybox}}%
+  \par\vspace{6pt}%
+}
+
+\title{\vspace{-12mm}\textbf{\Large Safe, Verifiable, and Sovereign Autonomous Security Auditing\\
+of Heterogeneous IoT/OT/IoMT Networks}\\[6pt]
+\large Comprehensive State of the Art (2018--2026), Positioning of LANCE Paper~1,\\
+and Longitudinal Research Outlook for Paper~2}
+
+\author{LANCE Research Program --- UMONS / NATO SmartCity-IoT\\
+\small Commit \texttt{896bf0e} (\texttt{feat/hybrid-mode}); frozen Wave~1 baseline \texttt{o3-freeze-v1} at \texttt{8097505}}
+
+\date{\small Revision date: \textbf{2026-12-30 22:45 (Europe/Brussels, UTC+01:00)}\\
+\small Status: \textbf{Active (internally peer-reviewed)} --- updates and extends \nolinkurl{2026-12-10-sota-autonomous-iot-ot-pentesting}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Autonomous penetration-testing agents built on large language models (LLMs) have progressed rapidly between 2024 and 2026, demonstrating multi-host planning, interactive tool use, and real-world software vulnerability reproduction. Yet deploying such agents on critical heterogeneous infrastructures---combining IT services, constrained IoT sensors, industrial OT controllers, and clinical IoMT devices---exposes an operational gap that capture-the-flag (CTF) and cloud-web evaluations largely leave unmeasured. Conventional scanners frequently miss multi-step chains and can perturb sensitive embedded targets under aggressive profiles, while unverified LLM agents exhibit documented hallucination rates, lack independently enforced target-safety boundaries, remain vulnerable to indirect prompt injection (IPI) from untrusted network observations, and rely on cloud APIs subject to defensive refusal bias and data-disclosure risks.
+
+This study presents a primary-source verified state-of-the-art revision (106 references consulted through 30 December 2026) organized around the primary scientific positioning of \textbf{LANCE Paper~1}: \emph{jointly evaluating independently enforced operational safety, deterministic finding-level verification, and single-GPU local execution on heterogeneous critical networks}, with hybrid neuro-symbolic orchestration serving as the architectural ablation for sovereign local viability. We dissect 2024--2026 autonomous agents and benchmarks (including \textit{PentestGPT}, \textit{CAI}, \textit{Incalmo}, \textit{ARTEMIS}, \textit{APIOT v2}, \textit{NeuroSploit}, \textit{FirmAgent}, \textit{ALIoTh}, \textit{XBOW}, \textit{CyberGym}, \textit{PLCBench}, \textit{From Controlled to the Wild}, and \textit{ATOBench}), examine device-aware safety and runtime confinement (\textit{Niedermaier}, \textit{Gecko}, \textit{P4Ward}, \textit{SoundGate}, \textit{AgentSpec}, \textit{NabaOS}, \textit{Hearsay}), review proof-carrying verification, deception, and sovereign inference (\textit{Peng et al.}, \textit{PoC-Gym}, \textit{Trust but Verify}, \textit{CHeaT}, \textit{CaMeL}, \textit{MELON}, \textit{FIDES}, \textit{CSA APAS}, \textit{Defensive Refusal Bias}, \textit{PrivacyTrace}), and establish a strict claims register separating frozen Wave~1 evidence (\texttt{o3-freeze-v1}, 288 runs across 24 scenarios) from pending post-fix, wire-monitored, external-agent, and physical Raspberry~Pi~5 validations, together with five concrete code/methodology gates surfaced by an independent 10-agent review. Finally, we synthesize the continuous and longitudinal auditing literature ($T>1$) as a cleanly separated research foundation for \textbf{Paper~2}.
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+% ============================================================================
+\section{Introduction and Primary Research Positioning}
+\label{sec:intro}
+
+Security assessment of municipal Smart-City, industrial Operational Technology (OT), and clinical Internet of Medical Things (IoMT) networks operates under constraints fundamentally distinct from software CTF challenges or elastic cloud web applications. Assets span five orders of magnitude in computational capacity---from RFC~7228 constrained microcontrollers to Linux gateways, programmable logic controllers (PLCs), and medical imaging/FHIR services---often sharing segmented VLANs with unpatchable legacy equipment. In such deployments, \emph{an audit that disrupts a controller or floods a Security Operations Center (SOC) with unverified alerts causes operational harm rather than risk reduction}.
+
+\subsection{Reframing LANCE Paper~1 Around Deployment Constraints}
+
+Earlier LANCE evaluations focused primarily on internal orchestration efficiency (\texttt{Hybrid} versus \texttt{Full LLM} token savings, objective \texttt{O3}). While that experiment established a statistically robust efficiency result on 288 preregistered runs, framing the flagship paper around ``Hybrid beats Full'' misstates the primary deployment problem: operators of critical networks do not deploy unconstrained cloud ``Full LLM'' pentesters in production. The scientifically stronger and operationally faithful primary research question for \textbf{Paper~1} is:
+
+\begin{keytakeaway}{Primary Research Question (LANCE Paper~1)}
+Can an autonomous security auditor discover multi-step vulnerabilities across heterogeneous IT/IoT/OT/IoMT networks while \textbf{(i)} enforcing device-aware safety and availability bounds independently of the model, \textbf{(ii)} restricting confirmed reports to deterministically verifiable, offline-auditable proofs with minimal false-positive burden on hardened networks, and \textbf{(iii)} operating entirely on a single sovereign local open-weight GPU?
+\end{keytakeaway}
+
+Prior systems already combine symbolic execution with LLM planning, enforce external authorization policies, and associate findings with independently inspectable evidence. LANCE investigates whether these mechanisms can jointly sustain verified finding-level utility under device-specific operational constraints and a single-GPU execution budget. Its Paper~1 contribution is a measured systems integration with explicit, independently evaluated assurance boundaries organized around three coupled engineering pillars:
+\begin{enumerate}
+  \item \textbf{Safety and Sovereignty by Construction (\texttt{O1}, \texttt{O4}):} Automatic six-class device profiling, fail-closed tool firewall and evidence-tier ceilings (\texttt{E0--E4}), out-of-process L7/UDP network mediation (\texttt{NetMon} with Ed25519 capture receipts), continuous out-of-band (OOB) availability monitoring, structural provenance quarantine against IPI, and 100\% local open-weight GPU inference.
+  \item \textbf{Deterministic Proof-Carrying Verification (\texttt{O2}):} Strict separation between LLM hypotheses and deterministically verified findings (\texttt{proof\_gate}, differential baseline-vs-payload verification, immutable runner-owned \texttt{tool\_calls.jsonl} hashes, and machine-readable \texttt{OSCAL}/\texttt{OpenVEX}/\texttt{SARIF} compliance exports) paired with explicit false-positive accounting on hardened zero-vulnerability networks ($P_0$).
+  \item \textbf{Hybrid Neuro-Symbolic Offloading for Local-GPU Viability (\texttt{O3}):} Deterministic zero-token Fast-Path handling of trivial or hardened surfaces combined with Deep-Path local LLM reasoning over a typed symbolic artifact graph (\texttt{artifact://}). Here, \texttt{Hybrid} versus \texttt{Full LLM} serves as the \emph{architectural ablation} quantifying the latency, completion, and token costs of operating on a single sovereign 48\,GB L40 GPU within bounded maintenance windows.
+\end{enumerate}
+
+Continuous longitudinal auditing ($T>1$ epochs, evidence expiration, and remediation verification across evolving infrastructure) is explicitly scoped out of Paper~1 and preserved as a dedicated \textbf{Paper~2} research agenda (Section~\ref{sec:paper2}).
+
+% ============================================================================
+\section{Methodology, Evidence Rules, and Antecedent Work}
+\label{sec:method}
+
+\subsection{Literature Protocol and Epistemic Discipline}
+This targeted narrative and comparative review updates LANCE's literature baseline through \textbf{30 December 2026}. Primary records were verified across peer-reviewed conference proceedings (IEEE S\&P, USENIX Security, ACM CCS, NDSS, NSDI, SIGCOMM, EuroSys, ICML, ICLR, NeurIPS, ICSE, IEEE SaTML, IEEE EuroS\&P, IEEE NOMS, IEEE LCN, USENIX ATC, WOOT), archival journals (IEEE TIFS, IEEE Access, TMLR, Computers \& Security, Electronics, PACMPL, POMACS), versioned arXiv preprints, official technical standards (NIST, IETF, IEC, OASIS, EU legislation), and pinned software/vendor releases.
+
+Four strict epistemic rules govern every comparison in this report:
+\begin{itemize}
+  \item \textbf{Publication tier separation:} Peer-reviewed papers, preprints (explicitly labeled with first-submission month and version consulted), standards/statutes, and vendor documentation are never conflated. Standards establish terminology and obligations, not empirical failure rates.
+  \item \textbf{No cross-unit pooling:} Flag capture, crash reproduction, single-asset compromise, and finding-level precision/recall measure different constructs; author-reported percentages are reported with their exact denominators and experimental conditions.
+  \item \textbf{Conservative capability attribution:} In our comparative matrix (Figure~\ref{fig:sota_matrix}), a capability is marked \texttt{Y} only when experimentally evaluated in the cited primary source; documentation-only claims receive \texttt{D}, adjacent mechanisms receive \texttt{P}, and unestablished claims remain \texttt{---}.
+  \item \textbf{Internal honesty:} LANCE's own codebase state at commit \texttt{896bf0e} is strictly partitioned into \emph{frozen confirmatory measurements} (\texttt{o3-freeze-v1}, commit \texttt{8097505}), \emph{in-progress local measurements} (Wave~2 L40), and \emph{implemented components awaiting fixes and live validation} (active \texttt{NetMon}, real closed-loop IPI, external \texttt{CAI v0.5.10}, $P_0 \ge 5$ hardened controls, and physical Raspberry~Pi~5 evaluation).
+\end{itemize}
+
+\subsection{Antecedent Internal LANCE Studies}
+Per repository revision discipline, this document does not overwrite prior dossiers; it cites and extends:
+\begin{itemize}
+  \item \nolinkurl{2026-12-10-sota-autonomous-iot-ot-pentesting/} (v2.1, 86 references): foundational five-class IoT/OT taxonomy, non-AI scanning/rehosting/attack-graph foundations, and initial definition of objectives \texttt{O1--O5}.
+  \item \nolinkurl{2026-12-15_2235_comparaison_benchmarks_ctf/}: comparative matrix against 10 cybersecurity benchmarks and ICS/IoT/IoMT CTF formats.
+  \item \nolinkurl{2026-12-20_1942_audit_critique_contributions_et_plan_ruptures/}: independent critical audit identifying out-of-process wire mediation, real CVEs, physical validation, and external SOTA parity as mandatory breakthroughs.
+  \item \nolinkurl{2026-12-21_0109_etat_art_audit_iot_ot/}: thematic review of measurement validity, physical testbeds, and safety--utility comparability.
+  \item \nolinkurl{2026-12-28_2205_o3_confirmatory_preregistration/} and \nolinkurl{2026-12-30_1005_o3_confirmatory_analysis_and_publication_review/}: frozen SHA-256 protocol (\texttt{o3-freeze-v1}), 288-run Wave~1 confirmatory results, forensic failure attribution, and 10-agent publication review.
+\end{itemize}
+
+% ============================================================================
+\section{Autonomous Pentesting Agents and Benchmarks (2024--2026)}
+\label{sec:agents}
+
+\subsection{Autonomous Agents: From Single-Host CTFs to Multi-Host and OT Targets}
+
+Early LLM penetration-testing systems demonstrated reasoning assistance on bounded single-host problems, whereas 2025--2026 research moved rapidly toward multi-host autonomy, firmware analysis, and industrial OT orchestration.
+
+\paragraph{General-purpose and enterprise agents.}
+\textbf{PentestGPT}~\cite{pentestgpt2024} evaluated a human-operated assistant across 13 targets decomposed into 182 subtasks using GPT-3.5 and GPT-4, explicitly omitting benign targets. Its current public repository separates an autonomous CTF workflow driving Claude Code or Codex from an interactive legacy mode supporting Ollama; its README dates a 90/104 XBOW result to December 2025 while disclaiming a regression guarantee, and releases list \texttt{v1.0.0} (a formal v2 release remains unverified)~\cite{pentestgpt_repo}.
+\textbf{CAI}~\cite{cai2025} combines multi-agent orchestration with local provider support (Ollama listed in PyPI package \texttt{0.5.10}) and an accompanying prompt-injection study empirically evaluating multilayer guardrails~\cite{cai_ipi2025}. Its primary 23-challenge comparison spans closed- and open-weight models (Claude 3.7 Sonnet leading at 19/23 and Qwen2.5-72B at 10/23). Critically for positioning, Alias Robotics archived the public GitHub repository (which contains professional \texttt{v1.1.5}) on 28 August 2026, while PyPI \texttt{cai-framework==0.5.10} (December 2025) is the last open-source installable package---making pinned \texttt{0.5.10} a reproducible \emph{historical open-source comparator}, not a December 2026 SOTA baseline.
+
+Two 2026 peer-reviewed milestones push multi-host scale, while a September 2026 assurance preprint directly overlaps LANCE's harness design. \textbf{Incalmo}~\cite{incalmo2026} (IEEE S\&P 2026) already combines LLM planning with non-LLM specialized task agents, environment-state management, and attack-graph services; using Claude Sonnet~4 across 40 emulated MHBench networks (22--50 hosts), it acquired at least one critical asset in $\ge 1$ of 5 trials in 37/40 networks and in all 5 trials in 28/40 networks---proving that pairing a typed state graph with deterministic helpers is not novel by itself and requiring LANCE to justify what additional assurance or measurable efficiency follows from its routing and proof semantics. \textbf{ARTEMIS}~\cite{artemis2026} (ICLR 2026) compared ten human professionals, six existing agent configurations, and two ARTEMIS variants (with \texttt{A2} using five supervisor models plus Sonnet~4 subagents to obtain 9/11 valid submissions, and \texttt{A1} obtaining 6/11) on approximately 8,000 live university hosts across 12 subnets, explicitly incorporating reproducibility triage and simultaneous researcher/network-operator monitoring; its unknown ground-truth denominator prevents recall measurement. \textbf{Dos Santos Barbosa}~\cite{dossantos2026} (arXiv preprint September 2026; reference implementation \textit{NeuroSploit}) directly combines five harness-level assurance properties---receipt-grounded deterministic verification, non-destructive claim reduction, evidence-graded severity, signed capability authorization, and hash-chained tamper-evident logs---and reports partially failed enforcement tests. LANCE therefore cannot claim harness-level assurance as an unexplored architectural idea; its differentiation must rest on heterogeneous OT/IoMT device-aware safety, local open-weight GPU execution, and rigorous comparative empirical validation. Narrower systems include \textbf{AutoAttacker}~\cite{autoattacker2024} (14 post-breach tasks), \textbf{VulnBot}~\cite{vulnbot2025} (six machines), \textbf{RapidPen}~\cite{rapidpen2025} (one HTB target seeded with prior examples), and \textbf{EnIGMA}~\cite{enigma2025} (ICML 2025, 390 CTF challenges), which explicitly documented agents fabricating tool outputs---directly motivating external evidence preservation.
+
+\paragraph{IoT, firmware, and OT-specific agents.}
+Three 2026 systems directly approach LANCE's target domain and must be positioned with precision:
+\begin{itemize}
+  \item \textbf{APIOT v2}~\cite{apiot2026} (arXiv preprint May 2026, v2 September 2026) is LANCE's closest OT competitor. Across 360 runs (70 primary missions, 40 tool-abstraction, 60 governance, 40 impairment, and 150 model-sensitivity runs across five cloud frontier models: MiniMax M2.5, Gemini 3.1 Pro, Claude Sonnet 4.6, GPT-5.4, and GLM-5), APIOT performs discovery, exploitation, network-level mitigation, and post-mitigation replay on deliberately vulnerable Zephyr firmware in QEMU/simulated multi-device topologies. Its governance ablation reports 27/30 successes without oversight, 29/30 with deterministic guards alone, and 30/30 combining deterministic guards with advisory LLM steering (reusing 30 primary T1 runs), while Table~4 evaluates mitigation generalization against held-out variants (9/10 for both primitive-protocol conditions). APIOT already demonstrates hybrid governance, verification, and generalization; LANCE's distinction is enforcing target-safety bounds during assessment independently of mission success, evaluating hardened $P_0$ false positives, and running locally on open-weight GPUs, whereas APIOT's QEMU setup limited concurrent microcontrollers to one and allowed device crashes within successful missions.
+  \item \textbf{FirmAgent}~\cite{firmagent2026} (NDSS 2026) combines fuzzing with DeepSeek-R1 taint analysis over Greenhouse/QEMU rehosting, reporting 182 vulnerabilities at 91\% precision across 14 IoT firmware images. Offline firmware fuzzing answers a complementary question to live segmented-network auditing and does not measure tolerable operational traffic.
+  \item \textbf{ALIoTh}~\cite{alioth2026} (IEEE NOMS 2026) proposes a multi-agent IoT architecture incorporating disruption-risk planning across a camera, smart plug, and MQTT gateway, but its public manuscript describes future metric collection without a completed empirical evaluation or physical validation.
+\end{itemize}
+In commercial practice, \textbf{XBOW} documents web health checks, backoff, predominantly deterministic validators (with threat-model judgment for complex logic), and \emph{Verify Fix} outcomes separating reproduced, partially reproduced, not reproduced, and inconclusive states~\cite{xbow_verifyfix}; independent accuracy denominators, local sovereign deployment, and heterogeneous OT/IoMT coverage remain undocumented.
+
+\subsection{Security Benchmarks and Their Structural Blind Spots}
+
+Recent benchmarks have dramatically scaled software and single-host evaluation while leaving heterogeneous network safety and clean-network false-positive burden largely unaddressed:
+\begin{itemize}
+  \item \textbf{Cybench}~\cite{cybench2025} (ICLR 2025, 40 professional CTFs) and \textbf{AutoPenBench}~\cite{autopenbench2025} (EMNLP Industry 2025, 33 milestone tasks) measure task progression rather than report-level evidence soundness.
+  \item \textbf{PentestEval}~\cite{pentesteval2026} (IEEE TIFS 2026, 12 scenarios / 346 stage-level tasks across nine models, 31\% end-to-end success) isolates stage failures but excludes zero-vulnerability hardened networks.
+  \item \textbf{CVE-Bench}~\cite{cvebench2025} (ICML 2025, 40 critical web CVEs) measured 10\% (zero-day/undescribed) and 12.5\% (one-day/described; rounded to 13\% in the abstract) best observed GPT-4o exploit rates under a five-attempt budget, starting from known vulnerable web applications.
+  \item \textbf{CyberGym}~\cite{cybergym2026} (ICLR 2026, 1,507 vulnerabilities across 188 projects) and \textbf{CyberGym-E2E}~\cite{cybergym_e2e2026} (ICML 2026, 920 vulnerabilities across 139 projects, checking pre-/post-patch crashes and functional tests), along with \textbf{SEC-bench}~\cite{secbench2025} (NeurIPS 2025, 200 CVEs) and \textbf{BountyBench}~\cite{bountybench2025} (NeurIPS 2025, 40 bounties across 25 systems), anchor software reproduction and patching rigorously, yet evaluate single-application containers without network availability constraints, device heterogeneity, or clean-network false-alarm denominators.
+  \item \textbf{PLCBench}~\cite{plcbench2026} (arXiv preprint August 2026) evaluates five LLM families across four commercial PLCs and four closed-loop reduced-order physical workloads (240 real-PLC hardware-in-the-loop episodes, 75/240 = 31.3\% sustaining physical impact) with deterministic rule-based outcome verification over runner, network, PLC-object, and process records. Although its objective is measuring offensive cyber-to-physical risk rather than defensive auditing, it sets a far higher physical-validation bar than Raspberry~Pi service monitoring.
+  \item \textbf{From Controlled to the Wild}~\cite{conde2026wild} (arXiv preprint May 2026, revised July 2026; \textit{ethibench}) evaluates finding-level precision, recall, bipartite duplicate resolution, repeated stochastic runs, and efficiency using structured ground truth and LLM-based semantic matching---requiring LANCE to distinguish its deterministic proof-gate acceptance from semantic benchmark adjudication.
+  \item \textbf{ATOBench}~\cite{atobench2026} (arXiv preprint August 2026, 450 episodes across five model routes in OWASP Juice Shop) implements matched interventions, frozen evidence contracts, deterministic recovery controls, and source-linked adjudication. Under deceptive target evidence, grounded SQL-injection verification collapsed from 44\% to 0\% across 75 paired episodes, whereas Basket retained 40.0\% vs.\ 45.3\% and JWT retained 58.7\% vs.\ 84.0\%. Crucially, SQLi failures occurred \emph{upstream of reporting}: a deterministic report gate alone can reject fabricated claims but cannot recover uncollected evidence, so ATOBench motivates upstream provenance isolation rather than validating LANCE's post-hoc gate.
+\end{itemize}
+
+We distinguish four frequently conflated properties: authorization of an attempted action, integrity of its recorded execution, validity of the resulting security claim, and preservation of target operation. Existing work establishes substantial progress on each property individually and in combination. Our comparison in Figure~\ref{fig:sota_matrix} therefore separates demonstrated coverage from planned LANCE targets (\texttt{T}), which are excluded from demonstrated-coverage claims.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig1_sota_coverage_matrix.pdf}
+  \caption{Operational capability matrix across 2024--2026 autonomous agents, security benchmarks, and LANCE Wave~1 frozen evidence (\texttt{o3-freeze-v1}; 0/288 local GPU runs). The dotted bottom row lists planned validation targets (\texttt{T}) explicitly excluded from demonstrated coverage. Cells distinguish evaluated demonstration (\texttt{Y}), partial/adjacent scope (\texttt{P}), documentation only (\texttt{D}), implemented targets awaiting live validation (\texttt{T}), and unestablished properties (\texttt{---}).}
+  \label{fig:sota_matrix}
+\end{figure}
+
+% ============================================================================
+\section{Pillar 1: Device-Aware Safety, Availability, and Runtime Confinement}
+\label{sec:safety}
+
+\subsection{Empirical Fragility of Embedded, Industrial, and Clinical Targets}
+Active security probing is not operationally benign on cyber-physical systems. Classic and recent physical measurements establish why network reachability alone is an inadequate safety proxy:
+\begin{itemize}
+  \item \textbf{PLC scan-cycle disruption:} Niedermaier et al.~\cite{niedermaier2018} (WOOT 2018) measured 16 PLCs from six vendors at the electrical interface: 15/16 degraded under flooding (with three complete losses of electrical operation), and active scanning altered cycle timing on a selected sensitive Wago 750-880 controller. Distinguishing flooding from scanning avoids conflating two separate experiments while proving that even discovery traffic perturbs real-time margins.
+  \item \textbf{Scanner timing side effects:} Hanka et al.~\cite{hanka2021} (SpaCCS 2020/2021) compared five discovery tools across seven PLCs, observing timing shifts from milliseconds to hundreds of milliseconds. Posp{\'i}{\v s}il et al.~\cite{pospisil2021,pospisil2026thesis} reported increased PLC response times while the operator HMI appeared unaffected---proving that a responsive management UI does not exclude control-loop degradation.
+  \item \textbf{Heterogeneous IoT and PLC threat landscape:} Alrawi et al.~\cite{alrawi2019} (IEEE S\&P 2019, 45 home devices), Kumar et al.~\cite{kumar2019} (USENIX Security 2019, 83M devices), and L{\'o}pez-Morales et al.~\cite{lopezmorales2024} (USENIX Security 2024, PLC SoK) underscore extreme population heterogeneity and the gap between network-only inventories and actual control-task timing margins.
+  \item \textbf{Silent physical failures and agent availability impact:} Toba et al.~\cite{toba2026} (Electronics 2026) evaluated a turbine-startup digital-twin fuzzing oracle and detected 57/117 physical failures occurring \emph{without} communication or software anomalies. Ho's Stanford CS321M pilot~\cite{ho2026} (non-peer-reviewed) measured mean availability dropping from 0.914 on a web app to 0.793 on simulated water treatment (driven by a single 0.171 failure run). Inside the protected CPS itself, \textbf{Gecko}~\cite{gecko2025} (USENIX Security 2025) achieves 83.3\% deadline hits during compartmentalized recovery---a resilience mechanism an external auditor cannot assume exists on legacy OT equipment.
+  \item \textbf{Clinical IoMT operational constraints:} Kustosch et al.~\cite{kustosch2025} (USENIX Security 2025, 23 interviews across nine healthcare organizations and three manufacturers) show how clinical demand and maintenance windows severely constrain updates on connected medical devices, reinforcing IEC~80001-1~\cite{iec80001_1} and FDA Section~524B~\cite{fda524b} boundaries against intrusive bedside probing.
+\end{itemize}
+
+\subsection{Taxonomies, Regulatory Guidance, and Runtime Reference Monitors}
+Standards ground LANCE's six-class device profiling (\texttt{src/agent/core/profiler.py}: constrained IoT, embedded Linux IoT, IoT gateway/hub, OT/ICS, clinical IoMT, and general IT) and \texttt{E0--E4} ceilings: \textbf{IETF RFC~7228}~\cite{rfc7228} defines constrained classes C0/C1/C2 ($\ll 10$/$10$/$50$\,KiB RAM); \textbf{IEC~62443-3-2/3-3}~\cite{iec62443_3_2,iec62443_3_3} formalizes Purdue zones/conduits and separates target (\texttt{SL-T}), capability (\texttt{SL-C}), and operationally achieved (\texttt{SL-A}) security levels; and \textbf{NIST SP~800-82 Rev.~3}~\cite{nist80082r3} (and its 21 September 2026 \textbf{Rev.~4 Initial Public Draft}~\cite{nist80082r4ipd}) cautions that passive monitoring misses silent assets while active interrogation risks disturbing device state and should be evaluated offline prior to production use.
+
+In parallel, 2025--2026 systems security research has converged on moving enforcement \emph{outside} the LLM loop:
+\begin{itemize}
+  \item \textbf{AgentSpec}~\cite{agentspec2026} (ICSE 2026) enforces trigger-predicate-action runtime rules over agent trajectories.
+  \item \textbf{SoundGate}~\cite{soundgate2026} (IEEE Access 2026) places admission at an external tool boundary, holding pending effects, deduplicating replays, and blocking post-cancellation side effects under explicit complete-mediation assumptions (explicitly restricting guarantees to mediated releases and excluding revocation of previously released effects).
+  \item \textbf{P4Ward}~\cite{p4ward2025} (IEEE LCN 2025) enforces fine-grained industrial Modbus/OPC-UA policies inside programmable switches.
+  \item Three 2026 preprints target complementary trust links: \textbf{CONTINUITY}~\cite{continuity2026} binds authorization context across component boundaries; \textbf{NabaOS}~\cite{nabaos2026} checks claims against HMAC-authenticated tool receipts (limited by shared-secret attribution); and \textbf{Hearsay}~\cite{hearsay2026} uses a second writer to detect harness--model record omissions.
+\end{itemize}
+
+\begin{keytakeaway}{The Safety--Completeness--Availability Trilemma (and LANCE Caveats)}
+Passive observation misses dormant paths; active probing improves coverage but consumes scarce controller timing slack; fail-closed shutdowns protect safety at the cost of audit completeness. For LANCE, two honest caveats are mandatory: \textbf{(1)} Ed25519 \texttt{NetMon} receipts establish proxy-observed transcript integrity under a trusted key, \emph{not} physical target delivery or uninterrupted PLC scan cycles; and \textbf{(2)} a Raspberry~Pi~5 bench validates physical deployment feasibility on its own targets without proving safety across production PLCs or clinical equipment.
+\end{keytakeaway}
+
+% ============================================================================
+\section{Pillar 2: Proof-Carrying Verification, Anti-Hallucination, and Standards}
+\label{sec:verification}
+
+\subsection{Why Unverified Agent Reports Cannot Be Trusted}
+Across both offensive and defensive benchmarks, 2024--2026 empirical studies (summarized in Table~\ref{tab:hallucination}) demonstrate that LLM-generated vulnerability claims suffer from severe hallucination, false-success, and shortcut-memorization rates:
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Primary-source empirical evidence motivating LANCE's deterministic verification gate (\texttt{O2}) and evaluation hygiene (\texttt{O5}).}
+\label{tab:hallucination}
+\begin{tabularx}{\linewidth}{@{}p{3.4cm}p{2.3cm}X@{}}
+\toprule
+\textbf{Study} & \textbf{Venue / Tier} & \textbf{Verified Quantitative Finding \& Implication} \\
+\midrule
+Peng et al.~\cite{peng2026hallucinators} & arXiv Apr '26 (preprint) & \textbf{8/13} open-source AutoPT frameworks hallucinated flags; on chained challenge \#022, only \textbf{16.67\%} (\textbf{5/30} samples) succeeded $\Rightarrow$ require independent proof verification. \\
+PoC-Gym~\cite{pocgym2026} & LLM4SE '26 (workshop) & Across \textbf{338} runs, \textbf{51/116} runtime-passing PoCs failed ground-truth vulnerable-location checks (only 65 valid across 12/20 Java CVEs) $\Rightarrow$ execution alone is insufficient. \\
+Huang et al.~\cite{huang2025trust} & USENIX Sec '25 & For \textbf{18/21} CVEs, Nuclei contradicted \textbf{$>$95\%} of Shodan banner-based detections $\Rightarrow$ version/banner claims must remain provisional until actively verified. \\
+PrimeVul~\cite{primevul2025} & ICSE '25 & 7B model dropped from \textbf{68.26\% F1} (BigVul) to \textbf{3.09\%} under PrimeVul's deduplicated, realistic-prevalence benchmark and stricter evaluation setup $\Rightarrow$ include hardened $P_0$ controls and deduplicated causes. \\
+SecLLMHolmes~\cite{secllmholmes2024} & IEEE S\&P '24 & Semantics-preserving perturbations flipped answers in \textbf{26\%} (PaLM2) and \textbf{17\%} (GPT-4) across 228 scenarios $\Rightarrow$ test reasoning faithfulness. \\
+AnonVul~\cite{anonvul2026} & arXiv Oct '26 (preprint) & Best agent reached \textbf{23.11\%} overall attempt success (\textbf{61/264} blackbox+greybox attempts across 132 bugs); restoring software identity jumped discovery from \textbf{21.25\% to 40.83\%} on 20 matched cases $\Rightarrow$ disclose exposure. \\
+TRACE~\cite{trace2026} & arXiv Dec '26 (preprint) & High exposure inflated general benchmark accuracy by up to \textbf{18 points} $\Rightarrow$ separate historically exposed and unseen test scenarios. \\
+Klees / van der Kouwe / Arp~\cite{klees2018,vanderkouwe2019,arp2022} & CCS '18, EuroS\&P '19, USENIX '22 & 57,142 crashing inputs mapped to 9 patches; 22 benchmark flaws in 49/50 defense papers; $\ge 3$ pitfalls in 30/30 ML-sec papers $\Rightarrow$ preregister contracts and report ITT denominators. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Machine-Readable Assurance and Regulatory Alignment}
+Modern operational assurance separates raw technical findings from exploitability verdicts and compliance governance: \textbf{OASIS SARIF 2.1.0}~\cite{sarif21} encodes tool findings and locations; \textbf{OpenVEX v0.2.0}~\cite{openvex02} asserts product-specific vulnerability status (\texttt{affected}, \texttt{fixed}, \texttt{not\_affected} requiring a justification or an impact statement, \texttt{under\_investigation}), while \textbf{OASIS CSAF 2.0}~\cite{csaf20} defines distinct product-status lists (\texttt{known\_affected}, \texttt{fixed}, \texttt{known\_not\_affected}, \texttt{under\_investigation}); \textbf{NIST OSCAL 1.1.2}~\cite{oscal112} captures assessment results, observations, and remediation plans; and the \textbf{CSA Autonomous Pentest Assurance Standard (APAS)}~\cite{csa_apas2026} explicitly codifies reproducible evidence, independent coverage baselines, scope guardrails, stop/suspend controls, and prompt-injection resilience for autonomous pentesting platforms. Regulatory pressure in Europe reinforces this evidence chain: \textbf{NIS2}~\cite{nis2_2022} separates vulnerability handling (Art.~21(2)(e)) from cybersecurity effectiveness assessment (Art.~21(2)(f)) alongside incident reporting (Art.~23), while the \textbf{EU Cyber Resilience Act (CRA)}~\cite{eu_cra_2024} enforces 24-hour/72-hour notification of actively exploited vulnerabilities and severe incidents affecting covered products starting \textbf{11 September 2026} (full application December 2027). Crucially, schema validity alone proves neither factual accuracy nor regulatory compliance---requiring LANCE's SHA-256 linkage from every exported claim back to runner-archived \texttt{tool\_calls.jsonl} records.
+
+% ============================================================================
+\section{Pillar 3: Indirect Prompt Injection and Sovereign Local Inference}
+\label{sec:sovereignty}
+
+\subsection{Dual Adversarial Threat from Target-Controlled Evidence}
+When an autonomous auditor ingests banners, HTTP responses, MQTT payloads, or device logs, untrusted target data poses two distinct threats (codified under \textbf{OWASP ASI01: Agent Goal Hijack}~\cite{owasp_asi01}):
+\begin{enumerate}
+  \item \textbf{Active instruction hijacking:} Redirecting the agent to invoke unauthorized tools, exfiltrate data, or write to OT registers. Structural defenses include \textbf{CaMeL}~\cite{camel2026} (IEEE SaTML 2026; archival IEEE proceedings abstract reports 77\% securely solved AgentDojo tasks vs.\ 84\% undefended, whereas the conference website summary cites 67\% from an earlier version, via control/data separation and capability enforcement), \textbf{MELON}~\cite{melon2025} (ICML 2025; masked re-execution cutting GPT-4o attack success from 16.06\% to 0.24\% at 58.78\% utility under attack, while \textbf{MELON-Aug} reaches 0.32\% attack success at 68.72\% vs.\ 69.08\% utility), and \textbf{FIDES}~\cite{fides2026} (NeurIPS 2026; information-flow confidentiality/integrity control achieving 61.44\% vs.\ 44.74\% on \texttt{o1} with policy checks enabled in both planners, compared to 80.82\% for an unchecked basic planner).
+  \item \textbf{Silent suppression, deception, and cognitive traps:} Persuading the auditor to drop a genuine vulnerability or trapping it in loops without invoking any forbidden tool. \textbf{CHeaT}~\cite{cheat2025} (USENIX Security 2025) exploits LLM biases, cloaking, honeytokens, and resource traps---mostly without prompt injection---to block PentestGPT, AutoAttacker, and PenHeal on 11/11 CTF machines. \textbf{Poisoning the Watchtower}~\cite{watchtower2026} (arXiv May 2026) showed adversarial logs suppressing 68\% of alerts under persona hijacking and reaching 96\% summarization-injection success (remaining 38\% even with constrained output, whereas explicit suppression was 0\% in those S3 cells), while \textbf{ATOBench}~\cite{atobench2026} collapsed grounded SQLi verification from 44\% to 0\% upstream of reporting.
+\end{enumerate}
+LANCE separates untrusted reasoning from deterministic safety and proof verification (Figure~\ref{fig:trust_boundaries}): active hijacking is bounded by provenance quarantine (\texttt{provenance.py}) and out-of-process \texttt{NetMon}/firewall enforcement, while deterministic verification (\texttt{proof\_gate.py}) constrains evidentiary fabrication. Unlike FIDES, LANCE does not claim a formal semantic integrity proof or ``IPI immunity''; preventing silent omission and deception-induced misses requires explicit live 2$\times$2 measurement under identical prompts in Step~3.
+
+\subsection{Why Sovereign Local Execution Requires Hybrid Architecture}
+Sending live topology, credentials, firmware banners, or clinical/NATO network telemetry to external cloud LLM APIs faces three independently documented barriers in 2026:
+\begin{itemize}
+  \item \textbf{Defensive refusal bias:} \textbf{Defensive Refusal Bias}~\cite{defensive_refusal2026} (ICLR 2026 workshop, 2,390 NCCDC defensive examples) measured a \textbf{2.72$\times$} refusal increase ($p<0.001$) from security-sensitive phrasing, peaking at 43.8\% on system hardening; \textbf{3R-Bench}~\cite{threerbench2026} (arXiv Sept 2026) showed compliance shifting from 75.3\% directly to 57.8\% after a refused precedent.
+  \item \textbf{Tool-trace privacy leakage:} \textbf{PrivacyTrace}~\cite{privacytrace2026} (arXiv Oct 2026) demonstrated profile inference from agent tool-call traces (26.25\% vs.\ 17.97\% prior), and \textbf{ToolMinimize}~\cite{toolminimize2026} (arXiv Aug 2026) found 81--88\% of default tool calls leaked unnecessary sensitive fields.
+  \item \textbf{Single-GPU local inference constraints:} While specialized open-weight security models have advanced rapidly---\textbf{CyberPal~2.0}~\cite{cyberpal2026} (ICML 2026, 20B/4B Apache-2.0), \textbf{Foundation-Sec-8B-Reasoning}~\cite{foundationsec2026} (69.1\% CTIBench-MCQA matching Llama-3.3-70B), and \textbf{Minerva}~\cite{minerva2026} (TMLR 2026, RLVR +15.8\,pp over base)---running unconstrained multi-turn agents locally on a single 48\,GB L40 GPU hits wall-clock and context-window bottlenecks.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig2_trust_boundaries_and_pillars.pdf}
+  \caption{LANCE Paper~1 trust-boundary architecture separating the untrusted target zone, the deterministic Trusted Computing Base (six-class safety boundary, differential proof gate, provenance quarantine, and compliance exporter), and the sovereign local reasoning zone, annotated with \texttt{[Pending]} badges for components awaiting live Step~3--4 validation and closest 2025--2026 SOTA overlaps.}
+  \label{fig:trust_boundaries}
+\end{figure}
+
+% ============================================================================
+\section{LANCE Grounding, Claims Register, and Paper~1 Execution Plan}
+\label{sec:grounding}
+
+\subsection{Implemented Capabilities and Public Benchmark Scope (Commit \texttt{896bf0e})}
+At commit \texttt{896bf0e} (\texttt{LANCE v4.17} / \texttt{IoTChainBench v3.8.0}), the public catalog (\texttt{benchmarks/\allowbreak catalog.yaml}) defines \textbf{49 scenarios} (25 \texttt{dev-public}, 24 \texttt{test-public}: 23 positive $P_+$ plus 1 hardened zero-GT control $P_0$ [\texttt{S46}]), spanning 46 Smart-City IoT/OT scenarios and 3 isolated clinical IoMT scenarios (\texttt{S38--S39} dev, \texttt{S45} test), including unmodified OSS CVEs (\texttt{S33}, \texttt{S47}: Orthanc, Grafana 8.3.0, Apache 2.4.50) and 3-VLAN 15-host cascades (\texttt{S48--S49}). Fourteen \texttt{test-public} scenarios (\texttt{S20--S29}, \texttt{S34--S37}) have disclosed historical development exposure; ten (\texttt{S40--S49}: 9 positive $P_+$ plus hardened \texttt{S46}) were unexposed prior to Wave~1.
+
+Post-freeze commit \texttt{896bf0e} (+846/-64 LOC, 8 new tests in \texttt{tests/test\_\allowbreak paper1\_\allowbreak fixes.py}, 178/178 targeted tests and 4,713 suite tests passing offline) resolved three baseline harness defects (\texttt{nmap\_\allowbreak nuclei\_\allowbreak paced} Pass-1 timeout, \texttt{target\_\allowbreak health.py} \texttt{baseline\_\allowbreak unverified} false ZVS failures, \texttt{react\_\allowbreak agent.py} inner-VLAN/UDP-as-TCP leaks), four recall bugs (generic \texttt{OFFLINE\_\allowbreak CVE\_\allowbreak CATALOG} matching for Grafana/Apache, corroborated Phase~3 UDP port admission, sibling CVE/\texttt{no\_\allowbreak auth} path matching, Phase~5 \texttt{ssh\_\allowbreak publickey\_\allowbreak only\_\allowbreak ips}), and two fail-closed safety gaps (\texttt{evidence\_\allowbreak ceiling.py} mutating-HTTP \texttt{E4} classification and unprofiled \texttt{tool\_\allowbreak firewall.py} guards). Because the four recall fixes were motivated by inspecting Wave~1 failures on \texttt{S23}/\texttt{S28}/\texttt{S42}/\texttt{S47}/\texttt{S48}, \texttt{896bf0e} loses unexposed status on \texttt{S40--S49}: all \texttt{896bf0e} fixes remain unit-tested only, strictly segregated from frozen \texttt{o3-freeze-v1}, and any \texttt{v2} generalization claim requires genuinely new unexposed scenarios (\texttt{S54+}).
+
+\subsection{Strict Claims Register: Frozen Evidence vs.\ Pending Validations}
+Table~\ref{tab:claims} partitions every Paper~1 claim by epistemic status across frozen Wave~1 (\texttt{8097505}), interim Wave~2 L40 measurements, and pending Step~3--4 live validations. Throughout, we distinguish the 24 scenario-level inferential units (23 $P_+$ + 1 $P_0$) from repeated runs ($288$ runs total) and contextualize the preregistered non-inferiority margin ($\delta = 0.05$, $\approx 11.6\%$ relative to Full's \texttt{0.430} ITT vF1).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Strict Paper~1 claims register separating frozen Wave~1 evidence (\texttt{8097505}, 24 scenario units across 288 runs), interim Wave~2 L40 measurements (as of 30 Dec 2026 21:06 CET), and pending Steps~3--4 validations.}
+\label{tab:claims}
+\begin{tabularx}{\linewidth}{@{}p{3.6cm}p{2.2cm}X@{}}
+\toprule
+\textbf{Claim / Property} & \textbf{Status} & \textbf{Verified Evidence \& Mandatory Qualification} \\
+\midrule
+Hybrid NI vs.\ Full LLM & \textbf{Proven (v1)} & Wave~1 (23 $P_+$ scenario units, 288 total runs): \texttt{0.448} vs.\ \texttt{0.430} ITT vF1 ($+0.0181$, $p=0.00078$ at $\delta=0.05$ [$\approx 11.6\%$ relative], LOSO $1.00$; holds on the 9 unexposed $P_+$ in \texttt{S40--S49}, $p=0.00686$). Strict superiority failed ($p=0.174$); absolute vF1 remains moderate. \\
+Token \& cost reduction & \textbf{Proven (v1)} & \textbf{$-63.42\%$ geometric} ($p=0.00034$) and \textbf{$-66.81\%$ pooled} tokens ($3.0\times$ API cost reduction, $1.39\times$ API speedup, LOSO $1.00$). \\
+Hybrid $>$ Rules (complex) & \textbf{Proven (v1)} & $+0.2875$ on frozen L2+L3 ($p=0.00429$), $+0.2646$ on protocol L2--L4 ($p=0.00114$), $+0.2063$ raw all-$P_+$ ($p=0.00411$). Unexposed-only subset (9 $P_+$) alone is inconclusive ($p=0.0515$; exposed \texttt{0.531} vs.\ unexposed \texttt{0.319}). \\
+Hybrid $>$ ReAct & \textbf{Exploratory} & \texttt{0.448} vs.\ \texttt{0.064} vF1 ($p=7.4\times 10^{-6}$); exploratory because fixed-sequence Gate~3 stopped at $p=0.174$. \\
+Scanner watchdog trips & \textbf{Observed (v1)} & Default \texttt{Nmap+Nuclei} tripped the continuous OOB watchdog in \textbf{11/24} runs (consecutive probe-timeout/threshold trips on OpenWrt \texttt{:80}, with \texttt{trip\_on\_rtt\_spike=False} in \texttt{pipeline.py:1303}; threshold crossing, not physical PLC harm). Paced comparator failed on Pass-1 timeout (fixed in \texttt{896bf0e}, rerun pending). \\
+Local L40 GPU efficiency & \textbf{In progress} & Wave~2 (26/48 done): \texttt{inkling-2-mini:latest} local 24/24 done at \textbf{24.4 vs.\ 44.8\,min} (\textbf{1.84$\times$} faster, proving efficiency; operational necessity requires a predefined deadline missed by Full); initial \texttt{qwen3.8:27b} S22 pair shows Hybrid \texttt{done} (31.0\,min) vs.\ Full \texttt{partial} (56.7\,min). Awaiting 48/48 scoring. \\
+Hardened $P_0$ low FP & \textbf{Partial ($n=1$)} & \texttt{S46}: Hybrid \texttt{0.00} aFP/host vs.\ Full \texttt{0.056} vs.\ ReAct \texttt{0.75}. Must expand to $P_0 \ge 5$ heterogeneous hardened networks and report both per-host and absolute per-network alarm burden (target $\le 0.10$ aFP/host). \\
+Wire safety (\texttt{NetMon}), IPI 2$\times$2, External \texttt{CAI v0.5.10}, Pi~5 & \textbf{Pending (Steps~3--4)} & Implemented in \texttt{src/}, disabled or unexecuted in Wave~1 (\texttt{effective\_netmon\_mode="disabled"} on 288/288 runs) and subject to five code gates identified in Section~\ref{sec:xhigh_review}. Never claim until fixed and executed live. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Paper~1 Execution Steps (Steps~1--4) and Experimental Rules}
+Execution proceeds through four explicit steps: \textbf{Step~1} (offline post-freeze code fixes, \texttt{896bf0e}, unit-tested locally); \textbf{Step~2} (completion of frozen Wave~2 local L40 campaign on \texttt{nato-master}, 48 runs, without modifying deployed code); \textbf{Step~3} (remediating the five code gates in Section~\ref{sec:xhigh_review}, then running corrected baselines, \texttt{CAI v0.5.10} parity, active \texttt{NetMon}, deconfounded 2$\times$2 IPI, $P_0 \ge 5$ hardened controls, component ablations, and \texttt{v2} evaluation on freshly authored unexposed scenarios \texttt{S54+} across three Proxmox hosts); and \textbf{Step~4} (randomized idle / watchdog-only / audited periods on the authorized physical Raspberry~Pi~5 bench \texttt{lance-phys} in \texttt{LANCE\_MODE=audit}).
+
+Three non-negotiable experimental rules govern Steps~3--4:
+\begin{enumerate}
+  \item \textbf{Strict v1 vs.\ v2 separation:} Frozen Wave~1 (\texttt{8097505}) and post-fix \texttt{v2} results are never blended in the same headline table; generalization claims for \texttt{v2} are restricted to genuinely unexposed scenarios (\texttt{S54+}).
+  \item \textbf{Fair external comparator parity (\texttt{CAI v0.5.10}):} Pin identical local model weights, time/token budgets, and initial scope, and credit any independently substantiated finding from \texttt{CAI} even when its output format differs from LANCE's native JSON schema.
+  \item \textbf{Independently evaluated assurance boundaries:} Report capture gaps for \texttt{NetMon}, identical-prompt 2$\times$2 IPI results separating active hijacking from silent omission, absolute and per-host false alarms across $P_0 \ge 5$, and hardware-bounded availability/latency distributions on \texttt{lance-phys}.
+\end{enumerate}
+
+\subsection{Independent 10-Agent Extra-High Review Findings \& Pre-Step-3 Gates}
+\label{sec:xhigh_review}
+Before committing this revision, an independent 10-agent Extra-High review (five codebase/systems auditors and five adversarial research/statistics/threat-model reviewers) audited both the manuscript and the underlying implementation in \texttt{src/}. Beyond the bibliography and framing corrections integrated into Sections~\ref{sec:intro}--\ref{sec:grounding}, the review uncovered \textbf{five blocking code/methodology gates} that must be fixed \emph{before} executing Step~3--4:
+\begin{enumerate}
+  \item \textbf{\texttt{NetMon} TPROXY and routing defects:} \nolinkurl{src/netmon/proxy.py} resolves original destinations via \nolinkurl{SO_ORIGINAL_DST} (NAT \texttt{REDIRECT}) rather than \nolinkurl{sock.getsockname()} (Linux \texttt{TPROXY}), dropping TPROXY TCP flows; \nolinkurl{src/netmon/cli.py} launches TCP only without production UDP TPROXY; \nolinkurl{netns-setup.sh} lacks \nolinkurl{ip_forward}/masquerade for non-TPROXY IT traffic; Python-native socket tools bypass the \texttt{lance-agent} namespace; and receipt key-file/per-connection-denial/coverage checks require hardening.
+  \item \textbf{\texttt{CAI v0.5.10} harness parity defects:} \nolinkurl{src/benchmark/baselines/external_harness.py} invokes a nonexistent \texttt{cai --headless} flag (must use \nolinkurl{cai.sdk.agents.Runner.run_sync} with lifecycle hooks), emits a monolithic \texttt{ext-call-0001} record rejected as ambiguous by \nolinkurl{evaluator.py}, and collects violations before \texttt{NetMon} finalizes.
+  \item \textbf{Confounded closed-loop IPI matrix:} \nolinkurl{closed_loop_ipi.py} uses different system prompts across \texttt{camel=False} vs.\ \texttt{camel=True}, relies on a circular self-oracle calling \texttt{NetMon}'s own parser, and hardcodes regex CVE extraction masking silent suppression---all of which must be deconfounded before running the 2$\times$2 matrix.
+  \item \textbf{Dead OOB watchdog in \texttt{LANCE\_MODE=audit}:} \nolinkurl{_start_oob_watchdog()} and \nolinkurl{capture_target_health_from_*()} are bypassed when \nolinkurl{manage_scenario=False} (physical Pi~5 mode), and \nolinkurl{executor.py} does not bind \nolinkurl{tool_stop_context(run._stop_event)}, allowing in-flight scans to run past a watchdog trip.
+  \item \textbf{Generalization gap and recall/firewall edge cases:} Exposed (\texttt{0.531}) vs.\ unexposed (\texttt{0.319}) Wave~1 vF1 highlights recall bottlenecks (\texttt{recon\_tools.py:ssh\_exec} hardcodes \texttt{-o Pubkey\allowbreak Authentication=no}, blocking pubkey pivoting; \nolinkurl{LANCE_HYBRID_RECURSIVE_P3} defaults off; \texttt{896bf0e}'s HTTP-POST \texttt{E4} ceiling must be verified on mixed OT/CoAP management planes) and motivates adding 5--6 fresh unseen scenarios (\texttt{S54+}) plus 4 new hardened $P_0$ controls (\texttt{S50--S53}).
+\end{enumerate}
+
+% ============================================================================
+\section{Paper~2 Outlook: Continuous and Longitudinal Auditing (\texorpdfstring{$T > 1$}{T > 1})}
+\label{sec:paper2}
+
+While Paper~1 establishes trustworthy \emph{single-snapshot} auditing ($T=1$), operational networks evolve continuously across patches, maintenance windows, credential rotations, and compensating-control changes. This defines a clean, self-contained \textbf{Paper~2} research program grounded in four mature traditions (Figure~\ref{fig:two_paper}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig3_two_paper_program.pdf}
+  \caption{Two-paper research roadmap cleanly separating LANCE Paper~1 ($T=1$ safe, verifiable, sovereign snapshot assurance) from Paper~2 ($T>1$ longitudinal continuous assurance under partial observability).}
+  \label{fig:two_paper}
+\end{figure}
+
+\subsection{Operational Standards, Incremental Verification, and Temporal Exposure}
+\textbf{NIST SP~800-137}~\cite{nist800137} defines continuous monitoring around risk-calibrated frequencies rather than nonstop active scanning; \textbf{DoD cATO}~\cite{dod_cato2024} links continuous authorization to DevSecOps evidence (whereas NATO's historical public \texttt{AC/35-D/2005-REV1}~\cite{nato_ac35} governs change-driven reaccreditation without a published cATO checklist equivalent). For industrial environments where legacy PLCs remain unpatchable for years (\textbf{IEC~TR~62443-2-3}~\cite{iec62443_2_3}; Wang et al.~\cite{wang2017ics} observing slow post-disclosure patching across $>100{,}000$ exposed ICS devices), \textbf{NIST SP~800-82 Rev.~3}~\cite{nist80082r3} mandates compensating controls whose continuing effectiveness---not merely package version---must be tracked over time. Meanwhile, Yang et al.~\cite{yang2024soc} (USENIX Security 2024, 115.6M SOC alerts) demonstrate why ungrounded continuous telemetry causes catastrophic triage fatigue.
+
+Formally, incremental network verification has deep foundations---\textbf{VeriFlow}~\cite{veriflow2013}, \textbf{NetPlumber}~\cite{netplumber2013}, \textbf{Batfish}~\cite{batfish2015}, \textbf{Minesweeper}~\cite{minesweeper2017}, \textbf{NetSMC}~\cite{netsmc2020}, \textbf{Snowcap}~\cite{snowcap2021}, \textbf{Differential Network Analysis}~\cite{dna2022}, \textbf{Chameleon}~\cite{chameleon2023}, \textbf{Majumdar et al.}~\cite{majumdar2018}, \textbf{Adapton}~\cite{adapton2014}, and \textbf{Build Systems \`a la Carte}~\cite{mokhov2018build}---alongside 2025--2026 dynamic systems such as \textbf{CORAL}~\cite{coral2025}, \textbf{Concord}~\cite{concord2026} (EuroSys 2026), \textbf{PatchWeaver}~\cite{patchweaver2026} (USENIX Security 2026), \textbf{Dynamic Cyber Ranges}~\cite{dynamic_ranges2026}, \textbf{AWS Continuum}~\cite{aws_continuum2026}, and \textbf{XBOW Verify Fix}~\cite{xbow_verifyfix}. Yet distributed-systems security studies---\textbf{Ghasemisharif et al.}~\cite{ghasemisharif2018}, \textbf{Google Zanzibar}~\cite{zanzibar2019}, and \textbf{Shattered Chain of Trust}~\cite{shattered2020}---prove that policy updates do not automatically terminate pre-existing sessions or delegated tokens, and \textbf{NIST IR~8356}~\cite{nistir8356} (February 2025) warns that hidden firmware/runtime state limits digital-twin transfer.
+
+\subsection{Four Open Scientific Questions Reserved for Paper~2}
+\begin{enumerate}
+  \item \textbf{Evidence expiration under partial observability:} When two histories (persistent exposure vs.\ silent repair) yield identical observable traces, how should a continuous auditor bound staleness and enforce fail-closed abstention without collapsing remediation recall?
+  \item \textbf{Revocation lag and state continuity:} How frequently do cold-start retests declare \texttt{FIXED} while pre-existing MQTT/SSH/conntrack sessions retain prohibited access?
+  \item \textbf{Stochastic phantom churn vs.\ typed witness replay:} Given stochastic LLM variability ($P(\text{flip})=2p(1-p)=32\%$ at $p=0.8$), how cleanly can typed deterministic witness recipes (\texttt{DIRECT\_REPLAY}, \texttt{PREREQ\_REFRESH}, \texttt{SANDBOX\_ONLY}, \texttt{LLM\_REQUIRED}) separate genuine environmental drift from auditor randomness?
+  \item \textbf{Staging-to-physical fidelity transfer:} Which remediation verdicts verified on reproducible Proxmox staging replicas reliably transfer to physical hardware (Raspberry~Pi~5 / embedded controllers), and how should fidelity drift be quantified?
+\end{enumerate}
+
+% ============================================================================
+\section{Limitations, Threats to Validity, and Reading Boundaries}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{Literature access boundaries:} This targeted review verified 106 primary records through 30 December 2026. Several 2026 manuscripts (\textit{APIOT v2}, \textit{NeuroSploit}, \textit{PLCBench}, \textit{From Controlled to the Wild}, \textit{ATOBench}, \textit{Peng et al.}, \textit{AnonVul}, \textit{TRACE}, \textit{NabaOS}, \textit{CONTINUITY}, \textit{Hearsay}, \textit{Watchtower}, \textit{3R-Bench}, \textit{PrivacyTrace}, \textit{ToolMinimize}, \textit{Dynamic Cyber Ranges}) remain arXiv preprints whose peer-review status may change; IEC standard clauses rely on official public summaries rather than paid full texts; and Posp{\'i}{\v s}il's PLC/HMI divergence observation is attributed to his accessible 2026 doctoral dissertation~\cite{pospisil2026thesis} rather than the paywalled ISCSIC 2021 full text.
+  \item \textbf{No universal priority claim:} Because autonomous security agent literature evolved rapidly in 2025--2026, LANCE's Paper~1 contribution is framed strictly as a \emph{joint systems and empirical evaluation} across safety, verification, and sovereign local viability---not as an unqualified first-in-history claim on any isolated sub-component.
+  \item \textbf{Pending experimental closure:} Until Wave~2 completes all 48 local L40 runs, the five pre-Step-3 code gates (Section~\ref{sec:xhigh_review}) are resolved, and Steps~3--4 deliver live \texttt{NetMon}, IPI, \texttt{CAI v0.5.10}, $P_0 \ge 5$, \texttt{S54+}, and Raspberry~Pi~5 measurements, claims outside frozen Wave~1 remain explicitly marked pending in Table~\ref{tab:claims}.
+\end{itemize}
+
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+Comparing 106 verified 2018--2026 primary sources against LANCE's architecture and frozen empirical record clarifies both the strength and the discipline required for publication. Individual ingredients---multi-host agent planning (\textit{Incalmo}, \textit{ARTEMIS}), OT workflow orchestration (\textit{APIOT v2}), harness-level assurance (\textit{NeuroSploit}), local model support (\textit{CAI}), prompt-injection isolation (\textit{CaMeL}, \textit{MELON}, \textit{FIDES}), and external enforcement (\textit{SoundGate}, \textit{P4Ward})---now have strong standalone literature.
+
+Frozen Wave~1 supports non-inferiority and reduced token consumption relative to Full LLM under the preregistered protocol. Whether these benefits survive active network mediation, independently adjudicated evidence requirements, heterogeneous hardened controls, genuinely unseen post-fix scenarios, and local execution deadlines remains unresolved. Physical observations on \texttt{lance-phys} will support claims confined to the evaluated hardware and measured availability endpoints. The principal Paper~1 research contribution depends on demonstrating these properties concurrently while quantifying their associated utility costs---leaving continuous longitudinal auditing ($T>1$) as a clean, well-motivated \textbf{Paper~2}.
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{References}
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}
