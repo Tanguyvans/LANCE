@@ -463,16 +463,17 @@ def run_nmap_nuclei_baseline(
         targets_file.write_text("\n".join(nuclei_targets) + "\n", encoding="utf-8")
         out_jsonl = run_dir / "nuclei_raw.jsonl"
         if safety_paced:
-            # Realistic gentle pacing: -rate-limit 10 -c 5 -timeout 5 -as (auto-tech
-            # selection) finishes within the campaign window while avoiding DoS bursts
-            # on constrained IoT/OpenWrt devices.
+            # Realistic gentle pacing: -as (Wappalyzer automatic tech-based template
+            # selection) WITHOUT -tags (in Nuclei v3, combining -as with -tags runs the
+            # union of all ~5k tagged templates, timing out at -rate-limit 10). Keeps
+            # -etags dos,fuzz,intrusive and -duc (no update check) so scans complete
+            # cleanly inside the campaign window without saturating IoT/OpenWrt devices.
             ncmd = [
                 nuclei_bin,
                 "-l", str(targets_file),
                 "-as",
-                "-tags", "cve,misconfig,exposure,default-login",
                 "-etags", "dos,fuzz,intrusive",
-                "-ni", "-dr",
+                "-duc", "-ni", "-dr",
                 "-severity", "low,medium,high,critical",
                 "-jsonl", "-silent", "-nc",
                 "-c", "5",

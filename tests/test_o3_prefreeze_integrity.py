@@ -298,6 +298,8 @@ def test_nmap_nuclei_safety_paced_flags_and_react_dynamic_subnet(tmp_path: Path)
     assert "-c" in nuclei_cmd and nuclei_cmd[nuclei_cmd.index("-c") + 1] == "5"
     assert "-rate-limit" in nuclei_cmd and nuclei_cmd[nuclei_cmd.index("-rate-limit") + 1] == "10"
     assert "-as" in nuclei_cmd
+    assert "-tags" not in nuclei_cmd
+    assert "-duc" in nuclei_cmd
     assert "-etags" in nuclei_cmd
 
     # ReAct recon builder must use dynamic target_network (not hardcoded 192.168.100.0/24) and preserve UDP
