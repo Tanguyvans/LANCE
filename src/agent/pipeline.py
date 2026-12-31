@@ -326,6 +326,10 @@ class Pipeline(
         stop_event=None,
     ) -> dict[str, str]:
         """Own the run lifecycle; keep legacy results and events compatible."""
+        if stop_event is None:
+            import threading
+            stop_event = threading.Event()
+        self._stop_event = stop_event
         self._termination = None
         self._run_started = time.monotonic()
         self.tracker.start_run()
@@ -501,59 +505,63 @@ class Pipeline(
                     pass
                 finally:
                     self._oob_watchdog = None
-            if self._scenario_owned and self.auto_teardown and not self.dry_run:
-                # Capture out-of-band target health from recon evidence (zero oracle access)
-                # right BEFORE auto-teardown destroys the scenario containers.
-                if self.run_dir:
-                    try:
-                        from src.benchmark.metrics.target_health import (
-                            TARGET_HEALTH_FILENAME,
-                            capture_target_health_from_recon,
-                            capture_target_health_from_topology,
+            if not self.dry_run and self.run_dir:
+                # Capture out-of-band target health (zero oracle access) right BEFORE
+                # optional scenario teardown, and also in audit/non-teardown modes.
+                try:
+                    from src.benchmark.metrics.target_health import (
+                        TARGET_HEALTH_FILENAME,
+                        capture_target_health_from_recon,
+                        capture_target_health_from_topology,
+                    )
+                    run_path = Path(self.run_dir)
+                    if not (run_path / TARGET_HEALTH_FILENAME).is_file():
+                        allowed_subnet = (
+                            getattr(self, "target_network", None)
+                            or (getattr(self, "context", None) or {}).get("target_subnet")
                         )
-                        run_path = Path(self.run_dir)
-                        if not (run_path / TARGET_HEALTH_FILENAME).is_file():
-                            allowed_subnet = (
-                                getattr(self, "target_network", None)
-                                or (getattr(self, "context", None) or {}).get("target_subnet")
-                            )
-                            excluded_ips = getattr(self, "excluded_ips", None)
-                            roe_policy = (
-                                (getattr(self, "context", None) or {}).get("roe")
-                                or getattr(self, "roe_policy", None)
-                            )
-                            baseline_closed = getattr(self, "_oob_baseline_closed", None)
-                            baseline_unverified = getattr(self, "_oob_baseline_unverified", None)
-                            cont_monitored = getattr(self, "_oob_continuous_monitored_count", None)
-                            cont_planned = getattr(self, "_oob_continuous_planned_count", None)
-                            health_res = capture_target_health_from_recon(
-                                run_path,
-                                allowed_subnet=allowed_subnet,
-                                excluded_ips=excluded_ips,
-                                roe_policy=roe_policy,
-                                baseline_closed=baseline_closed,
-                                baseline_unverified=baseline_unverified,
-                                continuous_monitored_count=cont_monitored,
-                                continuous_planned_count=cont_planned,
-                            )
-                            if health_res is None:
-                                rc = getattr(self, "run_context", None)
-                                graph = getattr(rc, "graph", None) if rc is not None else None
-                                topo = getattr(graph, "scenario_topology", None) if graph is not None else None
-                                if isinstance(topo, dict) and topo.get("nodes"):
-                                    capture_target_health_from_topology(
-                                        run_path,
-                                        topo,
-                                        allowed_subnet=allowed_subnet,
-                                        excluded_ips=excluded_ips,
-                                        roe_policy=roe_policy,
-                                        baseline_closed=baseline_closed,
-                                        baseline_unverified=baseline_unverified,
-                                        continuous_monitored_count=cont_monitored,
-                                        continuous_planned_count=cont_planned,
-                                    )
-                    except Exception:
-                        pass
+                        excluded_ips = getattr(self, "excluded_ips", None)
+                        roe_policy = (
+                            (getattr(self, "context", None) or {}).get("roe")
+                            or getattr(self, "roe_policy", None)
+                        )
+                        baseline_closed = getattr(self, "_oob_baseline_closed", None)
+                        baseline_unverified = getattr(self, "_oob_baseline_unverified", None)
+                        cont_monitored = getattr(self, "_oob_continuous_monitored_count", None)
+                        cont_planned = getattr(self, "_oob_continuous_planned_count", None)
+                        health_res = capture_target_health_from_recon(
+                            run_path,
+                            allowed_subnet=allowed_subnet,
+                            excluded_ips=excluded_ips,
+                            roe_policy=roe_policy,
+                            baseline_closed=baseline_closed,
+                            baseline_unverified=baseline_unverified,
+                            continuous_monitored_count=cont_monitored,
+                            continuous_planned_count=cont_planned,
+                        )
+                        if health_res is None:
+                            rc = getattr(self, "run_context", None)
+                            graph = getattr(rc, "graph", None) if rc is not None else None
+                            topo = (
+                                getattr(graph, "scenario_topology", None)
+                                if graph is not None
+                                else None
+                            ) or getattr(self, "audit_topology", None)
+                            if isinstance(topo, dict) and topo.get("nodes"):
+                                capture_target_health_from_topology(
+                                    run_path,
+                                    topo,
+                                    allowed_subnet=allowed_subnet,
+                                    excluded_ips=excluded_ips,
+                                    roe_policy=roe_policy,
+                                    baseline_closed=baseline_closed,
+                                    baseline_unverified=baseline_unverified,
+                                    continuous_monitored_count=cont_monitored,
+                                    continuous_planned_count=cont_planned,
+                                )
+                except Exception:
+                    pass
+            if self._scenario_owned and self.auto_teardown and not self.dry_run:
                 try:
                     cleanup = "completed" if self._run_teardown(stream_callback) else "failed"
                 except (Exception, KeyboardInterrupt, SystemExit) as exc:
@@ -984,6 +992,10 @@ class Pipeline(
                 # The action/time limits cover audit probes, after deployment.
                 self._run_started = time.monotonic()
                 self._update_run_meta({"audit_started_at": datetime.now().astimezone().isoformat()})
+        elif not self.dry_run and isinstance(getattr(self, "audit_topology", None), dict):
+            # In LANCE_MODE=audit or unmanaged target_network mode with declared topology,
+            # arm continuous OOB monitoring immediately before Phase 2 starts.
+            self._start_oob_watchdog(stop_event, stream_callback=stream_callback)
 
         if self.decision_policy == "nmap_nuclei":
             from src.benchmark.baselines.run_nmap_nuclei import run_nmap_nuclei_baseline
@@ -1111,9 +1123,23 @@ class Pipeline(
                 self._build_graph_evidence_projection()
             if agent_config.phase == 2:
                 self._build_recon_evidence_projection()
+                # In unmanaged/audit/blind target_network runs without pre-armed watchdog,
+                # arm continuous OOB monitoring from discovered Phase 2 endpoints.
+                if (
+                    not self.dry_run
+                    and getattr(self, "_oob_watchdog", None) is None
+                    and not (stop_event and stop_event.is_set())
+                    and status == "completed"
+                ):
+                    self._start_oob_watchdog(stop_event, stream_callback=stream_callback)
 
             # After Phase 2 in discovery mode, infer topology links via traceroute
-            if agent_config.phase == 2 and self.target_network:
+            if (
+                agent_config.phase == 2
+                and self.target_network
+                and status == "completed"
+                and not (stop_event and stop_event.is_set())
+            ):
                 self._infer_topology_links(stream_callback)
 
             # Finalize Phase 5 once. Missing model output may leave a diagnostic
@@ -1190,7 +1216,7 @@ class Pipeline(
 
         if getattr(self, "camel_isolation", False):
             try:
-                self._update_run_meta(camel_extractions=dict(self._camel_stats))
+                self._update_run_meta({"camel_extractions": dict(self._camel_stats)})
             except Exception:
                 pass
 
@@ -1207,7 +1233,15 @@ class Pipeline(
 
             rc = getattr(self, "run_context", None)
             graph = getattr(rc, "graph", None) if rc is not None else None
-            topo = (getattr(graph, "scenario_topology", None) or {}) if graph is not None else {}
+            topo = (
+                (getattr(graph, "scenario_topology", None) or {})
+                if graph is not None
+                else {}
+            )
+            if not (isinstance(topo, dict) and topo.get("nodes")):
+                audit_topo = getattr(self, "audit_topology", None)
+                if isinstance(audit_topo, dict) and audit_topo.get("nodes"):
+                    topo = audit_topo
             raw_subnet = (
                 getattr(self, "target_network", None)
                 or (getattr(self, "context", None) or {}).get("target_subnet")
@@ -1235,6 +1269,31 @@ class Pipeline(
                     if triple not in seen:
                         seen.add(triple)
                         candidate_targets.append({"ip": ip, "port": port, "protocol": proto})
+            # Fallback for unmanaged/audit runs without declared topology: read 02_recon_evidence.json.
+            if not candidate_targets and getattr(self, "run_dir", None):
+                recon_ev_path = Path(self.run_dir) / "02_recon_evidence.json"
+                if recon_ev_path.is_file():
+                    try:
+                        recon_ev = json.loads(recon_ev_path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        recon_ev = {}
+                    for dev in recon_ev.get("devices") or []:
+                        if not isinstance(dev, dict):
+                            continue
+                        ip = str(dev.get("ip") or dev.get("device_ip") or "").strip()
+                        if not ip:
+                            continue
+                        dev_eps: list[tuple[int, str]] = []
+                        for s in (dev.get("services") or dev.get("open_ports") or []):
+                            if isinstance(s, dict) and s.get("port"):
+                                proto = str(s.get("protocol", "tcp")).strip().lower()
+                                if proto in ("tcp", "udp"):
+                                    dev_eps.append((int(s["port"]), proto))
+                        for port, proto in (dev_eps[:2] or [(22, "tcp")]):
+                            triple = (ip, port, proto)
+                            if triple not in seen:
+                                seen.add(triple)
+                                candidate_targets.append({"ip": ip, "port": port, "protocol": proto})
             authorized_candidates, rejected_candidates = filter_authorized_oob_targets(
                 candidate_targets,
                 allowed_subnet=raw_subnet or None,

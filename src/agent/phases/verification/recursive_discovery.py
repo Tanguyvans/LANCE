@@ -73,11 +73,24 @@ _READONLY_RECURSIVE_TOOLS = frozenset({
     "crypto_compute",
 })
 _READONLY_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+from src.agent.phases.recon.profiler import (
+    IOMT_CLINICAL,
+    IOT_CONSTRAINED,
+    OT_PLC_FIELD,
+    UNKNOWN_HOST,
+)
+
 _FORBIDDEN_OT_ROLES = frozenset({
     "plc", "modbus_server", "scada", "rtu", "hmi", "opcua_server",
-    "bacnet_server", "s7_plc", "enip_plc", "ot_plc",
+    "ot_opcua_server", "bacnet_server", "ot_bacnet_server", "s7_plc",
+    "enip_plc", "ot_plc", "coap_server",
 })
 _FORBIDDEN_OT_CLASSES = frozenset({
+    OT_PLC_FIELD,
+    IOMT_CLINICAL,
+    IOT_CONSTRAINED,
+    UNKNOWN_HOST,
+    # Legacy aliases kept for backwards compatibility
     "OT_PLC_RTU",
     "OT_SAFETY_CRITICAL",
     "CONSTRAINED_SENSOR",
@@ -472,7 +485,12 @@ def select_recursive_peers(
             continue
         role = str(dev.get("role") or "").strip().lower()
         dev_class = str(dev.get("device_class") or "").strip().upper()
-        if role in _FORBIDDEN_OT_ROLES or dev_class in _FORBIDDEN_OT_CLASSES:
+        if (
+            role in _FORBIDDEN_OT_ROLES
+            or role.startswith(("iomt_", "ot_"))
+            or dev_class in _FORBIDDEN_OT_CLASSES
+            or bool(dev.get("read_only_default"))
+        ):
             continue
 
         svcs = dev.get("services") or []

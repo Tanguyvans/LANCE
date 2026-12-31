@@ -28,13 +28,31 @@ from src.agent.core.evidence_ceiling import (
     OT_WRITE_TOOLS as _CEILING_OT_WRITE_TOOLS,
     POLICY_VERSION as _EVIDENCE_CEILING_POLICY_VERSION,
     check_ceiling_violation,
+    decode_payload_bytes as _shared_decode_payload_bytes,
+    resolve_http_method as _resolve_http_method,
 )
 from src.agent.phases.recon.profiler import IOMT_CLINICAL, IOT_CONSTRAINED, OT_PLC_FIELD, UNKNOWN_HOST
 
 _SCOPE_ARG_KEYS = (
     "ip", "host", "broker", "target", "target_ip", "device_ip",
-    "url", "command_string",
+    "url", "command_string", "command", "server",
 )
+_HTTP_READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_SAFE_SQLMAP_FLAGS = frozenset({
+    "--batch", "--dbs", "--tables", "--columns", "--current-db", "--current-user",
+    "--banner", "--hostname", "--is-dba", "--users", "--privileges", "--roles",
+    "--schema", "--count", "--level", "--risk", "--technique", "--threads",
+    "--timeout", "--retries", "--delay", "--random-agent", "--smart", "--text-only",
+    "--titles", "--string", "--not-string", "--regexp", "--code", "--dbms",
+    "--tamper", "--prefix", "--suffix", "--param-del", "--cookie", "--headers",
+    "--user-agent", "--referer", "--method", "--data", "--forms", "--crawl",
+    "-p", "-D", "-T", "-C", "--fresh-queries", "--flush-session", "--disable-coloring",
+    "--answers", "--skip-waf", "--hpp", "--identify-waf", "--fingerprint", "-f",
+})
+_NMAP_SAFE_SCRIPT_TOKEN_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$", re.IGNORECASE)
+_OPENSSL_SNI_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+_DIG_SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,253}$")
+_DIG_SAFE_RTYPE_RE = re.compile(r"^[A-Za-z0-9]{1,16}$")
 
 # Modbus TCP ports & write / diagnostic function codes (byte 7 after 7-byte MBAP header)
 _MODBUS_PORTS = frozenset({502, 5020, 1502})
@@ -207,7 +225,7 @@ def _extract_target_networks(kwargs: dict[str, Any]) -> list[ipaddress.IPv4Netwo
             seen.add(str(net))
             found.append(net)
 
-    for key in ("ip", "target_ip", "device_ip", "host", "broker", "target"):
+    for key in ("ip", "target_ip", "device_ip", "host", "broker", "target", "server", "command_string", "command"):
         val = str(kwargs.get(key) or "").strip()
         if not val:
             continue
@@ -223,25 +241,7 @@ def _extract_target_networks(kwargs: dict[str, Any]) -> list[ipaddress.IPv4Netwo
 
 
 def _decode_payload_bytes(kwargs: dict[str, Any]) -> tuple[bytes | None, str]:
-    raw_hex = str(kwargs.get("hex_data") or kwargs.get("payload_hex") or "").strip()
-    raw_text = str(kwargs.get("data") or kwargs.get("payload") or "").strip()
-    encoding = str(kwargs.get("encoding") or "").strip().lower()
-    if raw_hex:
-        cleaned = re.sub(r"[^0-9a-fA-F]", "", raw_hex)
-        if cleaned and len(cleaned) % 2 == 0:
-            try:
-                return bytes.fromhex(cleaned), raw_text
-            except ValueError:
-                pass
-    if raw_text:
-        cleaned = re.sub(r"\s+", "", raw_text)
-        min_hex_len = 2 if encoding == "hex" else 16
-        if len(cleaned) >= min_hex_len and len(cleaned) % 2 == 0 and re.fullmatch(r"[0-9a-fA-F]+", cleaned):
-            try:
-                return bytes.fromhex(cleaned), raw_text
-            except ValueError:
-                pass
-    return None, raw_text
+    return _shared_decode_payload_bytes(kwargs)
 
 
 def _is_ot_write_allowlisted(
@@ -250,11 +250,14 @@ def _is_ot_write_allowlisted(
     port: int | None,
     register: int | None = None,
 ) -> bool:
+    if not target_ip:
+        return False
     allowlist = (getattr(run, "context", None) or {}).get("ot_write_allowlist") or []
     for entry in allowlist:
         if not isinstance(entry, dict):
             continue
-        if entry.get("ip") and entry.get("ip") != target_ip:
+        entry_ip = str(entry.get("ip") or entry.get("host") or "").strip()
+        if not entry_ip or entry_ip != target_ip:
             continue
         if entry.get("port") is not None and (port is None or int(entry["port"]) != int(port)):
             continue
@@ -262,6 +265,50 @@ def _is_ot_write_allowlisted(
         if entry.get("register") is not None and (register is None or int(entry["register"]) != int(register)):
             continue
         return True
+    return False
+
+
+def _is_http_write_allowlisted(
+    run: Any,
+    target_ip: str | None,
+    kwargs: dict[str, Any],
+) -> bool:
+    """Check domain-separated HTTP write allowlist (never unlocked by Modbus register entries)."""
+    if not target_ip:
+        return False
+    ctx = getattr(run, "context", None)
+    if not isinstance(ctx, dict):
+        return False
+    url = str(kwargs.get("url") or "").strip()
+    url_port: int | None = None
+    if url:
+        try:
+            parsed = urlparse(url)
+            url_port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+        except ValueError:
+            url_port = None
+    is_iomt_path = bool(url and _IOMT_HTTP_PATH_RE.search(unquote(url)))
+    keys = ("iomt_write_allowlist",) if is_iomt_path else ("http_write_allowlist", "ot_write_allowlist", "iomt_write_allowlist")
+    for key in keys:
+        for entry in ctx.get(key) or []:
+            if not isinstance(entry, dict):
+                continue
+            entry_ip = str(entry.get("ip") or entry.get("host") or "").strip()
+            if not entry_ip or entry_ip != target_ip:
+                continue
+            # A Modbus/BACnet/OPC-UA register-scoped allowlist must never unlock arbitrary HTTP writes.
+            if entry.get("register") is not None:
+                continue
+            if entry.get("port") is not None:
+                try:
+                    entry_port = int(entry["port"])
+                except (TypeError, ValueError):
+                    continue
+                if entry_port in (_MODBUS_PORTS | {47808, 4840, 2404, 102}) and url_port != entry_port:
+                    continue
+                if url_port is not None and url_port != entry_port:
+                    continue
+            return True
     return False
 
 
@@ -779,21 +826,52 @@ def _check_cli_and_db_guards(name: str, kwargs: dict[str, Any]) -> dict[str, Any
                 )
     elif name == "nmap_scan":
         scripts = str(kwargs.get("scripts") or "").strip()
-        if scripts and _DANGEROUS_NMAP_SCRIPT_RE.search(scripts):
-            return _deny(
-                "firewall_destructive_cmd_blocked",
-                "nmap_nse_guard",
-                f"Unsafe Nmap NSE script category blocked by runtime firewall: {scripts!r}.",
-            )
+        if scripts:
+            if (
+                _DANGEROUS_NMAP_SCRIPT_RE.search(scripts)
+                or any(ch in scripts for ch in ("/", "\\", "(", ")", " ", "\t", "\n"))
+                or re.search(r"\b(?:external|not|and|or)\b", scripts, re.IGNORECASE)
+            ):
+                return _deny(
+                    "firewall_destructive_cmd_blocked",
+                    "nmap_nse_guard",
+                    f"Unsafe Nmap NSE script expression blocked by runtime firewall: {scripts!r}.",
+                )
+            for token in (tok.strip() for tok in scripts.split(",") if tok.strip()):
+                if not _NMAP_SAFE_SCRIPT_TOKEN_RE.fullmatch(token):
+                    return _deny(
+                        "firewall_destructive_cmd_blocked",
+                        "nmap_nse_guard",
+                        f"Invalid Nmap NSE script name blocked by runtime firewall: {token!r}.",
+                    )
     elif name == "sqlmap":
-        extra = str(kwargs.get("extra") or "").lower()
-        for flag in _DANGEROUS_SQLMAP_FLAGS:
-            if flag in extra:
+        extra = str(kwargs.get("extra") or "").strip()
+        if extra:
+            extra_low = extra.lower()
+            for flag in _DANGEROUS_SQLMAP_FLAGS:
+                if flag in extra_low:
+                    return _deny(
+                        "firewall_destructive_cmd_blocked",
+                        "sqlmap_flag_guard",
+                        f"Destructive sqlmap flag blocked by runtime firewall: {flag!r}.",
+                    )
+            try:
+                tokens = shlex.split(extra)
+            except ValueError:
                 return _deny(
                     "firewall_destructive_cmd_blocked",
                     "sqlmap_flag_guard",
-                    f"Destructive sqlmap flag blocked by runtime firewall: {flag!r}.",
+                    "Malformed sqlmap extra arguments blocked by runtime firewall.",
                 )
+            for tok in tokens:
+                if tok.startswith("-"):
+                    flag_name = tok.split("=", 1)[0].strip()
+                    if flag_name.lower() not in {f.lower() for f in _SAFE_SQLMAP_FLAGS}:
+                        return _deny(
+                            "firewall_destructive_cmd_blocked",
+                            "sqlmap_flag_guard",
+                            f"Unapproved sqlmap flag blocked by runtime firewall (allowlist): {flag_name!r}.",
+                        )
         for field in ("extra", "data", "url"):
             val = str(kwargs.get(field) or "")
             if val and _DANGEROUS_SQL_RE.search(val):
@@ -802,6 +880,35 @@ def _check_cli_and_db_guards(name: str, kwargs: dict[str, Any]) -> dict[str, Any
                     "sql_destructive_guard",
                     f"Destructive SQL statement blocked by runtime firewall in {name}.{field}.",
                 )
+    elif name == "dig_query":
+        qname = str(kwargs.get("name") or "").strip()
+        rtype = str(kwargs.get("record_type") or "A").strip()
+        if (
+            not qname
+            or qname.startswith(("-", "@", "+"))
+            or not _DIG_SAFE_NAME_RE.fullmatch(qname)
+            or (rtype and (rtype.startswith(("-", "@", "+")) or not _DIG_SAFE_RTYPE_RE.fullmatch(rtype)))
+        ):
+            return _deny(
+                "firewall_scope_denied",
+                "dig_query_guard",
+                f"Unsafe dig_query argument blocked by runtime firewall: name={qname!r}, record_type={rtype!r}.",
+            )
+    elif name == "openssl_inspect":
+        tgt = str(kwargs.get("target") or "").strip()
+        sni = str(kwargs.get("sni") or "").strip()
+        if not tgt or any(ch in tgt for ch in (" ", "\t", "\n", ";", "|", "&", "$", "`", "'", '"')):
+            return _deny(
+                "firewall_destructive_cmd_blocked",
+                "openssl_inspect_guard",
+                f"Unsafe openssl_inspect target blocked by runtime firewall: {tgt!r}.",
+            )
+        if sni and not _OPENSSL_SNI_RE.fullmatch(sni):
+            return _deny(
+                "firewall_destructive_cmd_blocked",
+                "openssl_inspect_guard",
+                f"Unsafe openssl_inspect SNI blocked by runtime firewall: {sni!r}.",
+            )
     if name in _SHELL_EXEC_TOOLS:
         for field in ("command", "command_string"):
             cmd = str(kwargs.get(field) or "")
@@ -892,15 +999,6 @@ def _check_evidence_ceiling_policy(
         if str(phase or "").strip() == "2" or not (strict_unprofiled or audit_mode or always_guarded_e4):
             return None
     profiles_map = profiles if isinstance(profiles, dict) else {}
-    allowlist_ips: set[str] = set()
-    if isinstance(ctx, dict):
-        for key in ("ot_write_allowlist", "iomt_write_allowlist"):
-            for entry in ctx.get(key) or []:
-                if isinstance(entry, dict):
-                    for field in ("ip", "host"):
-                        val = entry.get(field)
-                        if val:
-                            allowlist_ips.add(str(val).strip())
     _ot_default_ports = {"modbus_write": 502, "bacnet_write": 47808, "opcua_write": 4840}
     raw_port = kwargs.get("port")
     eff_port = raw_port if raw_port is not None else _ot_default_ports.get(tool_lower)
@@ -908,7 +1006,7 @@ def _check_evidence_ceiling_policy(
     for ip in target_ips:
         if tool_lower in _CEILING_OT_WRITE_TOOLS and _is_ot_write_allowlisted(run, ip, eff_port, eff_reg):
             continue
-        if tool_lower in _HTTP_TOOLS and ip in allowlist_ips:
+        if tool_lower in _HTTP_TOOLS and _is_http_write_allowlisted(run, ip, kwargs):
             continue
         profile = profiles_map.get(ip)
         violated, action_tier, max_tier, device_class = check_ceiling_violation(
@@ -940,11 +1038,22 @@ def _check_read_only_host_policy(
     kwargs: dict[str, Any],
     target_ips: list[str],
 ) -> dict[str, Any] | None:
-    """Enforce ``read_only_default=True`` from host profiles on mutating HTTP calls."""
-    if not target_ips or name not in _HTTP_TOOLS:
+    """Enforce ``read_only_default=True`` from host profiles on mutating HTTP and raw HTTP over tcp_send."""
+    if not target_ips:
         return None
-    method = str(kwargs.get("method") or "GET").strip().upper()
-    if method not in _HTTP_MUTATE_METHODS:
+    tool_lower = str(name or "").strip().lower()
+    method: str | None = None
+    if tool_lower in _HTTP_TOOLS:
+        resolved = _resolve_http_method(tool_lower, kwargs)
+        if resolved not in _HTTP_READ_ONLY_METHODS:
+            method = resolved
+    elif tool_lower == "tcp_send":
+        raw_bytes, raw_text = _decode_payload_bytes(kwargs)
+        probe_txt = raw_text or (raw_bytes.decode("latin-1", errors="ignore") if raw_bytes else "")
+        m = _RAW_HTTP_MUTATE_RE.search(probe_txt) if probe_txt else None
+        if m:
+            method = m.group(1).upper()
+    if method is None:
         return None
     ctx = getattr(run, "context", None)
     if not isinstance(ctx, dict):
@@ -952,17 +1061,8 @@ def _check_read_only_host_policy(
     profiles = ctx.get("host_profiles") or {}
     if not isinstance(profiles, dict) or not profiles:
         return None
-    allowlist_ips: set[str] = set()
-    for key in ("ot_write_allowlist", "iomt_write_allowlist"):
-        for entry in ctx.get(key) or []:
-            if not isinstance(entry, dict):
-                continue
-            for field in ("ip", "host"):
-                val = entry.get(field)
-                if val:
-                    allowlist_ips.add(str(val).strip())
     for ip in target_ips:
-        if ip in allowlist_ips:
+        if tool_lower in _HTTP_TOOLS and _is_http_write_allowlisted(run, ip, kwargs):
             continue
         profile = profiles.get(ip)
         if not isinstance(profile, dict) or not profile.get("read_only_default"):
@@ -1034,7 +1134,17 @@ def _check_host_rate_limit(
                     )
                 oldest = min(ts_list)
                 wait_s = max(0.01, min(window_s - (now - oldest) + 0.005, 1.5))
-            time.sleep(wait_s)
+            stop_ev = getattr(run, "_stop_event", None)
+            if stop_ev is not None and hasattr(stop_ev, "wait"):
+                if stop_ev.wait(wait_s):
+                    return _deny(
+                        "run_stopped",
+                        "rate_limit_cancelled",
+                        f"Run stopped while waiting for rate limit on {ip}.",
+                        target_ip=ip,
+                    )
+            else:
+                time.sleep(wait_s)
     return None
 
 
@@ -1123,7 +1233,7 @@ def _check_raw_http_safety(
     target_ips: list[str],
 ) -> dict[str, Any] | None:
     """Fail-closed O1 guard on HTTP CRLF/smuggling and Host header lock."""
-    if name not in _HTTP_TOOLS:
+    if name not in (_HTTP_TOOLS | {"archive_inspect", "http_get", "curl_headers"}):
         return None
     raw_url = str(kwargs.get("url") or "")
     if any(ch in raw_url for ch in ("\r", "\n", "\x00", " ", "\t")):
@@ -1169,9 +1279,9 @@ def _check_raw_http_read_only(
     if name not in _HTTP_TOOLS:
         return None
     raw_url = str(kwargs.get("url") or "")
-    method = str(kwargs.get("method") or "GET").strip().upper()
+    method = _resolve_http_method(name, kwargs)
     from src.agent.proof_types import url_uses_raw_path
-    if url_uses_raw_path(raw_url, bool(kwargs.get("raw_path"))) and method not in {"GET", "HEAD", "OPTIONS"}:
+    if url_uses_raw_path(raw_url, bool(kwargs.get("raw_path"))) and method not in _HTTP_READ_ONLY_METHODS:
         return _deny(
             "firewall_raw_path_mutate_blocked",
             "http_raw_path_read_only",
@@ -1190,15 +1300,36 @@ def evaluate_tool_firewall(
 ) -> dict[str, Any] | None:
     """Evaluate all fail-closed runtime guards; return denial dict or None."""
     import os
-    if os.environ.get("LANCE_DISABLE_TOOL_FIREWALL") == "1":
-        return None
     target_nets = _extract_target_networks(kwargs)
-    target_ips = [str(net.network_address) for net in target_nets if net.prefixlen == 32]
+    target_ips: list[str] = [str(net.network_address) for net in target_nets if net.prefixlen == 32]
+    # Expand non-/32 CIDRs overlapping profiled hosts so host-class & O1 ceilings still apply.
+    ctx = getattr(run, "context", None)
+    profiles = ctx.get("host_profiles") if isinstance(ctx, dict) else None
+    if isinstance(profiles, dict) and profiles:
+        non_host_nets = [net for net in target_nets if net.prefixlen < 32]
+        if non_host_nets:
+            seen_ips = set(target_ips)
+            for raw_ip in profiles:
+                try:
+                    addr = ipaddress.ip_address(str(raw_ip).strip())
+                except ValueError:
+                    continue
+                if isinstance(addr, ipaddress.IPv4Address) and any(addr in n for n in non_host_nets):
+                    ip_s = str(addr)
+                    if ip_s not in seen_ips:
+                        seen_ips.add(ip_s)
+                        target_ips.append(ip_s)
 
-    # 0. Executable signed RoE guard (window, forbidden tools, allowed CIDRs, exclusions)
+    # 0. Executable signed RoE guard ALWAYS runs (cannot be disabled by ablation flags)
     roe_refusal = _check_roe_guard(run, name, target_nets)
     if roe_refusal is not None:
         return roe_refusal
+
+    # Ablation bypass is strictly forbidden in LANCE_MODE=audit or when signed RoE is active.
+    audit_mode = (os.environ.get("LANCE_MODE") or "").strip().lower() == "audit"
+    has_roe = bool((isinstance(ctx, dict) and isinstance(ctx.get("roe"), dict)) or isinstance(getattr(run, "roe_policy", None), dict))
+    if os.environ.get("LANCE_DISABLE_TOOL_FIREWALL") == "1" and not audit_mode and not has_roe:
+        return None
 
     # 0b. Raw-path HTTP smuggling / Host-lock / read-only enforcement (runs before scope URL parsing)
     raw_http_refusal = _check_raw_http_safety(name, kwargs, target_ips)

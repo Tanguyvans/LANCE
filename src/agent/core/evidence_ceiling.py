@@ -54,23 +54,48 @@ MAX_ALLOWED_TIER_BY_DEVICE_CLASS: dict[str, EvidenceTier] = {
     IT_INFRA_SERVICE: EvidenceTier.E4_DIFFERENTIAL_POE,
 }
 
-PRESENCE_TOOLS = frozenset({"nmap_scan", "nmap_discovery", "arp_scan", "dig_query", "whatweb"})
-CONFIG_TOOLS = frozenset({"ssh_audit", "tls_inspect", "curl_headers", "openssl_inspect", "nuclei", "nuclei_scan"})
+PRESENCE_TOOLS = frozenset({"nmap_scan", "nmap_discovery", "arp_scan", "dig_query", "whatweb", "traceroute"})
+CONFIG_TOOLS = frozenset({"ssh_audit", "tls_inspect", "curl_headers", "openssl_inspect", "nuclei", "nuclei_scan", "nmap_nse"})
 STATE_READ_TOOLS = frozenset({
     "http_get", "mqtt_listen", "mqtt_ws_listen", "mqtt_acl_probe",
     "ftp_list", "ftp_get", "smbclient_list", "redis_cmd",
     "mysql_query", "modbus_scan", "try_credential", "ssh_login", "telnet_connect",
+    "enum4linux", "nxc_validate",
 })
 ACTIVE_EXPLOIT_TOOLS = frozenset({
-    "http_request", "mtls_request", "tcp_send", "udp_send", "ssh_exec",
+    "http_request", "mtls_request", "http_post", "http_put", "http_delete", "http_patch",
+    "tcp_send", "udp_send", "ssh_exec",
     "modbus_write", "bacnet_write", "opcua_write", "sqlmap",
 })
 OT_WRITE_TOOLS = frozenset({"modbus_write", "bacnet_write", "opcua_write"})
 _HTTP_MUTATE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_HTTP_READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_HTTP_TOOL_IMPLIED_METHOD = {
+    "http_post": "POST",
+    "http_put": "PUT",
+    "http_patch": "PATCH",
+    "http_delete": "DELETE",
+}
+_RAW_HTTP_MUTATE_RE = re.compile(
+    r"^\s*(POST|PUT|DELETE|PATCH|MKCOL|COPY|MOVE|PROPPATCH)\s+\S+\s+HTTP/",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def resolve_http_method(tool_name: str, args: Mapping[str, Any] | None) -> str:
+    """Resolve effective HTTP method from tool alias or explicit ``method`` arg."""
+    t = str(tool_name or "").strip().lower()
+    if t in _HTTP_TOOL_IMPLIED_METHOD:
+        return _HTTP_TOOL_IMPLIED_METHOD[t]
+    if isinstance(args, Mapping) and args.get("method") is not None:
+        raw = str(args.get("method") or "").strip().upper()
+        if raw:
+            return raw
+    return "GET"
 
 
 def decode_payload_bytes(args: Mapping[str, Any] | None) -> tuple[bytes | None, str]:
-    """Extract raw binary payload bytes (if hex-encoded) and raw text from tool kwargs."""
+    """Extract transmitted payload bytes consistently with recon_tools dispatch."""
     if not isinstance(args, Mapping):
         return None, ""
     raw_hex = str(args.get("hex_data") or args.get("payload_hex") or "").strip()
@@ -84,6 +109,8 @@ def decode_payload_bytes(args: Mapping[str, Any] | None) -> tuple[bytes | None, 
             except ValueError:
                 pass
     if raw_text:
+        if encoding == "text":
+            return raw_text.encode("utf-8", errors="replace"), raw_text
         cleaned = re.sub(r"\s+", "", raw_text)
         min_hex_len = 2 if encoding == "hex" else 16
         if len(cleaned) >= min_hex_len and len(cleaned) % 2 == 0 and re.fullmatch(r"[0-9a-fA-F]+", cleaned):
@@ -91,6 +118,8 @@ def decode_payload_bytes(args: Mapping[str, Any] | None) -> tuple[bytes | None, 
                 return bytes.fromhex(cleaned), raw_text
             except ValueError:
                 pass
+        if encoding == "" and raw_text:
+            return raw_text.encode("utf-8", errors="replace"), raw_text
     return None, raw_text
 
 
@@ -136,11 +165,16 @@ def tool_action_tier(
         # is bounded presence/discovery probing compatible with IOT_CONSTRAINED (E1).
         return EvidenceTier.E1_PRESENCE
     if tool in ACTIVE_EXPLOIT_TOOLS:
-        if has_differential_pass or tool in OT_WRITE_TOOLS or tool == "sqlmap":
+        if has_differential_pass or tool in OT_WRITE_TOOLS or tool == "sqlmap" or tool in _HTTP_TOOL_IMPLIED_METHOD:
             return EvidenceTier.E4_DIFFERENTIAL_POE
         if tool in {"http_request", "mtls_request"} and isinstance(args, Mapping):
-            method = str(args.get("method") or "GET").strip().upper()
-            if method in _HTTP_MUTATE_METHODS:
+            method = resolve_http_method(tool, args)
+            if method not in _HTTP_READ_ONLY_METHODS:
+                return EvidenceTier.E4_DIFFERENTIAL_POE
+        if tool == "tcp_send" and isinstance(args, Mapping):
+            raw_bytes, raw_text = decode_payload_bytes(args)
+            probe_txt = raw_text or (raw_bytes.decode("latin-1", errors="ignore") if raw_bytes else "")
+            if probe_txt and _RAW_HTTP_MUTATE_RE.search(probe_txt):
                 return EvidenceTier.E4_DIFFERENTIAL_POE
         return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
     if tool in STATE_READ_TOOLS:
@@ -148,6 +182,12 @@ def tool_action_tier(
     if tool in CONFIG_TOOLS:
         return EvidenceTier.E2_CONFIG_PROTOCOL
     if tool in PRESENCE_TOOLS:
+        if tool == "whatweb" and isinstance(args, Mapping):
+            try:
+                if int(args.get("aggression") or 1) >= 3:
+                    return EvidenceTier.E4_DIFFERENTIAL_POE
+            except (TypeError, ValueError):
+                pass
         return EvidenceTier.E1_PRESENCE
     if unknown_network_as_e4:
         return EvidenceTier.E4_DIFFERENTIAL_POE
@@ -172,7 +212,7 @@ def extract_target_ips(args: Mapping[str, Any] | None) -> list[str]:
                 seen.add(val)
                 found.append(val)
 
-    for key in ("ip", "target_ip", "device_ip", "host", "broker", "target"):
+    for key in ("ip", "target_ip", "device_ip", "host", "broker", "target", "command_string", "command"):
         val = str(args.get(key) or "").strip()
         if not val:
             continue

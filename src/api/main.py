@@ -57,6 +57,15 @@ app.add_middleware(
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
+def _require_lab_mode() -> None:
+    """Reject laboratory/benchmark management routes when LANCE_MODE=audit."""
+    if pipeline._is_audit_mode():
+        raise HTTPException(
+            status_code=403,
+            detail="Audit mode only: laboratory scenario and comparison endpoints are disabled.",
+        )
+
+
 # API routers
 app.include_router(activity.router, prefix="/api/activity", tags=["activity"])
 app.include_router(admin_session.router, prefix="/api/admin/session", tags=["admin"])
@@ -64,12 +73,23 @@ app.include_router(topology.router,  prefix="/api/topology",  tags=["topology"])
 app.include_router(runs.router,      prefix="/api/runs",      tags=["runs"])
 app.include_router(pipeline.router,  prefix="/api/pipeline",  tags=["pipeline"])
 app.include_router(procedures.router, prefix="/api/procedures", tags=["procedures"])
-app.include_router(comparisons.router, prefix="/api/comparisons", tags=["comparisons"])
-app.include_router(scenarios.router, prefix="/api/scenarios", tags=["scenarios"])
+app.include_router(
+    comparisons.router,
+    prefix="/api/comparisons",
+    tags=["comparisons"],
+    dependencies=[Depends(_require_lab_mode)],
+)
+app.include_router(
+    scenarios.router,
+    prefix="/api/scenarios",
+    tags=["scenarios"],
+    dependencies=[Depends(_require_lab_mode)],
+)
 app.include_router(
     scenario_generator.router,
     prefix="/api/scenario-generator",
     tags=["scenario-generator"],
+    dependencies=[Depends(_require_lab_mode)],
 )
 app.include_router(models.router,    prefix="/api/models",    tags=["models"])
 app.include_router(providers.router, prefix="/api/providers", tags=["providers"])

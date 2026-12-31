@@ -241,7 +241,11 @@ def arp_scan(**kwargs) -> str:
     if active_excluded:
         candidate_ips = [ip for ip in candidate_ips if not is_ip_excluded(ip, active_excluded)]
 
+    stop_ev = get_tool_stop_event()
+
     def ping_host(ip: str) -> None:
+        if stop_ev is not None and stop_ev.is_set():
+            return
         try:
             # Force text=True to avoid byte errors
             subprocess.run(
@@ -254,10 +258,16 @@ def arp_scan(**kwargs) -> str:
     # Two passes to catch slow/intermittent devices (skip active sweep on very large CIDRs).
     if len(candidate_ips) <= _ARP_SCAN_MAX_HOSTS:
         for pass_num in range(2):
+            if stop_ev is not None and stop_ev.is_set():
+                break
             with concurrent.futures.ThreadPoolExecutor(max_workers=min(64, max(1, len(candidate_ips)))) as pool:
                 list(pool.map(ping_host, candidate_ips))  # list() forces completion
             if pass_num == 0:
-                time.sleep(1)  # Wait for ARP cache to settle before pass 2
+                if stop_ev is not None:
+                    if stop_ev.wait(1):
+                        break
+                else:
+                    time.sleep(1)  # Wait for ARP cache to settle before pass 2
     else:
         log.warning(
             "arp_scan: %s has %d hosts (> %d); reading existing neighbour table without active ping sweep",
@@ -1906,7 +1916,8 @@ def archive_inspect(
                 if not safe or info.file_size > 262144 or total_read + info.file_size > MAX_TOTAL_UNCOMPRESSED:
                     continue
                 try:
-                    content = zf.read(info.filename)[:eff_excerpt]
+                    with zf.open(info, "r") as zf_member:
+                        content = zf_member.read(eff_excerpt)
                     total_read += len(content)
                     ex = _maybe_excerpt(info.filename, content)
                     if ex is not None and len(excerpts) < 16:

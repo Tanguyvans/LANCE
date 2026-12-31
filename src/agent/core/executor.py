@@ -323,12 +323,13 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                     wire_offset = 0
         try:
             from src.agent.network_scope import excluded_ips_context
-            from src.agent.tools.runtime import netmon_session_context
+            from src.agent.tools.runtime import netmon_session_context, tool_stop_context
 
             with (
                 skill_tool_context(cache_only=cache_only, tags=skill_tags),
                 excluded_ips_context(getattr(run, "excluded_ips", None)),
                 netmon_session_context(netmon_session),
+                tool_stop_context(stop),
             ):
                 result = original(**exec_kwargs)
         except Exception as exc:

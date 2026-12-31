@@ -1,6 +1,6 @@
 name: "openssl_inspect"
 command: "bash"
-args: ["-c", "echo | openssl s_client -connect $0 -servername ${1:-${0%%:*}} -showcerts 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName 2>&1 | head -40"]
+args: ["-c", "echo | openssl s_client -connect \"$0\" -servername \"${1:-${0%%:*}}\" -showcerts 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName 2>&1 | head -40"]
 enabled: true
 timeout: 15
 max_output: 3000

@@ -280,9 +280,13 @@ class ContinuousOOBWatchdog:
         tripped_now = False
         trip_reason: str | None = None
 
+        checked_count = 0
         for host, port, proto in self._targets:
+            if self._shutdown_event.is_set() or self.stop_event.is_set():
+                break
             target_key = f"{host}:{port}" if proto == "tcp" else f"{host}:{port}/udp"
             ok, rtt_ms, error = self._run_probe(host, port, proto)
+            checked_count += 1
             if rtt_ms is not None:
                 rtts.append(rtt_ms)
 
@@ -313,10 +317,14 @@ class ContinuousOOBWatchdog:
                     self._unreachable_streak[target_key] = 0
                     self._rtt_spike_streak[target_key] = 0
                     healthy_count += 1
+            if tripped_now:
+                # Fail-closed immediately: signal stop_event before remaining probes or callbacks.
+                self.stop_event.set()
+                break
 
         snapshot: dict[str, Any] = {
             "timestamp": round(time.time(), 3),
-            "checked": len(self._targets),
+            "checked": checked_count,
             "healthy": healthy_count,
             "max_rtt_ms": round(max(rtts), 2) if rtts else None,
             "failed_targets": failed_targets,

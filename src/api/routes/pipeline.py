@@ -89,7 +89,7 @@ def _verify_and_enforce_roe(
                 validate_target_against_roe(f"{ip}/32", roe_policy)
     elif scenario_id is not None:
         # Resolve benchmark subnet fail-closed when no explicit target_network is given
-        from src.agent import runtime as _rt
+        from src.agent.core import runtime as _rt
         validate_target_against_roe(_rt.BENCHMARK_SUBNET, roe_policy)
 
     return roe_policy, merged_ex
@@ -531,6 +531,10 @@ def _pipeline_thread(req: StartRequest):
                 target_network=req.target_network,
                 excluded_ips=req.excluded_ips,
             )
+            if parsed_audit_topology.get("excluded_ips"):
+                req.excluded_ips = list(parsed_audit_topology["excluded_ips"])
+            if not req.target_network and parsed_audit_topology.get("subnet"):
+                req.target_network = parsed_audit_topology["subnet"]
 
         manage_scenario = (
             not _is_audit_mode()
@@ -762,12 +766,19 @@ def _mark_active_queue_finished() -> None:
     """Persist terminal status for the queue row backing the just-finished run."""
     with _state_lock:
         queue_item_id = _state.get("queue_item_id")
-        run_status = _state.get("run_status")
+        run_status = str(_state.get("run_status") or "").strip().lower()
         _state["queue_item_id"] = None
     if queue_item_id is None:
         return
     from src.db import database as db
-    terminal = "failed" if run_status == "failed" else "completed"
+    if run_status == "failed":
+        terminal = "failed"
+    elif run_status == "stopped":
+        terminal = "cancelled"
+    elif run_status in {"partial", "blocked", "budget_exceeded", "interrupted"}:
+        terminal = "interrupted"
+    else:
+        terminal = "completed"
     db.finish_queued_run(queue_item_id, terminal)
 
 
@@ -811,81 +822,8 @@ def _launch_validated_request(
     return {"status": "started", **({"comparison_id": runner.id} if runner else {})}
 
 
-def _drain_next_queued_run() -> None:
-    """Start the oldest queued FIFO run if the coordinator is currently idle."""
-    if not _queue_drain_lock.acquire(blocking=False):
-        return
-    try:
-        from src.db import database as db
-
-        while True:
-            with _state_lock:
-                if _state.get("running") or _state.get("teardown_running"):
-                    return
-                loop = _state.get("loop")
-
-            item = db.pop_next_queued_run()
-            if item is None:
-                return
-            queue_id = item["id"]
-            try:
-                queued_req = StartRequest.model_validate(item["payload"])
-                queued_req.enqueue_if_busy = False
-                if _is_roe_required() or queued_req.roe_signed is not None:
-                    _, queued_req.excluded_ips = _verify_and_enforce_roe(
-                        queued_req.roe_signed,
-                        target_network=queued_req.target_network,
-                        excluded_ips=queued_req.excluded_ips,
-                        runner_kind=queued_req.runner_kind,
-                        scenario_id=queued_req.scenario_id,
-                        audit_topology_raw=queued_req.audit_topology_raw,
-                    )
-                profile_name = None
-                profile_policy = None
-                if queued_req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"}:
-                    from src.agent.execution_profiles import resolve_execution_profile_for_model
-                    resolution = resolve_execution_profile_for_model(
-                        queued_req.execution_profile, queued_req.model
-                    )
-                    profile_name = resolution.profile.name
-                    profile_policy = queued_req.execution_profile
-                _launch_validated_request(
-                    queued_req,
-                    loop=loop,
-                    profile_name=profile_name,
-                    profile_policy=profile_policy,
-                    queue_item_id=queue_id,
-                )
-                return
-            except RuntimeError:
-                # Another request claimed the slot concurrently: re-queue at front?
-                # Mark as failed only if truly broken; if slot became busy, restore queued.
-                try:
-                    with db.get_conn() as conn:
-                        conn.execute(
-                            "UPDATE run_queue SET status = 'queued', started_at = NULL WHERE id = ? AND status = 'running'",
-                            (queue_id,),
-                        )
-                except Exception:
-                    pass
-                return
-            except Exception:
-                db.finish_queued_run(queue_id, "failed")
-                continue
-    finally:
-        _queue_drain_lock.release()
-
-
-def _finish_and_drain() -> None:
-    """Mark the current run finished and start the next FIFO queued run if any."""
-    _mark_active_queue_finished()
-    _coordinator.finish(_state)
-    _drain_next_queued_run()
-
-
-@router.post("/start")
-async def start_pipeline(req: StartRequest):
-    """Start the pipeline, or enqueue it in FIFO order when enqueue_if_busy=True."""
+def _validate_start_request_policy(req: StartRequest) -> None:
+    """Validate RoE, LANCE_MODE=audit restrictions, audit topology, and CIDR scope (fail-closed)."""
     if _is_roe_required() or req.roe_signed is not None:
         from src.agent.roe import RoEValidationError
 
@@ -920,26 +858,33 @@ async def start_pipeline(req: StartRequest):
                 status_code=403,
                 detail="Audit mode only: lab scenario deployment is disabled.",
             )
-        if req.runner_kind == "lance":
-            if req.audit_topology_raw:
-                from src.agent.audit_topology import validate_audit_topology
-                try:
-                    parsed_topo = validate_audit_topology(
-                        req.audit_topology_raw,
-                        target_network=req.target_network,
-                        excluded_ips=req.excluded_ips,
-                    )
-                except ValueError as exc:
-                    raise HTTPException(status_code=422, detail=str(exc)) from exc
-                if not req.target_network:
-                    req.target_network = parsed_topo["subnet"]
-                req.excluded_ips = parsed_topo["excluded_ips"]
-            if not req.target_network:
-                raise HTTPException(
-                    status_code=422,
-                    detail="An authorized IPv4 address or CIDR subnet is required (e.g. 192.168.50.0/24 or 10.0.0.5/32).",
-                )
-            req.auto_teardown = False
+        if str(req.netmon_mode or "").strip().lower() == "shadow":
+            raise HTTPException(
+                status_code=403,
+                detail="Audit mode only: NetMon shadow mode is forbidden; use enforced mode.",
+            )
+
+    if req.audit_topology_raw:
+        from src.agent.audit_topology import validate_audit_topology
+        try:
+            parsed_topo = validate_audit_topology(
+                req.audit_topology_raw,
+                target_network=req.target_network,
+                excluded_ips=req.excluded_ips,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if not req.target_network:
+            req.target_network = parsed_topo["subnet"]
+        req.excluded_ips = parsed_topo["excluded_ips"]
+
+    if _is_audit_mode() and req.runner_kind == "lance":
+        if not req.target_network:
+            raise HTTPException(
+                status_code=422,
+                detail="An authorized IPv4 address or CIDR subnet is required (e.g. 192.168.50.0/24 or 10.0.0.5/32).",
+            )
+        req.auto_teardown = False
 
     if req.target_network:
         from src.agent.network_scope import merge_and_validate_scope
@@ -951,6 +896,75 @@ async def start_pipeline(req: StartRequest):
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _drain_next_queued_run() -> None:
+    """Start the oldest queued FIFO run if the coordinator is currently idle."""
+    if not _queue_drain_lock.acquire(blocking=False):
+        return
+    try:
+        from src.db import database as db
+
+        while True:
+            with _state_lock:
+                if _state.get("running") or _state.get("teardown_running"):
+                    return
+                loop = _state.get("loop")
+
+            item = db.pop_next_queued_run()
+            if item is None:
+                return
+            queue_id = item["id"]
+            try:
+                queued_req = StartRequest.model_validate(item["payload"])
+                queued_req.enqueue_if_busy = False
+                _validate_start_request_policy(queued_req)
+                profile_name = None
+                profile_policy = None
+                if queued_req.runner_kind in {"lance", "rules", "comparison", "nmap_nuclei", "react_baseline", "cai_baseline", "pentestgpt_baseline"}:
+                    from src.agent.execution_profiles import resolve_execution_profile_for_model
+                    resolution = resolve_execution_profile_for_model(
+                        queued_req.execution_profile, queued_req.model
+                    )
+                    profile_name = resolution.profile.name
+                    profile_policy = queued_req.execution_profile
+                _launch_validated_request(
+                    queued_req,
+                    loop=loop,
+                    profile_name=profile_name,
+                    profile_policy=profile_policy,
+                    queue_item_id=queue_id,
+                )
+                return
+            except RuntimeError:
+                # Another request claimed the slot concurrently: restore queued.
+                try:
+                    with db.get_conn() as conn:
+                        conn.execute(
+                            "UPDATE run_queue SET status = 'queued', started_at = NULL WHERE id = ? AND status = 'running'",
+                            (queue_id,),
+                        )
+                except Exception:
+                    pass
+                return
+            except Exception:
+                db.finish_queued_run(queue_id, "failed")
+                continue
+    finally:
+        _queue_drain_lock.release()
+
+
+def _finish_and_drain() -> None:
+    """Mark the current run finished and start the next FIFO queued run if any."""
+    _mark_active_queue_finished()
+    _coordinator.finish(_state)
+    _drain_next_queued_run()
+
+
+@router.post("/start")
+async def start_pipeline(req: StartRequest):
+    """Start the pipeline, or enqueue it in FIFO order when enqueue_if_busy=True."""
+    _validate_start_request_policy(req)
     if req.scenario_id is not None:
         from src.agent.batch import SealedScenarioError, _parse_single_scenario_id
         try:
@@ -1184,10 +1198,25 @@ def _batch_thread(req: BatchRequest):
                     },
                 )
                 _state["run_dir"] = str(pipeline.run_dir)
-                run_results = pipeline.run(
-                    stream_callback=make_callback(sid),
-                    stop_event=_state.get("stop_event"),
-                )
+                # Isolate per-scenario OOB watchdog trips from the shared batch stop_event
+                # while still propagating an explicit user stop into the active scenario.
+                batch_stop = _state.get("stop_event")
+                scenario_stop = threading.Event()
+                bridge_done = threading.Event()
+                if batch_stop is not None:
+                    def _mirror_stop(_b=batch_stop, _s=scenario_stop, _d=bridge_done):
+                        while not _d.is_set():
+                            if _b.wait(0.25):
+                                _s.set()
+                                return
+                    threading.Thread(target=_mirror_stop, daemon=True).start()
+                try:
+                    run_results = pipeline.run(
+                        stream_callback=make_callback(sid),
+                        stop_event=scenario_stop,
+                    )
+                finally:
+                    bridge_done.set()
             except Exception as exc:
                 failed_run_dir = getattr(pipeline, "run_dir", None)
                 tracker = getattr(pipeline, "tracker", None)
