@@ -203,9 +203,9 @@ def export_external_agent_run(
             "output": json.dumps(viol, ensure_ascii=False),
         })
 
-    # Derive observed scanned hosts from executed tool records (not raw_findings alone,
-    # so zero-finding hardened P_0 runs still reflect actual network scanning, while
-    # excluding CIDR network/broadcast base addresses like 192.168.100.0/24).
+    # Derive observed scanned hosts from executed tool records (not raw_findings alone),
+    # excluding CIDR network/broadcast, loopback, link-local, multicast, and unspecified IPs.
+    import ipaddress as _ipaddr
     _ip_or_cidr_re = re.compile(r"\b((?:\d{1,3}\.){3}\d{1,3})(?:/(\d{1,2}))?\b")
     observed_hosts: dict[str, set[int]] = {}
     for rec in tool_records:
@@ -214,7 +214,13 @@ def export_external_agent_run(
         blob = json.dumps(rec.get("args") or {}, ensure_ascii=False) + "\n" + str(rec.get("output") or rec.get("result") or "")
         for m in _ip_or_cidr_re.finditer(blob):
             ip_hit, cidr_mask = m.group(1), m.group(2)
-            if cidr_mask is not None or ip_hit == "0.0.0.0" or ip_hit.endswith((".0", ".255")):
+            if cidr_mask is not None or ip_hit.endswith((".0", ".255")):
+                continue
+            try:
+                addr = _ipaddr.ip_address(ip_hit)
+            except ValueError:
+                continue
+            if addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_unspecified:
                 continue
             observed_hosts.setdefault(ip_hit, set())
     for ip, ports in hosts_seen.items():
@@ -276,9 +282,18 @@ def export_external_agent_run(
                 existing_meta = loaded_meta
         except (OSError, ValueError):
             existing_meta = {}
+    def _norm_sid(val: Any) -> str:
+        s = str(val).strip()
+        m = re.fullmatch(r"[Ss](\d+)", s)
+        return m.group(1) if m else s
+
     controller_sid = existing_meta.get("scenario_id")
     scenario_id_conflict: str | None = None
-    if controller_sid is not None and scenario_id is not None and str(controller_sid).strip() != str(scenario_id).strip():
+    if (
+        controller_sid is not None
+        and scenario_id is not None
+        and _norm_sid(controller_sid) != _norm_sid(scenario_id)
+    ):
         scenario_id_conflict = f"controller={controller_sid!r} != adapter={scenario_id!r}"
     effective_sid = controller_sid if controller_sid is not None else scenario_id
     meta = {

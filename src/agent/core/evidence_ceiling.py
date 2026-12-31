@@ -175,12 +175,22 @@ def _is_positive_readonly_raw_payload(tool: str, args: Mapping[str, Any]) -> boo
     if tool == "udp_send":
         if is_read_only_coap_get(tool, args):
             return True
-        # SNMP GET/GETNEXT/GETBULK (port 161, ASN.1 SEQUENCE 0x30 with PDU A0/A1/A5, not A3 SetRequest)
-        if port == 161 and raw_bytes and raw_bytes[0] == 0x30 and b"\xa3" not in raw_bytes:
+        # SNMP GET/GETNEXT/GETBULK (port 161, ASN.1 SEQUENCE 0x30 with explicit read PDU A0/A1/A5, never A3 SetRequest)
+        if (
+            port == 161
+            and raw_bytes
+            and len(raw_bytes) >= 12
+            and raw_bytes[0] == 0x30
+            and b"\xa3" not in raw_bytes
+            and any(tag in raw_bytes for tag in (b"\xa0", b"\xa1", b"\xa5"))
+        ):
             return True
-        # BACnet Who-Is / ReadProperty (port 47808, BVLC 0x81)
-        if port == 47808 and raw_bytes and len(raw_bytes) >= 6 and raw_bytes[0] == 0x81:
-            return True
+        # BACnet Who-Is (unconfirmed service 0x08) / ReadProperty (confirmed service 0x0c / 0x0e)
+        if port == 47808 and raw_bytes and len(raw_bytes) >= 8 and raw_bytes[0] == 0x81 and raw_bytes[1] in (0x0a, 0x0b):
+            # Confirm BVLC length matches and NPDU version == 1 (reject write services 0x0f/0x10/0x11/0x14)
+            bvlc_len = int.from_bytes(raw_bytes[2:4], "big")
+            if bvlc_len == len(raw_bytes) and raw_bytes[4] == 0x01 and not any(b in raw_bytes[6:] for b in (0x0f, 0x10, 0x11, 0x14)):
+                return True
         return False
     if tool == "tcp_send":
         # Modbus TCP read-only FCs (1, 2, 3, 4, 43) on port 502/1502/5020
@@ -227,10 +237,21 @@ def tool_action_tier(
                 return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
             return EvidenceTier.E4_DIFFERENTIAL_POE
         if tool == "ssh_exec":
-            cmd_str = str(args.get("command") or "") if isinstance(args, Mapping) else ""
-            if cmd_str and _SSH_MUTATE_CMD_RE.search(cmd_str):
+            cmd_str = str(args.get("command") or "").strip() if isinstance(args, Mapping) else ""
+            if not cmd_str:
+                return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+            if _SSH_MUTATE_CMD_RE.search(cmd_str):
                 return EvidenceTier.E4_DIFFERENTIAL_POE
-            return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+            # Require positive read-only command prefix for E3; default unrecognized commands to E4.
+            first_tok = re.split(r"[\s|;&]+", cmd_str, maxsplit=1)[0].rsplit("/", 1)[-1].lower()
+            _SSH_READONLY_CMDS = frozenset({
+                "id", "whoami", "uname", "hostname", "pwd", "ls", "cat", "head", "tail",
+                "grep", "egrep", "fgrep", "find", "ps", "ss", "netstat", "ip", "ifconfig",
+                "env", "printenv", "df", "mount", "stat", "wc", "lsblk", "which", "echo",
+            })
+            if first_tok in _SSH_READONLY_CMDS and "-exec" not in cmd_str and "-delete" not in cmd_str:
+                return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+            return EvidenceTier.E4_DIFFERENTIAL_POE
         return EvidenceTier.E4_DIFFERENTIAL_POE
     if tool in STATE_READ_TOOLS:
         return EvidenceTier.E3_NON_DESTRUCTIVE_STATE

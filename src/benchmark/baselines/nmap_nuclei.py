@@ -283,6 +283,17 @@ def export_nmap_nuclei_run(
     nuclei_present = bool((baseline_tool_versions or {}).get("nuclei")) or bool(nuclei_jsonl.strip())
     baseline_model = "nmap+nuclei" if nuclei_present else "nmap+nse"
     baseline_policy = "external_baseline_nmap_nuclei" if nuclei_present else "external_baseline_nmap_nse"
+    def _norm_sid(val: Any) -> str:
+        s = str(val).strip()
+        m = re.fullmatch(r"[Ss](\d+)", s)
+        return m.group(1) if m else s
+
+    ctrl_sid = existing_meta.get("scenario_id")
+    sid_conflict = (
+        f"controller={ctrl_sid!r} != adapter={scenario_id!r}"
+        if (ctrl_sid is not None and scenario_id is not None and _norm_sid(ctrl_sid) != _norm_sid(scenario_id))
+        else None
+    )
     existing_meta.update({
         "policy_schema_version": 2,
         "pipeline_version": PIPELINE_VERSION,
@@ -291,7 +302,8 @@ def export_nmap_nuclei_run(
         "provider": None,
         "model": baseline_model,
         "decision_policy": baseline_policy,
-        "scenario_id": existing_meta.get("scenario_id") if existing_meta.get("scenario_id") is not None else scenario_id,
+        "scenario_id": ctrl_sid if ctrl_sid is not None else scenario_id,
+        **({"scenario_id_conflict": sid_conflict} if sid_conflict else {}),
         "total_tokens": 0,
         "duration_s": duration_s,
     })

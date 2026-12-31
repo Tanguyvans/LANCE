@@ -573,8 +573,15 @@ def analyze_o3_campaign(
         bootstrap_draws=bootstrap_draws,
         seed=seed + 31,
     )
-    proto_gate1 = bool(h3b["passed"] and h3c_log_ratio_p_pos["passed"])
-    proto_gate2 = bool(proto_gate1 and proto_h3a_l2_l4["passed"])
+    proto_missing_p_pos = [sid for sid in p_pos if sid not in set(log_h3c_sids)]
+    proto_missing_l2_l4 = [sid for sid in proto_complex_pos if sid not in set(proto_hr_sids)]
+    proto_gate1 = bool(
+        not proto_missing_p_pos
+        and len(hf_sids) == len(p_pos)
+        and h3b["passed"]
+        and h3c_log_ratio_p_pos["passed"]
+    )
+    proto_gate2 = bool(proto_gate1 and not proto_missing_l2_l4 and proto_h3a_l2_l4["passed"])
     proto_gate3 = bool(proto_gate2 and h3b_sup["passed"])
     proto_holm = {"h3d1_rejected": False, "h3d2_rejected": False}
     if proto_gate3 and p1 is not None and p2 is not None:

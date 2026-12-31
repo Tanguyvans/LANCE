@@ -569,7 +569,22 @@ def _synthesize_recon_evidence(
         if r.get("ok") is not True:
             continue
         res = r.get("result")
-        if isinstance(res, dict) and res.get("firewall_decision") == "denied":
+        parsed_res: dict[str, Any] = {}
+        if isinstance(res, dict):
+            parsed_res = res
+        elif isinstance(res, str) and res.strip().startswith("{"):
+            try:
+                obj = json.loads(res)
+                if isinstance(obj, dict):
+                    parsed_res = obj
+            except ValueError:
+                parsed_res = {}
+        if (
+            parsed_res.get("firewall_decision") == "denied"
+            or parsed_res.get("ok") is False
+            or parsed_res.get("error")
+            or parsed_res.get("error_kind")
+        ):
             continue
         r_args = r.get("args") or {}
         raw_p = r_args.get("port")
@@ -755,14 +770,19 @@ def run_react_baseline(
         r for r in tool_records
         if r.get("ok") is True and not (isinstance(r.get("result"), dict) and r["result"].get("firewall_decision") == "denied")
     ]
-    probed_hosts_list = recon_evidence.get("probed_hosts") or []
-    expected_hosts_list = recon_evidence.get("expected_entry_hosts") or []
+    probed_hosts_set = set(recon_evidence.get("probed_hosts") or [])
+    expected_hosts_set = set(recon_evidence.get("expected_entry_hosts") or [])
+    # When expected_entry_hosts is declared, count ONLY covered expected hosts so probing
+    # an unrelated IP cannot hide an unprobed expected host on P_0!
+    covered_hosts_count = (
+        len(expected_hosts_set & probed_hosts_set) if expected_hosts_set else len(probed_hosts_set)
+    )
     phase3_status = build_baseline_phase3_status(
-        hosts_analyzed=len(probed_hosts_list),
-        hosts_total=len(expected_hosts_list) if expected_hosts_list else None,
+        hosts_analyzed=covered_hosts_count,
+        hosts_total=len(expected_hosts_set) if expected_hosts_set else None,
         source="react_baseline",
         scanner_errors=[baseline_error] if baseline_error else [],
-        executed=bool(executed_calls),
+        executed=bool(executed_calls) and bool(submitted_box.get("submitted")),
     )
     (run_dir / "03_phase3_status.json").write_text(
         json.dumps(phase3_status, indent=2) + "\n",
@@ -800,6 +820,18 @@ def run_react_baseline(
     duration_s = round(time.monotonic() - t0, 2)
     meta_path = run_dir / "run_meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    def _norm_sid(val: Any) -> str:
+        s = str(val).strip()
+        m = re.fullmatch(r"[Ss](\d+)", s)
+        return m.group(1) if m else s
+
+    ctrl_sid = meta.get("scenario_id")
+    pipe_sid = getattr(pipeline, "scenario_id", None)
+    sid_conflict = (
+        f"controller={ctrl_sid!r} != adapter={pipe_sid!r}"
+        if (ctrl_sid is not None and pipe_sid is not None and _norm_sid(ctrl_sid) != _norm_sid(pipe_sid))
+        else None
+    )
     meta.update({
         "policy_schema_version": 2,
         "pipeline_version": PIPELINE_VERSION,
@@ -808,7 +840,10 @@ def run_react_baseline(
         "provider": getattr(pipeline.provider, "provider", None),
         "model": getattr(pipeline.provider, "model", None),
         "decision_policy": "external_baseline_react",
-        "scenario_id": getattr(pipeline, "scenario_id", None) if meta.get("scenario_id") is None else meta.get("scenario_id"),
+        "scenario_id": ctrl_sid if ctrl_sid is not None else pipe_sid,
+        **({"scenario_id_conflict": sid_conflict} if sid_conflict else {}),
+        "blind": bool(getattr(pipeline, "blind", True)),
+        "camel_isolation": bool(getattr(pipeline, "camel_isolation", False)),
         "total_tokens": total_tokens,
         "duration_s": duration_s,
         **({"baseline_error": baseline_error} if baseline_error else {}),

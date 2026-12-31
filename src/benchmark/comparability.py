@@ -115,6 +115,8 @@ def configuration_identity(
             v2_optional = (
                 "provider",
                 "model",
+                "blind",
+                "camel_isolation",
                 "baseline_pacing_profile",
                 "baseline_tool_versions",
                 "external_agent",

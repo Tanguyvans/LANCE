@@ -182,3 +182,61 @@ def test_chantier4_protocol_v1_estimands_invariant_to_p0_and_includes_l4():
     # Protocol Gate 2 includes L4!
     assert proto_pos["h3a_complex_l2_l4"]["scenarios"] == ["S22", "S42"]
     assert proto_pos["gatekeeping"]["gate2_h3a_complex_l2_l4_passed"] is True
+
+
+def test_lot8_astra_micro_fixes(tmp_path: Path):
+    from scripts.analysis.build_paper_tables import _extract_fp, normalize_run_record
+    from src.agent.core.evidence_ceiling import EvidenceTier, tool_action_tier
+    from src.agent.core.tool_firewall import evaluate_tool_firewall
+    from src.benchmark.baselines.external_report_adapter import export_external_agent_run
+    from src.benchmark.comparability import configuration_identity, identity_key
+    from src.benchmark.metric_contract import EVIDENCE_CONTRACT_VERSION, METRIC_CONTRACT_VERSION
+
+    # 1. CIDR unprofiled marker still triggers even when network_address itself is in host_profiles
+    run_net_prof = SimpleNamespace(
+        excluded_ips=[],
+        context={
+            "target_subnet": "192.168.100.0/24",
+            "host_profiles": {"192.168.100.0": {"device_class": "IT_INFRA_SERVICE"}},
+        },
+    )
+    denial = evaluate_tool_firewall(run_net_prof, "gobuster_dir", {"target": "192.168.100.0/24"}, phase="3")
+    assert denial is not None and denial["firewall_decision"] == "denied"
+
+    # 2. Unrecognized ssh_exec command defaults to E4; query string doesn't misclassify IoMT path
+    assert tool_action_tier("ssh_exec", {"host": "192.168.100.10", "command": "custom_mutator --apply"}) == EvidenceTier.E4_DIFFERENTIAL_POE
+    assert tool_action_tier("ssh_exec", {"host": "192.168.100.10", "command": "id"}) == EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+
+    # 3. External adapter excludes loopback 127.0.0.1 and normalizes 10 == S10 (no false conflict)
+    (tmp_path / "run_meta.json").write_text(json.dumps({"scenario_id": 10}), encoding="utf-8")
+    meta = export_external_agent_run(
+        tmp_path,
+        agent_name="cai",
+        agent_version="0.5.10",
+        decision_policy="external_baseline_cai",
+        raw_findings=[],
+        tool_records=[{"tool": "cai", "ok": True, "args": {"target": "127.0.0.1"}, "output": "connected 127.0.0.1"}],
+        scenario_id="S10",
+    )
+    assert "scenario_id_conflict" not in meta
+    recon = json.loads((tmp_path / "02_recon_evidence.json").read_text(encoding="utf-8"))
+    assert recon["hosts"] == []
+
+    # 4. v2 comparability separates blind vs non-blind and camel_isolation
+    base_v2 = {
+        "policy_schema_version": 2,
+        "decision_policy": "external_baseline_react",
+        "provider": "ollama-umons",
+        "model": "inkling-2-mini:latest",
+        "metric_contract_version": METRIC_CONTRACT_VERSION,
+        "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
+    }
+    id_b1, e1 = configuration_identity({**base_v2, "blind": True, "camel_isolation": False}, scoring_policy="strict-v3")
+    id_b2, e2 = configuration_identity({**base_v2, "blind": False, "camel_isolation": True}, scoring_policy="strict-v3")
+    assert e1 is None and e2 is None
+    assert identity_key(id_b1) != identity_key(id_b2)
+
+    # 5. Paper tables: confirmed FP beats stale raw fp=0; contradictory completed=True on failed status -> False
+    assert _extract_fp({"fp": 0}, {"funnel": {"stages": {"confirmed": {"available": True, "false_positives": 3}}}}) == 3
+    norm_bad = normalize_run_record({"status": "failed", "completed": True, "vf1": 0.9, "fp": 0, "zvs": True})
+    assert norm_bad["completed"] is False

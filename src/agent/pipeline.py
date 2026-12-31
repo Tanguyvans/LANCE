@@ -337,12 +337,6 @@ class Pipeline(
         self._active_phase = None
         self._run_results: dict[str, str] = {}
         self.terminal_event: dict | None = None
-        if getattr(self, "netmon_session", None) is None:
-            from src.netmon.client import NetMonSession, is_netmon_enabled
-
-            if is_netmon_enabled():
-                run_id = getattr(self, "run_id", None) or self.run_dir.name
-                self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=run_id)
         netmon_lifecycle_errors: list[str] = []
         primary_error = None
         self._run_error_diagnostic = None
@@ -410,6 +404,12 @@ class Pipeline(
             log.exception("Pipeline lifecycle step failed: %s", step)
 
         try:
+            if getattr(self, "netmon_session", None) is None:
+                from src.netmon.client import NetMonSession, is_netmon_enabled
+
+                if is_netmon_enabled():
+                    run_id = getattr(self, "run_id", None) or self.run_dir.name
+                    self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=run_id)
             if getattr(self, "netmon_session", None) is not None:
                 control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
                 eff_nm_mode = str(self._effective_netmon_metadata().get("effective_netmon_mode") or "enforced").lower()
@@ -421,7 +421,10 @@ class Pipeline(
                         )
                         expected_id = str(getattr(self.netmon_session, "run_id", "") or "").strip()
                         ack_mode = str(start_ack.get("mode") or "").strip().lower() if isinstance(start_ack, dict) else ""
-                        mode_mismatch = bool(ack_mode and eff_nm_mode and ack_mode != eff_nm_mode)
+                        mode_mismatch = (
+                            (eff_nm_mode == "enforced" and ack_mode != "enforced")
+                            or bool(ack_mode and eff_nm_mode and ack_mode != eff_nm_mode)
+                        )
                         if (
                             not isinstance(start_ack, dict)
                             or start_ack.get("status") != "started"

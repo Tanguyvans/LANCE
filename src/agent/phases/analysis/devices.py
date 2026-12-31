@@ -192,9 +192,15 @@ def build_device_prompt(
             if peer_digest_txt:
                 digest_parts.append(peer_digest_txt)
         if digest_parts:
-            variables["scan_results"] = "\n\n".join(digest_parts) + "\n\n" + variables["scan_results"]
+            sanitized_digests = sanitize_tool_result("\n\n".join(digest_parts))
+            variables["scan_results"] = (
+                (sanitized_digests if isinstance(sanitized_digests, str) else "\n\n".join(digest_parts))
+                + "\n\n"
+                + variables["scan_results"]
+            )
+    sanitized_findings = sanitize_tool_result(scan_data.get("findings", []))
     variables["trivial_findings"] = json.dumps(
-        scan_data.get("findings", []), separators=(',', ':'), ensure_ascii=False
+        sanitized_findings, separators=(',', ':'), ensure_ascii=False
     )
 
     # Inject network position context so the agent can reason about lateral movement
@@ -232,7 +238,7 @@ def build_device_prompt(
             },
         },
         "scanner_projection": scan_for_prompt,
-        "deterministic_findings": scan_data.get("findings", []),
+        "deterministic_findings": sanitized_findings,
         "canonical_json": deliverable_file,
         "full_scan_artifact": f"03_scans/{device_id}.json",
     }

@@ -2425,7 +2425,7 @@ def evaluate(
             )
     else:
         # Cross-check scenario provenance sidecars when run_meta.scenario_id is absent.
-        for sidecar_name in ("01_graph_evidence.json", "02_topology_graph.json"):
+        for sidecar_name in ("scenario_meta.json", "01_graph_evidence.json", "02_topology_graph.json"):
             sc_path = run_dir / sidecar_name
             if not sc_path.is_file() or sc_path.is_symlink():
                 continue

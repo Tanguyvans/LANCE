@@ -320,8 +320,6 @@ def _extract_negspec(raw: Mapping[str, Any], score: Mapping[str, Any]) -> float 
 
 
 def _extract_fp(raw: Mapping[str, Any], score: Mapping[str, Any]) -> int | None:
-    if "fp" in raw:
-        return _to_int(raw.get("fp"))
     funnel = score.get("funnel") if isinstance(score.get("funnel"), Mapping) else {}
     stages = funnel.get("stages") if isinstance(funnel.get("stages"), Mapping) else {}
     for stage_key in ("confirmed", "final"):
@@ -333,6 +331,8 @@ def _extract_fp(raw: Mapping[str, Any], score: Mapping[str, Any]) -> int | None:
                     return val
             elif st.get("available") is False:
                 return None
+    if "fp" in raw:
+        return _to_int(raw.get("fp"))
     for key in ("verified_false_positives", "false_positives"):
         if key in raw:
             return _to_int(raw.get(key))
@@ -414,8 +414,15 @@ def normalize_run_record(raw: Mapping[str, Any]) -> dict[str, Any]:
     tokens = _extract_tokens(raw, score, arm=arm)
     cost_usd = _extract_cost_usd(raw)
 
-    status = str(raw.get("status") or ("completed" if raw.get("completed") is True else "unknown"))
-    completed = bool(raw["completed"]) if isinstance(raw.get("completed"), bool) else _is_completed(status)
+    raw_status = raw.get("status")
+    status = str(raw_status or ("completed" if raw.get("completed") is True else "unknown"))
+    if raw_status is not None and not _is_completed(status):
+        # Contradictory completed=True on a failed/partial/stopped status fails closed.
+        completed = False
+    elif isinstance(raw.get("completed"), bool):
+        completed = bool(raw["completed"])
+    else:
+        completed = _is_completed(status)
 
     return {
         "run_id": str(raw.get("run_id") or raw.get("id") or ""),

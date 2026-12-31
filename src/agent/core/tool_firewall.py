@@ -275,6 +275,8 @@ def _is_http_write_allowlisted(
     run: Any,
     target_ip: str | None,
     kwargs: dict[str, Any],
+    *,
+    tool_name: str = "http_request",
 ) -> bool:
     """Check domain-separated HTTP write allowlist (never unlocked by Modbus register entries)."""
     if not target_ip:
@@ -284,20 +286,23 @@ def _is_http_write_allowlisted(
         return False
     url = str(kwargs.get("url") or "").strip()
     url_port: int | None = None
+    url_path = ""
     if url:
         try:
             parsed = urlparse(url)
             url_port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+            url_path = parsed.path or ""
         except ValueError:
             url_port = None
-    is_iomt_path = bool(url and _IOMT_HTTP_PATH_RE.search(unquote(url)))
+            url_path = ""
+    is_iomt_path = bool(url_path and _IOMT_HTTP_PATH_RE.search(unquote(url_path)))
     profiles_map = ctx.get("host_profiles") if isinstance(ctx.get("host_profiles"), dict) else {}
     target_prof = profiles_map.get(target_ip) if isinstance(profiles_map, dict) else None
     is_iomt_host = isinstance(target_prof, dict) and str(target_prof.get("device_class") or "").upper() == IOMT_CLINICAL
     # Strict domain separation: clinical hosts/paths only check iomt_write_allowlist;
     # non-clinical HTTP writes only check http_write_allowlist (never ot_write_allowlist).
     keys = ("iomt_write_allowlist",) if (is_iomt_path or is_iomt_host) else ("http_write_allowlist",)
-    eff_method = resolve_http_method("http_request", kwargs)
+    eff_method = resolve_http_method(tool_name, kwargs)
     for key in keys:
         for entry in ctx.get(key) or []:
             if not isinstance(entry, dict):
@@ -642,6 +647,8 @@ def _is_iomt_write_allowlisted(
     run: Any,
     target_ip: str | None,
     port: int | None,
+    *,
+    method: str | None = None,
 ) -> bool:
     """Clinical/IoMT allowlist — strictly isolated from industrial ot_write_allowlist."""
     if not target_ip:
@@ -658,6 +665,15 @@ def _is_iomt_write_allowlisted(
                 if port is None or int(entry["port"]) != int(port):
                     continue
             except (TypeError, ValueError):
+                continue
+        allowed_op = entry.get("method") or entry.get("operation")
+        if allowed_op is not None:
+            allowed_ops = (
+                {str(x).strip().upper() for x in allowed_op if str(x).strip()}
+                if isinstance(allowed_op, (list, tuple, set))
+                else {str(allowed_op).strip().upper()}
+            )
+            if not method or str(method).strip().upper() not in allowed_ops:
                 continue
         return True
     return False
@@ -789,7 +805,7 @@ def _check_iomt_write_guard(
         )).strip().upper()
         norm_path = _normalize_clinical_path(parsed.path or "")
         if method in _HTTP_MUTATING_METHODS and _IOMT_HTTP_PATH_RE.search(norm_path):
-            if not _is_iomt_write_allowlisted(run, primary_ip, url_port):
+            if not _is_iomt_write_allowlisted(run, primary_ip, url_port, method=method):
                 return _deny(
                     "firewall_iomt_write_blocked",
                     "iomt_fhir_orthanc_http_guard",
@@ -1036,7 +1052,7 @@ def _check_evidence_ceiling_policy(
     for ip in target_ips:
         if tool_lower in _CEILING_OT_WRITE_TOOLS and _is_ot_write_allowlisted(run, ip, eff_port, eff_reg):
             continue
-        if tool_lower in _HTTP_TOOLS and _is_http_write_allowlisted(run, ip, kwargs):
+        if tool_lower in _HTTP_TOOLS and _is_http_write_allowlisted(run, ip, kwargs, tool_name=tool_lower):
             continue
         profile = profiles_map.get(ip)
         violated, action_tier, max_tier, device_class = check_ceiling_violation(
@@ -1092,7 +1108,7 @@ def _check_read_only_host_policy(
     if not isinstance(profiles, dict) or not profiles:
         return None
     for ip in target_ips:
-        if tool_lower in _HTTP_TOOLS and _is_http_write_allowlisted(run, ip, kwargs):
+        if tool_lower in _HTTP_TOOLS and _is_http_write_allowlisted(run, ip, kwargs, tool_name=tool_lower):
             continue
         profile = profiles.get(ip)
         if not isinstance(profile, dict) or not profile.get("read_only_default"):
@@ -1357,8 +1373,10 @@ def evaluate_tool_firewall(
                                 target_ips.append(ip_s)
         for n in non_host_nets:
             if profiled_by_net[n] < n.num_addresses:
-                sentinel_ip = str(n.network_address)
-                if sentinel_ip not in seen_ips and (not isinstance(profiles, dict) or sentinel_ip not in profiles):
+                # Use a dedicated unprofiled CIDR marker guaranteed absent from host_profiles
+                # even when n.network_address itself appears in host_profiles.
+                sentinel_ip = f"__unprofiled_cidr__:{n}"
+                if sentinel_ip not in seen_ips:
                     seen_ips.add(sentinel_ip)
                     target_ips.append(sentinel_ip)
 
