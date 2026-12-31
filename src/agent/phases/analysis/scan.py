@@ -13,8 +13,9 @@ from src.agent.phases.analysis.supplemental import supplement_scans
 log = logging.getLogger(__name__)
 
 _RULES_DISCOVERY_PORTS = (
-    "21,22,23,53,80,104,443,502,1502,1880,1883,2575,3000,4242,4840,"
-    "5020,6379,8000,8042,8080,8081,8443,8883,9000,9001,11112"
+    "21,22,23,53,80,102,104,389,443,502,1502,1880,1883,2404,2575,3000,3306,"
+    "4242,4840,5000,5020,5432,6379,8000,8042,8080,8081,8443,8883,8888,9000,"
+    "9001,9200,11112,44818"
 )
 _OPEN_PORT_LINE_RE = re.compile(r"^(\d+)/(tcp|udp)\s+open\s+([^\s]+)", re.MULTILINE)
 
@@ -101,17 +102,44 @@ def _attach_host_profiles(context: AnalysisContext, devices: list[dict]) -> None
         except (OSError, ValueError):
             pass
 
+    _SAFETY_PRIORITY = {
+        "IOMT_CLINICAL": 5,
+        "OT_PLC_FIELD": 4,
+        "IOT_CONSTRAINED": 3,
+        "IOT_GATEWAY_EDGE": 2,
+        "IT_INFRA_SERVICE": 1,
+        "UNKNOWN_HOST": 0,
+    }
+
+    def _merge_profile(existing: dict | None, fresh: dict | None) -> dict | None:
+        if not isinstance(existing, dict):
+            return dict(fresh) if isinstance(fresh, dict) else None
+        if not isinstance(fresh, dict):
+            return dict(existing)
+        ex_cls = str(existing.get("device_class") or "UNKNOWN_HOST")
+        fr_cls = str(fresh.get("device_class") or "UNKNOWN_HOST")
+        if ex_cls == "UNKNOWN_HOST" and fr_cls != "UNKNOWN_HOST":
+            return dict(fresh)
+        if _SAFETY_PRIORITY.get(fr_cls, 0) > _SAFETY_PRIORITY.get(ex_cls, 0):
+            return dict(fresh)
+        return dict(existing)
+
     for device in devices:
         if not isinstance(device, dict):
             continue
-        if resolve_device_class(device):
-            continue
         ip = str(device.get("ip") or "").strip()
-        if ip and isinstance(recon_profiles.get(ip), dict):
-            device["host_profile"] = dict(recon_profiles[ip])
-            continue
-        if device.get("services"):
-            device["host_profile"] = classify_host_profile(device)
+        existing_prof = device.get("host_profile") if isinstance(device.get("host_profile"), dict) else None
+        recon_prof = recon_profiles.get(ip) if ip and isinstance(recon_profiles.get(ip), dict) else None
+        base_prof = _merge_profile(existing_prof, recon_prof)
+        has_signals = bool(
+            device.get("services")
+            or device.get("open_ports")
+            or any(device.get(k) for k in ("vendor", "mac_vendor", "role", "os"))
+        )
+        fresh_prof = classify_host_profile(device) if has_signals else None
+        merged = _merge_profile(base_prof, fresh_prof)
+        if merged is not None:
+            device["host_profile"] = merged
 
     merged_profiles: dict[str, dict] = dict(recon_profiles)
     for ip, prof in profile_devices(devices).items():

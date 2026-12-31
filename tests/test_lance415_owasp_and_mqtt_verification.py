@@ -57,6 +57,12 @@ def test_reverse_proxy_bypass_confirms_protected_json_and_rejects_normal_or_deni
         "protocol": "tcp",
         "endpoint": "/admin",
     }
+    baseline_403 = _http_record(
+        "http_get",
+        {"url": "http://192.168.100.30:80/admin"},
+        status_code=403,
+        body='{"error": "forbidden"}',
+    )
     bypass_hdr = _http_record(
         "http_request",
         {
@@ -67,7 +73,9 @@ def test_reverse_proxy_bypass_confirms_protected_json_and_rejects_normal_or_deni
         status_code=200,
         body='{"cluster": "smartcity", "nodes": ["gw-1", "plc-2"]}',
     )
-    res_hdr = synthesize_exploit_result(vuln, [bypass_hdr])
+    # Without a prior 401/403 negative control, a 200 response is not proven a bypass
+    assert synthesize_exploit_result(vuln, [bypass_hdr])["status"] != "EXPLOITED"
+    res_hdr = synthesize_exploit_result(vuln, [baseline_403, bypass_hdr])
     assert res_hdr["status"] == "EXPLOITED"
     assert res_hdr["evidence_level"] == 3
 
@@ -77,7 +85,7 @@ def test_reverse_proxy_bypass_confirms_protected_json_and_rejects_normal_or_deni
         status_code=200,
         body='{"admin_mode": true, "devices": 12}',
     )
-    res_path = synthesize_exploit_result(vuln, [bypass_path])
+    res_path = synthesize_exploit_result(vuln, [baseline_403, bypass_path])
     assert res_path["status"] == "EXPLOITED"
 
     denied = _http_record(

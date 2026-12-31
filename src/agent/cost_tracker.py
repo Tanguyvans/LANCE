@@ -137,6 +137,12 @@ class CostTracker:
         with self._lock:
             self._first_phase_start = time.monotonic()
 
+    def _current_phase_entry(self) -> tuple[PhaseUsage, float] | None:
+        stack = getattr(self._thread_local, "stack", None)
+        if stack:
+            return stack[-1]
+        return None
+
     def start_phase(self, agent_name: str) -> None:
         # Serialize pricing resolution so parallel agents share one catalog snapshot.
         started_at = time.monotonic()
@@ -156,13 +162,19 @@ class CostTracker:
         with self._lock:
             self.phases.append(current)
             self._active[id(current)] = started_at
+        stack = getattr(self._thread_local, "stack", None)
+        if stack is None:
+            stack = []
+            self._thread_local.stack = stack
+        stack.append((current, started_at))
         self._thread_local.current = current
         self._thread_local.start_time = started_at
 
     def record_turn(
         self, input_tokens: int, output_tokens: int, tool_call_count: int = 0
     ) -> None:
-        current = getattr(self._thread_local, 'current', None)
+        entry = self._current_phase_entry()
+        current = entry[0] if entry is not None else getattr(self._thread_local, 'current', None)
         if current is None:
             return
         with self._lock:
@@ -184,7 +196,8 @@ class CostTracker:
 
 
     def record_format_attempt(self, fallback_used: bool = False) -> None:
-        current = getattr(self._thread_local, "current", None)
+        entry = self._current_phase_entry()
+        current = entry[0] if entry is not None else getattr(self._thread_local, "current", None)
         if current is None:
             return
         with self._lock:
@@ -194,7 +207,8 @@ class CostTracker:
 
 
     def record_validation_result(self, success: bool) -> None:
-        current = getattr(self._thread_local, "current", None)
+        entry = self._current_phase_entry()
+        current = entry[0] if entry is not None else getattr(self._thread_local, "current", None)
         if current is None:
             return
         with self._lock:
@@ -205,15 +219,20 @@ class CostTracker:
                 current.validation_failures += 1
 
     def record_tool_error(self) -> None:
-        current = getattr(self._thread_local, 'current', None)
+        entry = self._current_phase_entry()
+        current = entry[0] if entry is not None else getattr(self._thread_local, 'current', None)
         if current is None:
             return
         with self._lock:
             current.tool_errors += 1
 
     def end_phase(self) -> PhaseUsage | None:
-        current = getattr(self._thread_local, 'current', None)
-        start_time = getattr(self._thread_local, 'start_time', 0.0)
+        stack = getattr(self._thread_local, "stack", None)
+        if stack:
+            current, start_time = stack.pop()
+        else:
+            current = getattr(self._thread_local, 'current', None)
+            start_time = getattr(self._thread_local, 'start_time', 0.0)
         if current is None:
             return None
         ended_at = time.monotonic()
@@ -222,9 +241,13 @@ class CostTracker:
             self._active.pop(id(current), None)
             if self._last_phase_end is None or ended_at > self._last_phase_end:
                 self._last_phase_end = ended_at
-        usage = current
-        self._thread_local.current = None
-        return usage
+        if stack:
+            self._thread_local.current = stack[-1][0]
+            self._thread_local.start_time = stack[-1][1]
+        else:
+            self._thread_local.current = None
+            self._thread_local.start_time = 0.0
+        return current
 
     def total_cost(self) -> float:
         with self._lock:

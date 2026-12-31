@@ -518,17 +518,55 @@ def _extract_artifacts_from_record(record: Mapping) -> list[dict]:
             })
     else:
         unescaped_text = text.replace("\\r\\n", "\n").replace("\\n", "\n")
-        pem_blocks = _PEM_BLOCK_RE.findall(unescaped_text)
+        pem_blocks = [b.strip() for b in _PEM_BLOCK_RE.findall(unescaped_text) if b.strip()]
         if pem_blocks:
-            full_pem = "\n".join(block.strip() for block in pem_blocks)
-            found.append({
-                "artifact_ref": _make_artifact_ref("pem_material", full_pem),
-                "kind": "pem_material",
-                "source_url": url,
-                "evidence_ref": ev_ref,
-                "value": full_pem,
-                "excerpt": f"{pem_blocks[0].splitlines()[0]} ... ({len(full_pem)} bytes)",
-            })
+            key_blocks = [b for b in pem_blocks if "PRIVATE KEY-----" in b.splitlines()[0].upper()]
+            cert_blocks = [b for b in pem_blocks if "CERTIFICATE-----" in b.splitlines()[0].upper()]
+            other_blocks = [b for b in pem_blocks if b not in key_blocks and b not in cert_blocks]
+            if key_blocks and cert_blocks:
+                for kb in key_blocks:
+                    found.append({
+                        "artifact_ref": _make_artifact_ref("pem_material", kb),
+                        "kind": "pem_material",
+                        "pem_role": "private_key",
+                        "source_url": url,
+                        "evidence_ref": ev_ref,
+                        "value": kb,
+                        "excerpt": f"{kb.splitlines()[0]} ... ({len(kb)} bytes)",
+                    })
+                cert_chain = "\n".join(cert_blocks)
+                found.append({
+                    "artifact_ref": _make_artifact_ref("pem_material", cert_chain),
+                    "kind": "pem_material",
+                    "pem_role": "certificate",
+                    "source_url": url,
+                    "evidence_ref": ev_ref,
+                    "value": cert_chain,
+                    "excerpt": f"{cert_blocks[0].splitlines()[0]} ... ({len(cert_chain)} bytes)",
+                })
+                for ob in other_blocks:
+                    found.append({
+                        "artifact_ref": _make_artifact_ref("pem_material", ob),
+                        "kind": "pem_material",
+                        "source_url": url,
+                        "evidence_ref": ev_ref,
+                        "value": ob,
+                        "excerpt": f"{ob.splitlines()[0]} ... ({len(ob)} bytes)",
+                    })
+            else:
+                full_pem = "\n".join(pem_blocks)
+                pem_role = "private_key" if key_blocks else ("certificate" if cert_blocks else "")
+                entry = {
+                    "artifact_ref": _make_artifact_ref("pem_material", full_pem),
+                    "kind": "pem_material",
+                    "source_url": url,
+                    "evidence_ref": ev_ref,
+                    "value": full_pem,
+                    "excerpt": f"{pem_blocks[0].splitlines()[0]} ... ({len(full_pem)} bytes)",
+                }
+                if pem_role:
+                    entry["pem_role"] = pem_role
+                found.append(entry)
         elif "-----BEGIN " in unescaped_text and ("CERTIFICATE-----" in unescaped_text or "PRIVATE KEY-----" in unescaped_text):
             full_pem = unescaped_text.strip()
             found.append({
@@ -800,6 +838,17 @@ def _resolve_value(value: Any, store: Mapping[str, Mapping]) -> Any:
         direct = _lookup_ref(value, store)
         if direct is not None:
             return direct
+        # If the string is a JSON payload containing artifact:// handles (e.g.
+        # HTTP JSON body with a multiline PEM), resolve inside the parsed JSON
+        # structure and re-serialize so newlines/quotes remain valid JSON.
+        stripped = value.lstrip()
+        if stripped.startswith(("{", "[")):
+            try:
+                parsed_json = json.loads(value)
+                resolved_json = _resolve_value(parsed_json, store)
+                return json.dumps(resolved_json, ensure_ascii=False)
+            except ValueError:
+                pass
         # Embedded handle(s) inside a header/body/command string
         def _repl(match: re.Match) -> str:
             ref = match.group(0)
@@ -1084,8 +1133,8 @@ def extract_observed_json_schemas(run_dir: Path | None, *, max_schemas: int = 24
         if not isinstance(res, Mapping):
             continue
         body = str(res.get("body") or res.get("stdout") or "").strip()
-        if tool == "curl_headers" and "\n\n" in body:
-            head, _, body = body.partition("\n\n")
+        if tool == "curl_headers" and re.search(r"\r?\n\r?\n", body):
+            head, body = re.split(r"\r?\n\r?\n", body, maxsplit=1)
             if not re.match(r"^HTTP/\S+\s+200\b", head.strip()):
                 continue
             body = body.strip()

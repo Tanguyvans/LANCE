@@ -386,7 +386,7 @@ def verify(run, config, stream_callback=None):
         harvest_wrapped = {
             name: tool
             for name, tool in tools.items()
-            if name in {"redis_cmd", "mqtt_acl_probe"}
+            if name in {"redis_cmd", "mqtt_acl_probe", "mtls_request"}
             and isinstance(tool, dict)
             and callable(tool.get("function"))
         }
@@ -402,7 +402,12 @@ def verify(run, config, stream_callback=None):
         if isinstance(getattr(run, "context", None), dict):
             run.context["shared_artifacts"] = list(artifacts)
         barriers = collect_auth_barriers(run.run_dir, candidates)
-        if barriers and artifacts and "mqtt_acl_probe" in harvest_wrapped and not _stop_requested():
+        if (
+            barriers
+            and artifacts
+            and bool({"mqtt_acl_probe", "mtls_request"} & set(harvest_wrapped))
+            and not _stop_requested()
+        ):
             check_execution_limits(run)
             seen_chain_ids: set[str] = set()
             for item in run_deterministic_barrier_unlock(

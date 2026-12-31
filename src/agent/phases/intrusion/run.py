@@ -205,10 +205,15 @@ class IntrusionPhase:
             raise ValueError("Intrusion evidence unavailable: " + str(observations.get("reason")))
         from src.agent.evidence.records import observed_targets
         attempted = set()
-        for line in (self.run_dir / "tool_calls.jsonl").read_text(encoding="utf-8").splitlines():
+        for line in (self.run_dir / "tool_calls.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
             if not line.strip():
                 continue
-            record = json.loads(line)
+            try:
+                record = json.loads(line)
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(record, dict):
+                continue
             if record.get("phase") not in (5, "5") or record.get("execution_origin") != "runner" or record.get("tool") not in INTRUSION_ACTION_TOOLS:
                 continue
             args = record.get("args") or {}
@@ -216,7 +221,10 @@ class IntrusionPhase:
                 continue
             result = record.get("result")
             if isinstance(result, str):
-                result = json.loads(result)
+                try:
+                    result = json.loads(result)
+                except (ValueError, TypeError):
+                    continue
             if not isinstance(result, dict) or result.get("error") or result.get("error_kind"):
                 continue
             attempted.update(observed_targets(record))
@@ -668,10 +676,7 @@ class IntrusionPhase:
                     out = (res.get("stdout") or "").strip()
                     if out and not comp["data_exfiltrated"]:
                         comp["data_exfiltrated"] = out[:500]
-                    for user, password in (
-                        extract_observed_credentials(out)
-                        if compact_synthesis else ()
-                    ):
+                    for user, password in extract_observed_credentials(out):
                         credential = {
                             "user": user,
                             "password": password,
@@ -1047,16 +1052,20 @@ class IntrusionPhase:
                             or entry_primary_services.get(str(ip).strip())
                             or next((item["name"] for item in service_details if item["name"]), None)
                         )
-                        all_targets.append({
+                        target_entry = {
                             "device_id": node.get("id") or node.get("name"),
                             "device_ip": ip,
                             "role": node.get("role"),
                             "primary_service": primary_service,
                             "services": [item["port"] for item in service_details],
                             "service_details": service_details,
-                        })
+                        }
+                        for extra_k in ("ip2", "secondary_ip", "interfaces"):
+                            if node.get(extra_k):
+                                target_entry[extra_k] = node.get(extra_k)
+                        all_targets.append(target_entry)
                     else:
-                        all_targets.append({
+                        target_entry = {
                             "device_id": node.get("id") or node.get("name"),
                             "device_ip": ip,
                             "role": node.get("role"),
@@ -1066,7 +1075,11 @@ class IntrusionPhase:
                                 for s in node.get("services", [])
                                 if (s.get("port") if isinstance(s, dict) else s)
                             ],
-                        })
+                        }
+                        for extra_k in ("ip2", "secondary_ip", "interfaces"):
+                            if node.get(extra_k):
+                                target_entry[extra_k] = node.get(extra_k)
+                        all_targets.append(target_entry)
         except Exception:
             pass
 
@@ -1207,8 +1220,8 @@ class IntrusionPhase:
                         subnets_by_device.setdefault(dev_key, set()).add(snet)
             if item.get("ip2") or item.get("secondary_ip"):
                 has_dual_homed_pivot = True
-        # Inspect 01_topology.json / 02_recon.json for multi-interface or dual-homed devices
-        for topo_name in ("01_topology.json", "02_recon.json"):
+        # Inspect recon/topology artifacts for multi-interface or dual-homed devices
+        for topo_name in ("02_recon_evidence.json", "01_graph_evidence.json", "02_topology_graph.json", "01_topology.json", "02_recon.json"):
             topo_path = self.run_dir / topo_name
             if not topo_path.is_file():
                 continue

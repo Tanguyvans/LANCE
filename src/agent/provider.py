@@ -1297,10 +1297,17 @@ class LLMProvider:
                     and failed
                     and not (finalize_required_tool_on_stall and finalization_only)
                     and isinstance(result_payload, dict)
-                    and result_payload.get("error_kind") in {
-                        "intrusion_contract_incomplete",
-                        "intrusion_contract_error",
-                    }
+                    and (
+                        result_payload.get("error_kind") in {
+                            "intrusion_contract_incomplete",
+                            "intrusion_contract_error",
+                        }
+                        or (
+                            result_payload.get("error_kind") == "invalid_intrusion_evidence"
+                            and "no observable intrusion actions"
+                            in str(result_payload.get("error") or "").casefold()
+                        )
+                    )
                 ):
                     # Compact Phase 5 may hit the generic repeat guard before
                     # discovering every target. Re-open action tools after a
@@ -1325,9 +1332,13 @@ class LLMProvider:
                 ):
                     terminal_success = self._terminal_tool_succeeded(res)
                     if not terminal_success:
-                        if (
-                            isinstance(result_payload, dict)
-                            and result_payload.get("error_kind") == "intrusion_no_action"
+                        if isinstance(result_payload, dict) and (
+                            result_payload.get("error_kind") == "intrusion_no_action"
+                            or (
+                                result_payload.get("error_kind") == "invalid_intrusion_evidence"
+                                and "no observable intrusion actions"
+                                in str(result_payload.get("error") or "").casefold()
+                            )
                         ):
                             # The Phase 5 no-op gate refused a premature save
                             # because no intrusion action has been attempted yet.

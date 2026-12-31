@@ -316,14 +316,26 @@ def load_observed_udp_ports(run_dir: Path) -> dict[str, set[int]]:
             return False
         if parsed.get("firewall_decision") == "denied" or parsed.get("ok") is False:
             return False
-        for key in ("response", "response_hex", "hex_response", "reply", "stdout", "data", "body"):
+        for key in (
+            "received_ascii",
+            "received_hex",
+            "response",
+            "response_hex",
+            "hex_response",
+            "reply",
+            "stdout",
+            "data",
+            "body",
+        ):
             val = parsed.get(key)
             if isinstance(val, str) and val.strip():
                 low = val.casefold()
                 if not any(tok in low for tok in ("timed out", "timeout", "no response", "connection refused")):
                     return True
-        if isinstance(parsed.get("bytes_received"), int) and parsed["bytes_received"] > 0:
-            return True
+        for count_key in ("received_bytes", "bytes_received"):
+            raw_count = parsed.get(count_key)
+            if isinstance(raw_count, int) and not isinstance(raw_count, bool) and raw_count > 0:
+                return True
         return False
 
     def _register(ip_val: object, port_val: object, raw_result: object) -> None:
@@ -365,17 +377,21 @@ def load_observed_udp_ports(run_dir: Path) -> dict[str, set[int]]:
     ledger_path = run_dir / "tool_calls.jsonl"
     if ledger_path.is_file():
         try:
-            for line in ledger_path.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
+            ledger_lines = ledger_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            ledger_lines = []
+        for line in ledger_lines:
+            if not line.strip():
+                continue
+            try:
                 entry = json.loads(line)
-                if not isinstance(entry, dict) or entry.get("tool") != "udp_send":
-                    continue
-                kw = entry.get("args") or {}
-                if isinstance(kw, dict):
-                    _register(kw.get("host") or kw.get("ip"), kw.get("port"), entry.get("result") or entry.get("output"))
-        except (OSError, ValueError, TypeError):
-            pass
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(entry, dict) or entry.get("tool") != "udp_send":
+                continue
+            kw = entry.get("args") or {}
+            if isinstance(kw, dict):
+                _register(kw.get("host") or kw.get("ip"), kw.get("port"), entry.get("result") or entry.get("output"))
 
     return observed
 

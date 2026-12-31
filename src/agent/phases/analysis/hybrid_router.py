@@ -754,6 +754,11 @@ def is_phase4_fast_path_refuted(
                 status_code = int(status_raw) if status_raw is not None and not isinstance(status_raw, bool) else None
             except (TypeError, ValueError):
                 status_code = None
+            if status_code is None:
+                import re as _re_http
+                m_http = _re_http.search(r"(?m)^HTTP/\S+\s+(\d{3})\b", str(payload.get("stdout") or ""))
+                if m_http:
+                    status_code = int(m_http.group(1))
             if vtype == "no_auth" and status_code in {401, 403, 404}:
                 return True
             if vtype == "data_exposure" and status_code == 404:
@@ -767,12 +772,13 @@ def is_phase4_fast_path_refuted(
                 if str(payload.get("http_response_class") or "").strip().lower() == "catch_all_fallback":
                     return True
                 if extra_baseline_digests:
-                    import hashlib as _hashlib
+                    from src.agent.phases.analysis.surface_web import canonical_http_body_digest
+
                     body_val = payload.get("body")
                     if body_val is None:
                         body_val = payload.get("stdout")
                     if isinstance(body_val, str) and body_val:
-                        digest = _hashlib.sha256(body_val.encode("utf-8", errors="ignore")).hexdigest()
+                        digest = canonical_http_body_digest(body_val)
                         if digest in extra_baseline_digests:
                             return True
         elif vtype in {"no_auth", "data_exposure"} and tool in {"mqtt_listen", "mqtt_ws_listen"}:

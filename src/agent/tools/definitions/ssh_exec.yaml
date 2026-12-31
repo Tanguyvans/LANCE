@@ -19,8 +19,9 @@ parameters:
     required: true
   - name: password
     type: string
-    description: "SSH password"
-    required: true
+    description: "SSH password (leave empty if using private_key_pem)"
+    required: false
+    default: ""
   - name: command
     type: string
     description: "Shell command to execute on the remote host"
@@ -30,3 +31,8 @@ parameters:
     description: "SSH port (default 22)"
     required: false
     default: 22
+  - name: private_key_pem
+    type: string
+    description: "Optional SSH private key in PEM format (or artifact:// handle) for key-based authentication"
+    required: false
+    default: ""

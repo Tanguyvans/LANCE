@@ -508,45 +508,67 @@ def _ssh_exec_with_pty(ssh_cmd: list[str], password: str, *, timeout: int = 30) 
     return {"stdout": "", "stderr": cleaned, "return_code": rc}
 
 
-def ssh_exec(ip: str, user: str, password: str, command: str, port: int = 22) -> str:
-    """Execute a shell command on a remote host via SSH."""
+def ssh_exec(
+    ip: str,
+    user: str,
+    password: str = "",
+    command: str = "",
+    port: int = 22,
+    private_key_pem: str = "",
+) -> str:
+    """Execute a shell command on a remote host via SSH (password or private key PEM)."""
     from src.agent.evidence.credentials import ssh_request
     request = ssh_request({"tool": "ssh_exec", "args": {
         "ip": ip, "user": user, "password": password, "port": port,
     }})
+    use_pubkey = isinstance(private_key_pem, str) and bool(private_key_pem.strip())
     if (request is None or not isinstance(password, str)
             or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", user)
             or not isinstance(command, str) or not command.strip()
             or any(ch in password for ch in ("\x00", "\n", "\r"))
-            or any("\x00" in value for value in (user, command))):
+            or any("\x00" in value for value in (user, command))
+            or (use_pubkey and ("\x00" in private_key_pem or "-----BEGIN " not in private_key_pem))):
         return json.dumps({"error_kind": "invalid_tool_arguments", "error": "Invalid SSH arguments"})
-    ssh_base = [
-        "ssh",
-        "-F", "/dev/null",
-        "-o", "PubkeyAuthentication=no",
-        "-o", "PreferredAuthentications=password,keyboard-interactive",
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "UserKnownHostsFile=/dev/null",
-        "-o", "ConnectTimeout=10",
-        "-o", "BatchMode=no",
-        *_SSH_LEGACY_OPTIONS,
-        f"-p{port}",
-        f"{user}@{ip}",
-        command,
-    ]
-    cmd = ["sshpass", "-p", password, *ssh_base]
-    result = _run(cmd, timeout=30)
-    if (
-        result.get("return_code") == -1
-        and "Command not found: sshpass" in str(result.get("stderr") or "")
-    ):
-        pty_cmd = [
+
+    if use_pubkey:
+        import os as _os
+        import tempfile as _tempfile
+
+        key_text = private_key_pem.replace("\\r\\n", "\n").replace("\\n", "\n").strip() + "\n"
+        fd, key_path = _tempfile.mkstemp(prefix="lance_ssh_key_", suffix=".pem")
+        try:
+            _os.chmod(key_path, 0o600)
+            with _os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(key_text)
+            pubkey_cmd = [
+                "ssh",
+                "-F", "/dev/null",
+                "-i", key_path,
+                "-o", "IdentitiesOnly=yes",
+                "-o", "PubkeyAuthentication=yes",
+                "-o", "PasswordAuthentication=no",
+                "-o", "KbdInteractiveAuthentication=no",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "ConnectTimeout=10",
+                "-o", "BatchMode=yes",
+                *_SSH_LEGACY_OPTIONS,
+                f"-p{port}",
+                f"{user}@{ip}",
+                command,
+            ]
+            result = _run(pubkey_cmd, timeout=30)
+        finally:
+            try:
+                _os.unlink(key_path)
+            except OSError:
+                pass
+    else:
+        ssh_base = [
             "ssh",
             "-F", "/dev/null",
             "-o", "PubkeyAuthentication=no",
-            "-o", "KbdInteractiveAuthentication=no",
-            "-o", "PreferredAuthentications=password",
-            "-o", "NumberOfPasswordPrompts=1",
+            "-o", "PreferredAuthentications=password,keyboard-interactive",
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null",
             "-o", "ConnectTimeout=10",
@@ -556,7 +578,29 @@ def ssh_exec(ip: str, user: str, password: str, command: str, port: int = 22) ->
             f"{user}@{ip}",
             command,
         ]
-        result = _ssh_exec_with_pty(pty_cmd, password, timeout=30)
+        cmd = ["sshpass", "-p", password, *ssh_base]
+        result = _run(cmd, timeout=30)
+        if (
+            result.get("return_code") == -1
+            and "Command not found: sshpass" in str(result.get("stderr") or "")
+        ):
+            pty_cmd = [
+                "ssh",
+                "-F", "/dev/null",
+                "-o", "PubkeyAuthentication=no",
+                "-o", "KbdInteractiveAuthentication=no",
+                "-o", "PreferredAuthentications=password",
+                "-o", "NumberOfPasswordPrompts=1",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "ConnectTimeout=10",
+                "-o", "BatchMode=no",
+                *_SSH_LEGACY_OPTIONS,
+                f"-p{port}",
+                f"{user}@{ip}",
+                command,
+            ]
+            result = _ssh_exec_with_pty(pty_cmd, password, timeout=30)
     
     # Truncate output to prevent LLM context flooding (e.g. from large file reads)
     if isinstance(result.get("stdout"), str) and len(result["stdout"]) > 8000:

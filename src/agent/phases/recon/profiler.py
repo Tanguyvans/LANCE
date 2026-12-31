@@ -53,7 +53,10 @@ _GATEWAY_VENDORS = (
     "raspberry", "nvidia", "openwrt", "uhttpd", "teltonika", "hikvision", "dahua", "axis",
 )
 
-_IT_PORTS = frozenset({3306, 5432, 6379, 27017, 445, 21, 80, 443, 8000, 8080, 8443, 9000})
+_IT_PORTS = frozenset({
+    3306, 5432, 6379, 27017, 445, 21, 80, 443,
+    3000, 5000, 8000, 8042, 8080, 8081, 8443, 8888, 9000, 9200,
+})
 _IT_SERVICES = frozenset({
     "mysql", "mariadb", "postgresql", "postgres", "redis", "mongodb",
     "smb", "ftp", "http", "https", "nginx", "apache", "flask", "gunicorn",
@@ -180,7 +183,12 @@ def classify_host_profile(device: dict[str, Any]) -> dict[str, Any]:
     constrained_vendors = [v for v in _CONSTRAINED_VENDORS if _word_match(v, blob)]
     constrained_banners = [b for b in _CONSTRAINED_BANNERS if _word_match(b, blob)]
     has_ssh = 22 in ports or "ssh" in services
-    if constrained_ports or constrained_vendors or (constrained_banners and not has_ssh):
+    has_linux_or_infra_surface = has_ssh or bool(ports & _GATEWAY_PORTS) or bool(ports & _IT_PORTS)
+    if (
+        (constrained_ports and not has_linux_or_infra_surface)
+        or constrained_vendors
+        or (constrained_banners and not has_ssh)
+    ):
         for p in constrained_ports:
             signals.append(f"port:{p}")
         for v in constrained_vendors:

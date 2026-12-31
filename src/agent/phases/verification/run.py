@@ -428,7 +428,7 @@ class VerificationPhase:
                 if peer_services_cache is None:
                     entries: list[str] = []
                     seen_peer_ips: set[str] = set()
-                    for topo_name in ("01_topology.json", "02_recon.json"):
+                    for topo_name in ("02_recon_evidence.json", "01_graph_evidence.json", "02_topology_graph.json", "01_topology.json", "02_recon.json"):
                         topo_path = self.run_dir / topo_name
                         if not topo_path.is_file():
                             continue
@@ -1084,6 +1084,7 @@ class VerificationPhase:
                     worker_max_turns = min(worker_max_turns, 6)
                     worker_max_data_calls = min(worker_max_data_calls or 4, 4)
                 self.tracker.start_phase(phase_name)
+                usage = None
                 result_text = ""
                 provider_error = ""
                 try:
@@ -1118,7 +1119,7 @@ class VerificationPhase:
                         # immediate completion-only early stop.
                         _obs_baselines = (
                             collect_host_http_baseline_digests(self.run_dir, device_ip, port)
-                            if service in {"http", "https", "web", ""}
+                            if str(service).strip().lower() in {"http", "https", "web", ""}
                             else None
                         )
                         observed_tools: list[dict] = []
@@ -1284,7 +1285,14 @@ class VerificationPhase:
                             required_tool="save_deliverable",
                             terminate_after_tool="save_deliverable",
                             stop_event=stop_event,
-                            deadline=(self._run_started + self.max_duration_s) if getattr(self, "max_duration_s", None) is not None else None,
+                            deadline=(
+                                (self._run_started + self.max_duration_s)
+                                if (
+                                    getattr(self, "max_duration_s", None) is not None
+                                    and getattr(self, "_run_started", None) is not None
+                                )
+                                else None
+                            ),
                         )
                         if not deliverable_path.exists():
                             # The provider may be forced into completion-only
@@ -1294,7 +1302,7 @@ class VerificationPhase:
                             records = _tool_records_for_vuln(self.run_dir, vuln_id)
                             _dl_baselines = (
                                 collect_host_http_baseline_digests(self.run_dir, device_ip, port)
-                                if service in {"http", "https", "web", ""}
+                                if str(service).strip().lower() in {"http", "https", "web", ""}
                                 else None
                             )
                             result = runtime._synthesize_exploit_result(
@@ -1337,9 +1345,8 @@ class VerificationPhase:
                     )
                 finally:
                     self._exploit_tool_context.vulnerability = None
+                    usage = self.tracker.end_phase()
 
-
-            usage = self.tracker.end_phase()
             if usage:
                 print(f"  [+] Done: {phase_name} in {usage.turns} turns")
             if stream_callback:
@@ -1498,7 +1505,7 @@ class VerificationPhase:
             harvest_wrapped = {
                 t["name"]: t
                 for t in _resolve_rules_tools(config)
-                if isinstance(t, dict) and t.get("name") in {"redis_cmd", "mqtt_acl_probe"}
+                if isinstance(t, dict) and t.get("name") in {"redis_cmd", "mqtt_acl_probe", "mtls_request"}
             }
             harvest_confirmed_footholds(
                 self,
@@ -1686,16 +1693,19 @@ class VerificationPhase:
                 t for t in remaining_dependent
                 if not _task_is_confirmed(t) and _task_benefits_from_new_artifacts(t)
             ]
-            # Deduplicate Wave >= 2 retries by (device_id, vuln_type) so a single new
-            # artifact does not re-launch N identical workers on the same host/class.
+            # Deduplicate Wave >= 2 retries by canonical schedule key so distinct
+            # ports, endpoints, or CVEs on the same host are preserved while exact
+            # duplicates are not re-launched.
             deduped_retry: list[dict] = []
-            seen_retry_keys: set[tuple[str, str]] = set()
+            seen_retry_keys: set[tuple] = set()
             for t in next_wave_candidates:
                 v = t.get("vuln") if isinstance(t, dict) else {}
-                rkey = (
-                    str((v or {}).get("device_id") or "").strip(),
-                    str((v or {}).get("type") or "").strip().lower(),
-                )
+                rkey = _schedule_dedup_key(v) if isinstance(v, dict) else None
+                if rkey is None:
+                    rkey = (
+                        str((v or {}).get("device_id") or "").strip(),
+                        str((v or {}).get("type") or "").strip().lower(),
+                    )
                 if rkey in seen_retry_keys:
                     continue
                 seen_retry_keys.add(rkey)
@@ -1910,6 +1920,7 @@ class VerificationPhase:
                 entry["proof_gate"] = gate
                 if not gate["passed"]:
                     entry["status"] = "FAILED"
+                    entry["evidence_level"] = min(int(entry.get("evidence_level") or 1), 1)
                     entry["verification_status"] = verification_state(entry)
                     entry["evidence"] = (
                         f"[proof_gate downgraded: {gate['reason']}] {entry.get('evidence', '')}"
