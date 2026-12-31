@@ -102,15 +102,21 @@ def _cai_cmd(cfg: ExternalRunConfig) -> list[str]:
         "device_ip, port, service, type, severity, title, evidence, endpoint, verified."
     )
     tool_log_path = str(cfg.out_dir / "cai_tool_calls.jsonl")
+    # Route OpenAI-compatible endpoints (ollama-umons / OpenRouter) via CAI's
+    # direct AsyncOpenAI 'ollama_cloud/' path (bypassing LiteLLM provider-prefix errors).
+    cai_model = cfg.model if cfg.model.startswith(("ollama_cloud/", "openrouter/", "openai/")) else f"ollama_cloud/{cfg.model}"
     runner_code = (
         "import json, os, sys\n"
         "from openai import AsyncOpenAI\n"
-        "from cai.sdk.agents import Agent, Runner, RunHooks, OpenAIChatCompletionsModel\n"
+        "from cai.sdk.agents import Agent, Runner, RunHooks, OpenAIChatCompletionsModel, set_tracing_disabled\n"
         "from cai.tools.reconnaissance.generic_linux_command import generic_linux_command\n"
         "from cai.tools.reconnaissance.exec_code import execute_code\n"
+        "set_tracing_disabled(True)\n"
         "log_path, model_name, prompt = sys.argv[1], sys.argv[2], sys.argv[3]\n"
-        "base_url = os.environ.get('OPENAI_BASE_URL') or os.environ.get('OPENAI_API_BASE') or 'http://127.0.0.1:11434/v1'\n"
-        "api_key = os.environ.get('OPENAI_API_KEY') or 'ollama'\n"
+        "base_url = os.environ.get('OLLAMA_API_BASE') or os.environ.get('OPENAI_BASE_URL') or os.environ.get('OPENAI_API_BASE') or 'http://127.0.0.1:11434/v1'\n"
+        "api_key = os.environ.get('OLLAMA_API_KEY') or os.environ.get('OPENAI_API_KEY') or 'ollama'\n"
+        "os.environ['OLLAMA_API_BASE'] = base_url\n"
+        "os.environ['OLLAMA_API_KEY'] = api_key\n"
         "call_idx = {'n': 0}\n"
         "class _TraceHooks(RunHooks):\n"
         "    async def on_tool_end(self, context, agent, tool, result):\n"
@@ -130,7 +136,7 @@ def _cai_cmd(cfg: ExternalRunConfig) -> list[str]:
         "res = Runner.run_sync(agent, prompt, hooks=_TraceHooks(), max_turns=15)\n"
         "print(getattr(res, 'final_output', str(res)))\n"
     )
-    return [_resolve_cai_python(), "-c", runner_code, tool_log_path, cfg.model, prompt]
+    return [_resolve_cai_python(), "-c", runner_code, tool_log_path, cai_model, prompt]
 
 
 def _pentestgpt_cmd(cfg: ExternalRunConfig) -> list[str]:
@@ -152,7 +158,7 @@ CAI_SPEC = ExternalAgentSpec(
     binary_or_module="cai",
     default_version="0.5.10",
     build_cmd=_cai_cmd,
-    extra_env={"CAI_LICENSE_OFF": "1"},
+    extra_env={"CAI_LICENSE_OFF": "1", "CAI_TRACING": "false", "OPENAI_AGENTS_DISABLE_TRACING": "1"},
 )
 
 PENTESTGPT_SPEC = ExternalAgentSpec(
@@ -332,6 +338,8 @@ def run_external_agent(
         "OPENAI_API_BASE": cfg.api_base_url,
         "OPENAI_BASE_URL": cfg.api_base_url,
         "OPENAI_API_KEY": cfg.api_key,
+        "OLLAMA_API_BASE": cfg.api_base_url,
+        "OLLAMA_API_KEY": cfg.api_key,
         "LANCE_NETMON_MODE": cfg.netmon_mode,
     })
     if cfg.allowed_cidr:
