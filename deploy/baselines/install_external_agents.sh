@@ -9,7 +9,7 @@ mkdir -p "${BASE_DIR}"
 echo "=== [1/2] Installing CAI (cai-framework==0.5.10) ==="
 python3 -m venv "${BASE_DIR}/cai-venv"
 "${BASE_DIR}/cai-venv/bin/pip" install --quiet --upgrade pip
-"${BASE_DIR}/cai-venv/bin/pip" install --quiet "cai-framework==0.5.10"
+"${BASE_DIR}/cai-venv/bin/pip" install --quiet "cai-framework==0.5.10" "pydantic>=2.10,<2.12"
 ln -sf "${BASE_DIR}/cai-venv/bin/cai" /usr/local/bin/cai
 
 echo "=== [2/2] Installing PentestGPT ==="
