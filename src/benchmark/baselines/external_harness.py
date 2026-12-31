@@ -117,6 +117,7 @@ def _cai_cmd(cfg: ExternalRunConfig) -> list[str]:
         "api_key = os.environ.get('OLLAMA_API_KEY') or os.environ.get('OPENAI_API_KEY') or 'ollama'\n"
         "os.environ['OLLAMA_API_BASE'] = base_url\n"
         "os.environ['OLLAMA_API_KEY'] = api_key\n"
+        "os.environ.setdefault('CAI_MODEL', model_name)\n"
         "call_idx = {'n': 0}\n"
         "class _TraceHooks(RunHooks):\n"
         "    async def on_tool_end(self, context, agent, tool, result):\n"
@@ -340,6 +341,7 @@ def run_external_agent(
         "OPENAI_API_KEY": cfg.api_key,
         "OLLAMA_API_BASE": cfg.api_base_url,
         "OLLAMA_API_KEY": cfg.api_key,
+        "CAI_MODEL": cfg.model,
         "LANCE_NETMON_MODE": cfg.netmon_mode,
     })
     if cfg.allowed_cidr:
