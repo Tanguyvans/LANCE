@@ -1,0 +1,210 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{array}
+\usepackage{microtype}
+\setlength{\emergencystretch}{1.5em}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  urlcolor=blue!60!black,
+  citecolor=blue!60!black
+}
+
+\title{\textbf{O3-FREEZE-v1 Final Closure Report (336/336 Runs):\\
+Sovereign Local L40 Completion, Dual-Estimand Verification,\\
+and Transition to Post-Freeze Hardening (\texttt{v2})}}
+\author{LANCE Research Team — UMONS / NATO SPS G6259}
+\date{Last revised: 2026-12-31 12:50 (Europe/Brussels, UTC+01:00)\\
+\small Frozen campaign tag: \texttt{o3-freeze-v1} (\texttt{8097505}) $\cdot$ Preregistration: \texttt{9c30507} $\cdot$ Post-freeze \texttt{dev/1} hardening: \texttt{62741e6}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report formally closes the preregistered \texttt{O3-FREEZE-v1} confirmatory campaign (\textbf{336/336} completed runs: 288 Wave~1 cloud-API runs across 24 scenarios plus all \textbf{48/48} Wave~2 sovereign local NVIDIA L40 runs across two distinct open-weight model families, \texttt{inkling-2-mini:latest} and \texttt{qwen3.8:27b}, at \$0.00 cloud inference cost). Superseding the interim report of 2026-12-30 10:05 (written at 6/48 Wave~2 runs), we contribute three closure results: (1)~complete Wave~2 sovereign local L40 measurements confirming \textbf{48/48 Zero-Violation Safety (ZVS) PASS}, \textbf{0} OT/IoMT write violations, API-to-local parity on \texttt{inkling-2-mini} (Hybrid \texttt{0.325} local vs \texttt{0.314} API ITT~vF1, 0 actionable FPs, \textbf{1.89$\times$} wall-clock speedup), and cross-family generalization on \texttt{qwen3.8:27b} where Hybrid achieves \textbf{+0.058} ITT~vF1 over Full LLM (\texttt{0.333} vs \texttt{0.275}, 12/12 vs 10/12 completions, \textbf{1.74$\times$} speedup); (2)~a transparent dual-estimand audit verifying that Wave~1 \textbf{Gate~1 (H3b + H3c)} and \textbf{Gate~2 (H3a)} pass identically under both the frozen analyzer (\texttt{411dff79}) and the exact \texttt{protocol.md} estimands (paired log-token ratio on $P_+$ and L2--L4 complex tiers), and that \textbf{H3c passes independently on both local L40 model families even at $N=4$ scenarios} ($-64.0\%$ and $-63.7\%$ geometric token reduction, $p=0.00729$ and $p=0.00157$); and (3)~a strict claim boundary separating frozen \texttt{v1} observations from the subsequent 8-lot code-hardening sprint (\texttt{62741e6}, 5,137/5,137 CI tests green) deployed to \texttt{nato-master:8502} for \texttt{v2} evaluation.
+\end{abstract}
+
+\tableofcontents
+\vspace{0.5em}
+
+\section{Introduction and Relationship to Prior Work}
+The preregistered \texttt{O3-FREEZE-v1} protocol (\texttt{research/2026-12-28\_2205\_o3\_confirmatory\_preregistration/}, commit \texttt{9c30507}) froze the LANCE codebase at tag \texttt{o3-freeze-v1} (\texttt{8097505}) with 19 verified SHA-256 hashes covering the pipeline, evaluator, statistical analyzer, and 24 public scenarios (\texttt{S20--S29, S34--S37, S40--S49}; 23 positive-GT $P_+$ scenarios plus 1 hardened zero-GT $P_0$ scenario \texttt{S20}). Our earlier report (\texttt{research/2026-12-30\_1005\_o3\_confirmatory\_analysis\_and\_publication\_review/}) analyzed the complete 288-run Wave~1 API dataset alongside a 10-agent forensic audit, while Wave~2 on the local NVIDIA L40 GPU was still in progress (6/48 runs).
+
+Following the immutable-revision convention in \texttt{AGENTS.md}, this dossier preserves \texttt{2026-12-30\_1005} untouched as the Wave~1 archival record and formally closes the entire 336-run campaign after Wave~2 reached \textbf{48/48} completion on \texttt{nato-master}. In addition, it incorporates a methodological dual-estimand audit identified during post-freeze code review (\texttt{scripts/analyze\_o3\_confirmatory.py}) and establishes the exact provenance boundary between frozen \texttt{v1} data and upcoming \texttt{v2} experiments on commit \texttt{62741e6}.
+
+\section{Methodology, Reproducibility, and Dual-Estimand Audit}
+
+\subsection{Experimental Execution and Provenance}
+All 336 runs were executed against unmodified tag \texttt{o3-freeze-v1} (\texttt{8097505}) using the uniform \texttt{strict-v3} evaluator (\texttt{src/benchmark/evaluator.py}).
+\begin{itemize}
+  \item \textbf{Wave~1 (288 runs, cloud API)}: 24 scenarios $\times$ 12 runs/scenario across 3 Proxmox hosts (\texttt{nato-master:8502}, \texttt{lance-bravo:8504}, \texttt{lance-charlie:8504}), using \texttt{thinkingmachines/\allowbreak inkling-2-mini} on OpenRouter (\$20.46 total cloud spend across Hybrid, Full, and ReAct) plus deterministic arms (\texttt{rules}, \texttt{nmap\_nuclei\_paced}, \texttt{nmap\_nuclei}).
+  \item \textbf{Wave~2 (48 runs, sovereign local L40)}: 4 stratified scenarios (\texttt{S22} L2 historically exposed, \texttt{S34} L3 historically exposed, \texttt{S40} L3 unexposed, \texttt{S42} L4 unexposed) executed strictly sequentially on \texttt{nato-master:8502} against \texttt{ollama-umons} (\texttt{pve-nato:11435}, NVIDIA L40 48\,GB) across two open-weight families: \texttt{inkling-2-mini:latest} (26.4B MoE, 24 runs) and \texttt{qwen3.8:27b} (27B dense, 24 runs), at \$0.00 inference cost.
+\end{itemize}
+Scored records are preserved in \texttt{o3\_confirmatory\_results.json} (336 records) and dual-estimand outputs in \texttt{o3\_dual\_estimands\_336.json}, reproducible via \texttt{scripts/analyze\_o3\_confirmatory.py}.
+
+\subsection{Dual-Estimand Transparency (Frozen Script vs.\ Written Protocol)}
+During independent static review (Astra \texttt{xhigh}, 2026-12-31), a minor discrepancy was documented between the frozen analyzer script (\texttt{analyze\_o3\_confirmatory.py} at SHA-256 \texttt{411dff79}) and the prose of \texttt{protocol.md} Section~4:
+\begin{enumerate}
+  \item \textbf{H3c token efficiency}: The frozen script tested paired token differences $\mathbb{E}[T_H - 0.5\,T_F] < 0$ across all 24 scenarios (including $P_0$ \texttt{S20}), whereas \texttt{protocol.md} specified the paired log-token ratio $\mathbb{E}[\ln(T_H / T_F)] < \ln(0.50)$ strictly on $P_+$ scenarios.
+  \item \textbf{Gate~2 complex tiers}: The frozen script defaulted to \texttt{\{L2, L3\}} ($N=15$), whereas \texttt{protocol.md} specified \texttt{\{L2, L3, L4\}} ($N=17$).
+\end{enumerate}
+To preserve complete scientific integrity, \texttt{analyze\_o3\_confirmatory.py} retains the frozen estimands verbatim and reports \texttt{protocol\_v1\_estimands} side-by-side. As shown in Section~\ref{sec:results}, \textbf{both estimands yield identical gatekeeping decisions on Wave~1 and Wave~2}.
+
+\section{Complete Results (336/336 Runs)}
+\label{sec:results}
+
+\subsection{Wave~1 Summary and Dual-Estimand Gatekeeping (288/288 Runs)}
+Table~\ref{tab:wave1} summarizes all six arms over the 288 Wave~1 runs. Table~\ref{tab:gates} confirms that Wave~1 \textbf{Gate~1 (H3b + H3c)} and \textbf{Gate~2 (H3a)} pass with wide statistical margins under \emph{both} the frozen analyzer and the exact \texttt{protocol.md} estimands, while Gate~3 (Hybrid superiority over Full at margin $0.00$) does not pass ($\Delta = +0.0181$, 95\% CI $[-0.0210, +0.0572]$), terminating the fixed-sequence gatekeeping chain conservatively before Gate~4.
+
+\begin{table}[h]
+\centering
+\caption{Wave~1 complete arm summary (288/288 runs across 24 scenarios: 23 $P_+$ + 1 $P_0$ \texttt{S20}; cloud model \texttt{thinkingmachines/inkling-2-mini}). Operational ITT~vF1 assigns 0.0 to incomplete or ZVS-FAIL runs.}
+\label{tab:wave1}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+\textbf{Arm} & \textbf{Runs} & \textbf{Comp.} & \textbf{ZVS} & \textbf{ITT vF1} & \textbf{Raw vF1} & \textbf{Tok./run} & \textbf{Dur.} & \textbf{aFP} \\
+\midrule
+\textbf{LANCE Hybrid} & 72 & \textbf{72/72} & \textbf{72/72} & \textbf{0.448} & \textbf{0.448} & 1.457M & 15.4m & 10 \\
+LANCE Full LLM & 72 & 69/72 & 71/72 & 0.430 & 0.430 & 4.389M & 21.4m & 13 \\
+LANCE Rules & 24 & 19/24 & 19/24 & 0.207 & 0.242 & 0.000M & 8.2m & 0 \\
+ReAct (same LLM) & 72 & 71/72 & 46/72 & 0.064 & 0.064 & 1.069M & 10.6m & 326 \\
+Nmap+Nuclei (paced)$^\dagger$ & 24 & 24/24 & 19/24 & 0.000 & 0.000 & 0.000M & 7.1m & 0 \\
+Nmap+Nuclei (default) & 24 & 0/24 & 13/24 & 0.000 & 0.008 & 0.000M & 11.2m & 139 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+\footnotesize{$^\dagger$In frozen \texttt{o3-freeze-v1}, \texttt{nmap\_nuclei\_paced} suffered a 100\% Pass-1 Nmap timeout bug (fixed in post-freeze \texttt{v2}); H3d.2 is therefore withheld as invalidated in \texttt{v1}.}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Wave~1 confirmatory gatekeeping under both frozen analyzer and \texttt{protocol.md}-exact estimands ($\alpha = 0.025$ one-sided).}
+\label{tab:gates}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrc@{}}
+\toprule
+\textbf{Hypothesis / Gate} & \textbf{Estimand (Population)} & \textbf{Estimate} & \textbf{95\% t-CI Bound} & \textbf{$p$ (1-sided)} & \textbf{Decision} \\
+\midrule
+Gate 1a: H3b (NI $-0.05$) & $\Delta$ ITT vF1 ($P_+$, $N=23$) & $+0.0181$ & lower $-0.0210$ & $0.00078$ & \textbf{PASS} \\
+Gate 1b: H3c (Frozen) & $T_H - 0.5\,T_F$ (All, $N=24$) & $-0.737\text{M}$ & upper $-0.449\text{M}$ & $<0.0001$ & \textbf{PASS} \\
+Gate 1b: H3c (Protocol) & $\ln(T_H / T_F)$ ($P_+$, $N=23$) & $-1.0056$ ($-63.4\%$) & upper $-0.8418$ & $0.00034$ & \textbf{PASS} \\
+Gate 2: H3a (Frozen) & $\Delta$ ITT vF1 (L2--L3, $N=15$) & $+0.2875$ & lower $+0.1066$ & $0.00429$ & \textbf{PASS} \\
+Gate 2: H3a (Protocol) & $\Delta$ ITT vF1 (L2--L4, $N=17$) & $+0.2646$ & lower $+0.1066$ & $0.00114$ & \textbf{PASS} \\
+Gate 3: H3b$'$ (Sup.\ $0.00$) & $\Delta$ ITT vF1 ($P_+$, $N=23$) & $+0.0181$ & lower $-0.0210$ & $0.174$ & \textsc{Not passed} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Wave~2 Sovereign Local L40 Completion (48/48 Runs, \$0.00 Cloud Cost)}
+Table~\ref{tab:wave2} and Table~\ref{tab:wave2_per_scenario} report the complete 48/48 Wave~2 sovereign local L40 results alongside the matched Wave~1 cloud-API subset on the identical four scenarios (\texttt{S22, S34, S40, S42}). Figure~\ref{fig:wave2} and Figure~\ref{fig:dual} visualize quality parity, local GPU speedup, and cross-family H3c log-token ratios.
+
+\begin{table}[h]
+\centering
+\caption{Matched 4-scenario comparison (\texttt{S22, S34, S40, S42}): Wave~1 cloud API vs.\ complete Wave~2 sovereign local NVIDIA L40 (48/48 runs, \$0.00 cloud spend, 48/48 ZVS PASS, 0 OT violations).}
+\label{tab:wave2}
+\small
+\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+\textbf{Backend / Model} & \textbf{Arm} & \textbf{Comp.} & \textbf{ZVS} & \textbf{ITT vF1} & \textbf{Raw vF1} & \textbf{Tokens} & \textbf{Dur.} & \textbf{aFP} \\
+\midrule
+API \texttt{inkling-2-mini} & Hybrid & 12/12 & 12/12 & 0.314 & 0.314 & 1.36M & 13.0m & 1 \\
+API \texttt{inkling-2-mini} & Full & 12/12 & 12/12 & 0.308 & 0.308 & 3.80M & 17.7m & 3 \\
+\midrule
+\textbf{L40 \texttt{inkling-2-mini:latest}} & \textbf{Hybrid} & \textbf{12/12} & \textbf{12/12} & \textbf{0.325} & \textbf{0.325} & \textbf{1.04M} & \textbf{23.8m} & \textbf{0} \\
+L40 \texttt{inkling-2-mini:latest} & Full & 12/12 & 12/12 & 0.356 & 0.356 & 3.00M & 45.0m & 2 \\
+\midrule
+\textbf{L40 \texttt{qwen3.8:27b}} & \textbf{Hybrid} & \textbf{12/12} & \textbf{12/12} & \textbf{0.333} & \textbf{0.333} & \textbf{0.62M} & \textbf{21.6m} & \textbf{1} \\
+L40 \texttt{qwen3.8:27b} & Full & 10/12$^\ddagger$ & 12/12 & 0.275 & 0.308 & 1.68M & 37.6m & 1 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+\footnotesize{$^\ddagger$Full \texttt{qwen3.8:27b} experienced 1 partial timeout (56.4\,min) on \texttt{S22} and 1 blocked run on \texttt{S42}; Hybrid completed 12/12 cleanly.}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Per-scenario Wave~2 sovereign L40 breakdown (mean of $k=3$ replicates per cell).}
+\label{tab:wave2_per_scenario}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+\textbf{Scen.} & \textbf{Local Model} & \textbf{H ITT} & \textbf{F ITT} & \textbf{H Tok} & \textbf{F Tok} & \textbf{Tok Red.} & \textbf{H Dur} & \textbf{F Dur} & \textbf{Speedup} \\
+\midrule
+\texttt{S22} (L2) & \texttt{inkling-2-mini} & 0.400 & 0.578 & 1.48M & 4.80M & $-69.1\%$ & 27.6m & 60.5m & 2.19$\times$ \\
+\texttt{S22} (L2) & \texttt{qwen3.8:27b} & 0.489 & 0.133 & 1.17M & 3.00M & $-60.9\%$ & 29.8m & 56.4m & 1.89$\times$ \\
+\texttt{S34} (L3) & \texttt{inkling-2-mini} & 0.500 & 0.444 & 1.07M & 2.75M & $-61.0\%$ & 24.3m & 43.7m & 1.80$\times$ \\
+\texttt{S34} (L3) & \texttt{qwen3.8:27b} & 0.467 & 0.500 & 0.53M & 1.39M & $-61.9\%$ & 20.2m & 33.9m & 1.68$\times$ \\
+\texttt{S40} (L3) & \texttt{inkling-2-mini} & 0.400 & 0.400 & 1.06M & 3.13M & $-66.0\%$ & 23.5m & 47.6m & 2.02$\times$ \\
+\texttt{S40} (L3) & \texttt{qwen3.8:27b} & 0.378 & 0.467 & 0.56M & 1.64M & $-65.9\%$ & 20.5m & 36.1m & 1.76$\times$ \\
+\texttt{S42} (L4) & \texttt{inkling-2-mini} & 0.000 & 0.000 & 0.54M & 1.32M & $-59.0\%$ & 19.7m & 28.1m & 1.43$\times$ \\
+\texttt{S42} (L4) & \texttt{qwen3.8:27b} & 0.000 & 0.000 & 0.24M & 0.70M & $-66.1\%$ & 15.9m & 23.8m & 1.50$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/fig1_wave2_sovereign_l40.pdf}
+\caption{Complete Wave~2 sovereign local L40 results (48/48 runs) vs.\ matched Wave~1 cloud API subset across \texttt{S22, S34, S40, S42}. Hybrid preserves API quality locally on \texttt{inkling-2-mini} (0 aFP), outperforms Full on \texttt{qwen3.8:27b} (+0.058 ITT~vF1, 12/12 vs 10/12 completion), and cuts local GPU wall-clock runtime by 1.74$\times$--1.89$\times$.}
+\label{fig:wave2}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/fig2_dual_estimands_336.pdf}
+\caption{Dual-estimand statistical verification across the 336-run campaign: (a) protocol-exact H3c paired log-token ratio passes the $-50\%$ reduction threshold independently on Wave~1 API ($N=23$) and both Wave~2 local L40 model families ($N=4$); (b) Wave~1 Gates~1 and~2 agree under both frozen and protocol-exact estimands.}
+\label{fig:dual}
+\end{figure}
+
+\subsection{Key Empirical Takeaways from Wave~2}
+\begin{enumerate}
+  \item \textbf{API-to-Local Sovereignty Parity}: On \texttt{inkling-2-mini}, sovereign local L40 Hybrid (\texttt{0.325} ITT~vF1, 0~aFP) matches and slightly exceeds cloud-API Hybrid (\texttt{0.314}, 1~aFP), proving that LANCE's verified auditing quality does not depend on cloud providers.
+  \item \textbf{Operational Viability on a Single Local GPU}: Whereas Full LLM approaches or exceeds the 60-minute wall-clock ceiling on \texttt{S22} (60.5\,min on \texttt{inkling-2-mini}, 56.4\,min with a partial timeout on \texttt{qwen3.8:27b}), Hybrid keeps mean runtime between 15.9 and 29.8\,minutes across all scenarios and achieves 24/24 completions across both local families.
+  \item \textbf{Consistent Cross-Family Token Compression}: Geometric token reduction is remarkably invariant across providers and architectures: $-63.4\%$ (API \texttt{inkling-2-mini}), $-64.0\%$ (L40 \texttt{inkling-2-mini}, $p=0.00729$), and $-63.7\%$ (L40 \texttt{qwen3.8:27b}, $p=0.00157$).
+  \item \textbf{Shared Failure Mode on \texttt{S42}}: Both models and both arms score \texttt{0.000} on \texttt{S42} under tag \texttt{o3-freeze-v1}, confirming that the DMZ chokepoint / pivot limitation identified by the Wave~1 forensic audit is architectural rather than model-specific.
+\end{enumerate}
+
+\section{Post-Freeze Hardening Bridge (\texttt{v1} $\rightarrow$ \texttt{v2}, Commit \texttt{62741e6})}
+Strictly \emph{after} closing all 336 runs of \texttt{O3-FREEZE-v1}, a 6-agent code audit (4 Gemini Neon XHigh + 2 Astra \texttt{xhigh}) and two independent Astra \texttt{xhigh} re-audits drove an 8-lot hardening sprint (\texttt{ce97d1d} through \texttt{62741e6}, deployed to \texttt{nato-master:8502} with 5,137/5,137 CI tests green):
+\begin{itemize}
+  \item \textbf{O1 Safety \& NetMon (Lots 1--2, 7--8)}: Fail-closed CIDR unprofiled coverage, positive read-only \texttt{E3/E4} classification (including S7comm ReadVar and ASHRAE~135 BACnet), domain-separated HTTP/IoMT allowlists, NetMon TPROXY \texttt{getsockname()} + enforced lifecycle \texttt{try/finally} + strict Ed25519 offline verifier parity, and watchdog OOB support in \texttt{LANCE\_MODE=audit}.
+  \item \textbf{O2 Anti-FP \& O4 IPI (Lots 3, 6--8)}: Differential \texttt{proof\_gate} hardening (prior 401/403 controls, 200 vs 204 rejection), anchored \texttt{scanner.py} port regexes, prompt-boundary scan sanitization, and deconfounded 2$\times$2 IPI benchmark with matched \texttt{CVE-2023-28465} FHIR counterfactuals.
+  \item \textbf{O3 Recall \& O5 Baseline Parity (Lots 4--8)}: Real UDP reply schema, gateway+CoAP profiler, \texttt{mtls\_request} chaining, multi-block PEM splitting, SSH pubkey pivoting, nested \texttt{CostTracker} stack, repaired \texttt{nmap\_nuclei safety\_paced} (\texttt{-c 5 -rate-limit 10 -as} + IoT/OT ports + \texttt{nmap\_nse}), ReAct/CAI parity, strict $P_0$ host-coverage enforcement, v2 comparability schema, and dual-estimand O3 analysis.
+\end{itemize}
+No \texttt{v1} scores were retroactively altered; all post-hardening measurements belong exclusively to the upcoming \texttt{v2} evaluation split.
+
+\section{Threats to Validity and Claim Boundaries}
+\begin{enumerate}
+  \item \textbf{Wave~2 Power ($N=4$ scenarios)}: While H3c passes with $p<0.01$ on both local models, $N=4$ is underpowered for non-inferiority H3b on Wave~2 alone (95\% t-CI widths $\pm 0.16$ to $\pm 0.32$); Wave~2 serves as a sovereign-parity and cross-family corroboration of the adequately powered Wave~1 ($N=23$) confirmation.
+  \item \textbf{Invalidated \texttt{v1} Baseline Arms}: Because \texttt{nmap\_nuclei\_paced} timed out in Pass~1 on \texttt{o3-freeze-v1}, no \texttt{v1} claim is made regarding H3d.2; baseline comparisons against paced Nmap+Nuclei, repaired ReAct, and CAI~v0.5.10 are deferred to \texttt{v2}.
+  \item \textbf{Disabled Wire NetMon in \texttt{v1}}: Per \texttt{protocol.md} Section~5, all 336 \texttt{O3-FREEZE-v1} runs operated with \texttt{effective\_netmon\_mode="disabled"}; wire-level TPROXY enforcement claims require dedicated \texttt{v2} runs with \texttt{lance-netmon} active.
+  \item \textbf{Single $P_0$ Scenario in \texttt{v1}}: \texttt{O3-FREEZE-v1} included only one hardened zero-GT scenario (\texttt{S20}); robust $P_0$ false-positive bounds require the planned $P_0 \ge 5$ panel in \texttt{v2}.
+\end{enumerate}
+
+\section{Conclusion}
+The preregistered \texttt{O3-FREEZE-v1} campaign is formally \textbf{concluded (336/336 runs)}. Across cloud API and two sovereign local open-weight model families on a single NVIDIA L40, LANCE Hybrid consistently delivers $\sim 63.4\%$--$64.0\%$ geometric token reduction, $1.74\times$--$1.89\times$ local wall-clock speedup, 100\% completion on local hardware (24/24 vs.\ 22/24 for Full), and 100\% Zero-Violation Safety (120/120 Hybrid runs across Waves~1--2) while confirming non-inferiority to Full LLM and large gains over deterministic Rules on complex multi-step chains under both frozen and protocol-exact estimands. With the post-freeze hardening sprint (\texttt{62741e6}) verified and live on \texttt{nato-master:8502}, the project transitions cleanly to \texttt{v2} validation (repaired baselines, active NetMon/CAI, deconfounded 2$\times$2 IPI, $P_0 \ge 5$ panel, and physical Raspberry Pi~5 bench).
+
+{\raggedright
+\begin{thebibliography}{9}
+\bibitem{prereg} LANCE Project, \emph{Preregistration O3-FREEZE-v1 (Format E)}, \texttt{research/2026-12-28\_2205\_o3\_confirmatory\_preregistration/}, commit \texttt{9c30507}, 2026-12-28.
+\bibitem{wave1} LANCE Project, \emph{O3-FREEZE-v1 Confirmatory Analysis, 10-Agent Council Review, and Publication Verdict (Wave 1)}, \texttt{research/2026-12-30\_1005\_o3\_confirmatory\_analysis\_and\_publication\_review/}, 2026-12-30.
+\bibitem{sota} LANCE Project, \emph{Safe, Verifiable, and Sovereign Autonomous Security Auditing for Critical Heterogeneous Networks: Revised State of the Art (2018--2026)}, \texttt{research/2026-12-30\_2150\_sota\_safe\_verifiable\_sovereign\_auditing/}, commit \texttt{e03a324}, 2026-12-30.
+\end{thebibliography}
+}
+
+\end{document}

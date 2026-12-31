@@ -1,7 +1,9 @@
+> **Statut : Remplacé** → [Clôture finale `O3-FREEZE-v1` (336/336 runs, Vague 2 L40 complète & double estimand)](../2026-12-31_1245_o3_freeze_v1_final_closure/README.md) (revu le `2026-12-31 12:50 (Europe/Brussels, UTC+01:00)`). Ce dossier demeure l'archive immuable de l'analyse Vague 1 (288/288) et de la revue par le conseil de 10 agents.
+
 # Analyse confirmatoire `O3-FREEZE-v1`, revue par conseil de 10 agents, comparaison SOTA et verdict de publiabilité
 
 - **Question scientifique** : Que prouve réellement la campagne confirmatoire gelée `O3-FREEZE-v1` (288/288 runs Vague 1 + début Vague 2 L40) sur `IoTChainBench v3.8.0`, où LANCE se démarque-t-il face à l'état de l'art 2024–2026, quels bugs ou angles faibles restent à corriger, et quel est le verdict réaliste de publiabilité (Core A* vs Core A) ?
-- **Statut** : **Actif** (Vague 1 complète `288/288` analysée et auditée par 10 agents ; Vague 2 souveraine L40 en cours à `6/48` sur `nato-master`).
+- **Statut** : **Remplacé** → [Clôture finale `O3-FREEZE-v1` (336/336 runs)](../2026-12-31_1245_o3_freeze_v1_final_closure/README.md) (Vague 1 `288/288` archivée ici ; Vague 2 L40 `48/48` clôturée dans le successeur le `2026-12-31`).
 - **Date d'ouverture / dernière révision** : `2026-12-30 10:05 (Europe/Brussels, UTC+01:00)`.
 - **Commit / tag de référence** : tag `o3-freeze-v1` (`8097505d292d9e57f18934d980e21c9c65c293d2`) · pré-enregistrement `9c305078c9215efbcfba9f9374a5eacbb642cd86` (**19/19 empreintes SHA-256 vérifiées**).
 - **Travaux antérieurs liés** : [Pré-enregistrement `O3-FREEZE-v1`](../2026-12-28_2205_o3_confirmatory_preregistration/README.md).
