@@ -72,7 +72,16 @@ def configuration_identity(
             return None, "policy metadata missing: " + ", ".join(missing)
         if type(values["policy_schema_version"]) is not int or values["policy_schema_version"] != 1:
             return None, "unsupported policy schema"
-        if values["decision_policy"] not in {"rules", "llm"}:
+        if values["decision_policy"] not in {
+            "rules",
+            "llm",
+            "hybrid",
+            "external_baseline_nmap_nuclei",
+            "external_baseline_nmap_nse",
+            "external_baseline_react",
+            "external_baseline_cai",
+            "external_baseline_pentestgpt",
+        }:
             return None, "unsupported decision policy"
         if values["experiment_scope"] != "analysis-verification" or values.get("effective_phases") != [3, 4]:
             return None, "unsupported experiment scope"
@@ -150,8 +159,15 @@ def configuration_identity(
     try:
         identity = {key: _canonical(values[key]) for key in (*COMPARABILITY_FIELDS, *policy_fields)}
         # Preserve historical identities, but never merge changed instrumentation
-        # into the old model-turn-based accounting population.
-        for key in ("execution_ledger_version", "max_duration_s"):
+        # or distinct routing/pacing/audit modes into the same population.
+        for key in (
+            "execution_ledger_version",
+            "max_duration_s",
+            "hybrid_routing",
+            "recursive_p3",
+            "audit_mode",
+            "baseline_pacing_profile",
+        ):
             if key in values:
                 identity[key] = _canonical(values[key])
     except (TypeError, ValueError) as exc:

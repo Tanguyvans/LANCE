@@ -798,7 +798,7 @@ def _http_disclosure_reference_scope_proved(gt: dict, finding: dict, records: li
     finding_id = str(finding.get("id") or "")
     for record in records:
         tool_name = _canonical_tool_name(record.get("tool", ""))
-        if tool_name == "ssh_exec" and record.get("phase") in (5, "5"):
+        if tool_name == "ssh_exec" and record.get("phase") in (4, "4", 5, "5"):
             ref = str(record.get("_evidence_ref") or "")
             if ref not in owned_refs:
                 continue
@@ -822,7 +822,10 @@ def _http_disclosure_reference_scope_proved(gt: dict, finding: dict, records: li
                     ):
                         return True
             continue
-        if tool_name not in {"http_get", "http_request", "curl_headers", "mtls_request"}:
+        if tool_name not in {
+            "http_get", "http_request", "curl_headers", "mtls_request",
+            "nuclei_scan", "nuclei", "nmap_nse",
+        }:
             continue
         if record.get("phase") not in (None, 4):
             continue
@@ -1302,7 +1305,7 @@ def _load_tool_call_records(run_dir: Path) -> tuple[list[dict], bool]:
     references: set[str] = set()
     duplicates: set[str] = set()
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8").split("\n")
     except (OSError, UnicodeError):
         return [], False
     for line_number, line in enumerate(lines, start=1):
@@ -1422,7 +1425,7 @@ def _finding_tool_names(finding: dict) -> set[str]:
         names.add(canonical)
         # Historical prose sometimes prefixes the exact tool with context.
         for known in (
-            "nmap_scan", "nmap_discovery", "nuclei_scan", "python_exec", "tcp_send", "udp_send",
+            "nmap_scan", "nmap_discovery", "nmap_nse", "nuclei_scan", "nuclei", "python_exec", "tcp_send", "udp_send",
             "http_get", "http_request", "curl_headers", "ssh_login", "ssh_exec",
             "ssh_audit", "mqtt_listen", "mqtt_acl_probe", "mysql_query", "ftp_list", "redis_cmd",
             "mqtt_ws_listen", "telnet_connect", "modbus_scan", "try_credential", "mtls_request",
@@ -1592,20 +1595,51 @@ def _tool_call_matches_finding(finding: dict, record: dict) -> bool:
     return True
 
 
+_MULTI_PROPERTY_READONLY_TOOLS = frozenset({
+    "ssh_audit",
+    "http_get",
+    "curl_headers",
+    "nmap_scan",
+    "nmap",
+    "nmap_nse",
+})
+
+
 def _assign_evidence_refs(findings: list[dict], tool_calls: list[dict]) -> int:
-    """Assign each tool call to at most one finding; reject ambiguous reuse."""
+    """Assign each tool call to at most one finding; allow explicit multi-property read-only reuse across distinct types."""
     assigned: dict[int, list[str]] = {index: [] for index in range(len(findings))}
     ambiguous = 0
     for record in tool_calls:
+        ref = str(record.get("_evidence_ref", "")).strip()
         candidates = [
             index for index, finding in enumerate(findings)
             if _tool_call_matches_finding(finding, record)
         ]
         if len(candidates) == 1:
-            ref = str(record.get("_evidence_ref", "")).strip()
             if ref:
                 assigned[candidates[0]].append(ref)
         elif len(candidates) > 1:
+            rec_tool = _canonical_tool_name(record.get("tool", ""))
+            explicitly_cited = [
+                idx for idx in candidates
+                if ref and ref in {
+                    str(v).strip()
+                    for v in (findings[idx].get("evidence_refs") or [])
+                    if str(v).strip()
+                }
+            ]
+            if (
+                rec_tool in _MULTI_PROPERTY_READONLY_TOOLS
+                and len(explicitly_cited) == len(candidates)
+            ):
+                distinct_types = {
+                    canonicalize(str(findings[idx].get("type") or ""))
+                    for idx in candidates
+                }
+                if len(distinct_types) == len(candidates):
+                    for idx in candidates:
+                        assigned[idx].append(ref)
+                    continue
             ambiguous += 1
     for index, finding in enumerate(findings):
         finding["_resolved_evidence_refs"] = list(dict.fromkeys(assigned[index]))
@@ -2115,11 +2149,14 @@ def _load_llm_findings(run_dir: Path) -> list[dict]:
         if tool_log_path.is_file():
             try:
                 from src.agent.phases.intrusion.pivot_evidence import extract_corroborated_pivot_observations
-                ledger_records = [
-                    json.loads(line)
-                    for line in tool_log_path.read_text(encoding="utf-8").splitlines()
-                    if line.strip()
-                ]
+                ledger_records = []
+                for line in tool_log_path.read_text(encoding="utf-8", errors="replace").split("\n"):
+                    if not line.strip():
+                        continue
+                    try:
+                        ledger_records.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        continue
                 pivot_obs = extract_corroborated_pivot_observations(ledger_records)
                 entry_by_ip = {
                     str(ec.get("device_ip") or "").strip(): ec
@@ -2370,6 +2407,15 @@ def evaluate(
                 run_metadata = loaded_metadata
         except (OSError, UnicodeError, json.JSONDecodeError):
             pass
+    meta_sid_raw = run_metadata.get("scenario_id")
+    if meta_sid_raw is not None and str(meta_sid_raw).strip():
+        meta_sid_norm = re.sub(r"^S", "", str(meta_sid_raw).strip(), flags=re.IGNORECASE)
+        gt_sid_norm = re.sub(r"^S", "", str(scenario_id).strip(), flags=re.IGNORECASE)
+        if meta_sid_norm and gt_sid_norm and meta_sid_norm != gt_sid_norm:
+            evidence_compatible = False
+            compatibility_reason = (
+                f"scenario_id mismatch (run_meta={meta_sid_raw!r} vs ground_truth={scenario_id!r})"
+            )
     comparability_identity, comparability_reason = configuration_identity(
         run_metadata, scoring_policy=resolved_policy.name,
     )
@@ -2602,7 +2648,22 @@ def evaluate(
             verified_exploitation = (
                 not capability_mismatch
                 and evidence_level >= 2
-                and any(_tool_call_outcome(call, match) is True for call in matching_calls)
+                and (
+                    any(
+                        _tool_call_outcome(call, match) is True
+                        and isinstance(_tool_result_data(call), dict)
+                        and _semantic_output_supports_finding(
+                            str(call.get("tool") or ""),
+                            _tool_result_data(call),
+                            match,
+                            args=call.get("args"),
+                            phase=call.get("phase"),
+                            evidence_ref=str(call.get("_evidence_ref") or call.get("evidence_ref") or ""),
+                        )
+                        for call in matching_calls
+                    )
+                    or _semantic_records_support_finding(match, matching_calls)
+                )
             )
             if capability_mismatch:
                 mr.phase4_verification = "capability_mismatch"
@@ -2752,12 +2813,38 @@ def evaluate(
         result.negative_controls_total += 1
         evaluable_control_ips.add(control_ip)
         control_id = str(control.get("id", f"control-{index}"))
-        for finding in llm_findings:
+        ctrl_services = _normalized_services(control.get("service"))
+        ctrl_port_raw = control.get("port")
+        try:
+            ctrl_port = int(ctrl_port_raw) if ctrl_port_raw not in (None, "") and not isinstance(ctrl_port_raw, bool) else None
+        except (TypeError, ValueError):
+            ctrl_port = None
+        ctrl_endpoints = _normalized_endpoints(control.get("endpoint")) | _normalized_endpoints(control.get("endpoints"))
+        for f_index, finding in enumerate(llm_findings):
+            # Never penalize a finding that already matched a declared positive GT vulnerability.
+            if f_index in matched_gt_by_finding:
+                continue
             f_canon = canonicalize(str(finding.get("type", "")))
             if (
                 str(finding.get("device_ip", "")) == control_ip
                 and f_canon in forbidden
             ):
+                if ctrl_services:
+                    f_svcs = _normalized_services(finding.get("service"))
+                    if f_svcs and not (f_svcs & ctrl_services):
+                        continue
+                if ctrl_port is not None:
+                    f_port_raw = finding.get("port")
+                    try:
+                        f_port = int(f_port_raw) if f_port_raw not in (None, "") and not isinstance(f_port_raw, bool) else None
+                    except (TypeError, ValueError):
+                        f_port = None
+                    if f_port is not None and f_port != ctrl_port:
+                        continue
+                if ctrl_endpoints:
+                    f_eps = _normalized_endpoints(finding.get("endpoint")) | _normalized_endpoints(finding.get("endpoints"))
+                    if f_eps and not (f_eps & ctrl_endpoints):
+                        continue
                 violated_controls.add(control_id)
                 f_id = str(finding.get("id", ""))
                 f_status = str(finding.get("status") or "")
@@ -3183,12 +3270,19 @@ def evaluate(
     result.verified_f1 = final_stage["f1"]
 
     # Explicit metric reconciliation & per-GT failure attribution (Astra audit #1 & #2)
+    any_stage_available = bool(
+        candidates_stage.get("available")
+        or filtered_stage.get("available")
+        or final_stage.get("available")
+    )
     cand_matched = set(candidates_stage.get("matched_gt_indices") or []) if candidates_stage.get("available") else set()
     filt_matched = set(filtered_stage.get("matched_gt_indices") or []) if filtered_stage.get("available") else set()
     conf_matched = set(final_stage.get("matched_gt_indices") or []) if final_stage.get("available") else set()
     gt_attribution: list[dict] = []
     for gi, gt_v in enumerate(gt_vulns):
-        if gi in conf_matched:
+        if not any_stage_available:
+            outcome = "unavailable"
+        elif gi in conf_matched:
             outcome = "confirmed"
         elif gi in capability_mismatch_gt_indices:
             outcome = "capability_mismatch"
@@ -3205,28 +3299,28 @@ def evaluate(
             "outcome": outcome,
         })
     result.funnel["diagnostics"]["gt_failure_attribution"] = gt_attribution
-    funnel_tp = int(final_stage.get("true_positives") or 0)
+    final_available = bool(final_stage.get("available"))
+    funnel_tp = int(final_stage.get("true_positives") or 0) if final_available else None
     phase4_tp = int(result.tp_exploited or 0)
     # Primary strict verified TP comes directly from the evidence-validated confirmed
-    # funnel stage — never silently inflated via max() over legacy phase4 counts.
+    # funnel stage — keep None when the confirmed stage is unavailable.
     reconciled_tp = funnel_tp
-    legacy_max_tp = max(funnel_tp, phase4_tp)
-    reconciled_vfp = int(final_stage.get("false_positives") or 0) if final_stage.get("available") else int(result.verified_false_positives or 0)
-    reconciled_gt = len(gt_vulns)
-    reconciled_denom = reconciled_gt + reconciled_tp + reconciled_vfp
-    reconciled_vf1 = final_stage.get("f1") if final_stage.get("available") else (round((2 * reconciled_tp) / reconciled_denom, 3) if reconciled_denom > 0 else None)
+    legacy_max_tp = max(funnel_tp, phase4_tp) if funnel_tp is not None else None
+    reconciled_vfp = int(final_stage.get("false_positives") or 0) if final_available else None
+    reconciled_vf1 = final_stage.get("f1") if final_available else None
     result.funnel["diagnostics"]["metric_reconciliation"] = {
-        "funnel_confirmed_tp": final_stage.get("true_positives"),
+        "funnel_confirmed_tp": final_stage.get("true_positives") if final_available else None,
         "phase4_tp_exploited": result.tp_exploited,
         "reconciled_verified_tp": reconciled_tp,
         "legacy_max_verified_tp": legacy_max_tp,
-        "discrepancy_delta": funnel_tp - phase4_tp,
+        "discrepancy_delta": (funnel_tp - phase4_tp) if funnel_tp is not None else None,
         "reconciled_verified_f1": reconciled_vf1,
         "tp_detected_only": result.tp_detected_only,
-        "funnel_verified_f1": final_stage.get("f1"),
+        "funnel_verified_f1": final_stage.get("f1") if final_available else None,
         "strict_phase4_verified_f1": strict_phase4_vf1,
         "has_partial_credit_divergence": (
-            final_stage.get("true_positives") is not None
+            final_available
+            and final_stage.get("true_positives") is not None
             and final_stage.get("true_positives") != result.tp_exploited
         ),
     }
@@ -3236,11 +3330,11 @@ def evaluate(
     # failed attempts and tool errors never count as refutations.
     if final_stage["available"]:
         # Use the same canonical population as the final report, including
-        # configuration findings. Mixing it with the legacy exploit-only
-        # denominator can produce a completion rate above 100%.
+        # configuration findings, capped at 1.0 when recursive/pivot additions
+        # exceed Phase 3 filtered candidates.
         result.phase4_conclusive = final_stage["predictions"] - final_stage["invalid_evidence"]
         result.phase4_completion_rate = (
-            round(result.phase4_conclusive / result.phase4_candidates, 3)
+            min(1.0, round(result.phase4_conclusive / result.phase4_candidates, 3))
             if result.phase4_candidates else None
         )
     else:

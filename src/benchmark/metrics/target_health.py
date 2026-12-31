@@ -101,9 +101,20 @@ def probe_targets_health(
                 if not reachable:
                     unreachable.append(label)
             else:
-                probe_mode = "udp_unverified"
-                reachable = None
-                unverified_udp.append(label)
+                from src.benchmark.metrics.oob_watchdog import _default_udp_probe
+                udp_ok, udp_rtt, udp_err = _default_udp_probe(ip, port, timeout_s=timeout_s)
+                if udp_ok is True:
+                    probe_mode = "udp_protocol_probe"
+                    verified_checks += 1
+                    reachable = True
+                    rtt_ms = udp_rtt
+                    if rtt_ms is not None:
+                        rtts.append(rtt_ms)
+                else:
+                    probe_mode = "udp_unverified"
+                    reachable = None
+                    error = udp_err
+                    unverified_udp.append(label)
         else:
             verified_checks += 1
             reachable, rtt_ms, error = _tcp_probe(ip, port, timeout_s=timeout_s)
@@ -224,10 +235,11 @@ def filter_authorized_oob_targets(
     roe_has_policy = isinstance(roe_policy, Mapping) and bool(roe_policy)
 
     env_excl_raw = os.environ.get("LANCE_EXCLUDED_IPS") or ""
-    excl_explicit, _ = _parse_networks(excluded_ips)
-    excl_env, _ = _parse_networks(env_excl_raw)
+    from src.agent.network_scope import parse_excluded_ips
+    excl_explicit, _ = _parse_networks(parse_excluded_ips(excluded_ips))
+    excl_env, _ = _parse_networks(parse_excluded_ips(env_excl_raw))
     excl_roe, _ = _parse_networks(
-        roe_policy.get("excluded_ips") if isinstance(roe_policy, Mapping) else None
+        parse_excluded_ips(roe_policy.get("excluded_ips") if isinstance(roe_policy, Mapping) else None)
     )
     all_excluded = excl_explicit + excl_env + excl_roe
 

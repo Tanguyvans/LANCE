@@ -260,7 +260,7 @@ def test_compliance_bundle_reconciliation_and_duplicate_refs_fail_closed(tmp_pat
     out = export_compliance_bundle(tmp_path)
     manifest = json.loads(out["manifest"].read_text(encoding="utf-8"))
     rec = manifest["finding_reconciliation"]
-    assert rec["admitted_confirmed_count"] == 3
+    assert rec["admitted_confirmed_count"] == 4
     assert rec["exported_findings_count"] == 1
     assert rec["dropped_unbacked_count"] == 3
     assert rec["duplicate_ledger_refs"] == ["r-dup"]

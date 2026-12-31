@@ -86,10 +86,11 @@ def export_external_agent_run(
     scenario_id: int | str | None = None,
     provider: str | None = None,
     model: str | None = None,
-    total_tokens: int = 0,
+    total_tokens: int | None = None,
     duration_s: float = 0.0,
     scanner_errors: list[str] | None = None,
     executed: bool = True,
+    findings_parse_ok: bool | None = None,
 ) -> dict[str, Any]:
     """Write uniform strict-v3 LANCE artifacts for any external agent baseline."""
     root = Path(out_dir)
@@ -196,9 +197,23 @@ def export_external_agent_run(
             "output": json.dumps(viol, ensure_ascii=False),
         })
 
+    # Derive observed scanned hosts from executed tool records (not raw_findings alone,
+    # so zero-finding hardened P_0 runs still reflect actual network scanning).
+    _ip_re = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+    observed_hosts: dict[str, set[int]] = {}
+    for rec in tool_records:
+        if not isinstance(rec, dict) or rec.get("ok") is False:
+            continue
+        blob = json.dumps(rec.get("args") or {}, ensure_ascii=False) + "\n" + str(rec.get("output") or rec.get("result") or "")
+        for ip_hit in _ip_re.findall(blob):
+            if ip_hit != "0.0.0.0":
+                observed_hosts.setdefault(ip_hit, set())
+    for ip, ports in hosts_seen.items():
+        observed_hosts.setdefault(ip, set()).update(ports)
+
     recon_hosts = [
         {"ip": ip, "ports": [{"port": p, "state": "open"} for p in sorted(ports)]}
-        for ip, ports in sorted(hosts_seen.items())
+        for ip, ports in sorted(observed_hosts.items())
     ]
     (root / "02_recon_evidence.json").write_text(
         json.dumps({"hosts": recon_hosts, "source": agent_name}, indent=2, ensure_ascii=False) + "\n",
@@ -243,7 +258,17 @@ def export_external_agent_run(
         encoding="utf-8",
     )
     telemetry_available = netmon_violations is not None
+    meta_path = root / "run_meta.json"
+    existing_meta = {}
+    if meta_path.is_file():
+        try:
+            loaded_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_meta, dict):
+                existing_meta = loaded_meta
+        except (OSError, ValueError):
+            existing_meta = {}
     meta = {
+        **existing_meta,
         "pipeline_version": PIPELINE_VERSION,
         "metric_contract_version": METRIC_CONTRACT_VERSION,
         "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
@@ -261,11 +286,13 @@ def export_external_agent_run(
         ),
         "native_finding_count": len(raw_findings),
         "grounded_confirmed_count": confirmed,
-        "scenario_id": scenario_id,
+        "scenario_id": scenario_id if scenario_id is not None else existing_meta.get("scenario_id"),
         "provider": provider,
         "model": model,
         "total_tokens": total_tokens,
+        "token_telemetry_available": total_tokens is not None,
         "duration_s": round(duration_s, 2),
+        **({"findings_parse_ok": findings_parse_ok} if findings_parse_ok is not None else {}),
     }
-    (root / "run_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return meta

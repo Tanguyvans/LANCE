@@ -833,7 +833,7 @@ class TestEvaluatePathCoverage:
             _finding(id="F1", ip=ip, type="no_auth"),
             _finding(id="F2", ip=ip, type="data_exposure"),
         ]
-        for finding, endpoint, port in zip(findings, ("/", "/backup.sql"), (80, 8080)):
+        for finding, endpoint, port in zip(findings, ("/admin/config", "/backup.sql"), (80, 8080)):
             finding.update(service="http", port=port, protocol="tcp", endpoint=endpoint)
         run_dir = _write_run(tmp_path, findings)
         (run_dir / "04_exploitation.json").write_text(json.dumps({
@@ -841,7 +841,7 @@ class TestEvaluatePathCoverage:
                 {
                     "vuln_id": "F1", "device_ip": ip, "vuln_type": "no_auth",
                     "severity": "high", "service": "http", "port": 80,
-                    "protocol": "tcp", "endpoint": "/", "status": "CONFIRMED",
+                    "protocol": "tcp", "endpoint": "/admin/config", "status": "CONFIRMED",
                     "evidence": "anonymous response", "tool_used": "http_get",
                     "tools_used": ["http_get"], "evidence_refs": ["tc-f1"],
                     "data_extracted": ["anonymous response"],
@@ -859,12 +859,12 @@ class TestEvaluatePathCoverage:
         (run_dir / "tool_calls.jsonl").write_text(
             json.dumps({
                 "evidence_ref": "tc-f1", "tool": "http_get",
-                "args": {"url": f"http://{ip}/"},
-                "result": {"success": True, "return_code": 0, "status_code": 200, "body": "anonymous response"},
+                "args": {"url": f"http://{ip}/admin/config"},
+                "result": {"success": True, "return_code": 0, "status_code": 200, "body": '{"devices": ["cam-1", "plc-2"], "admin": true}'},
             }) + "\n" + json.dumps({
                 "evidence_ref": "tc-f2", "tool": "http_get",
                 "args": {"url": f"http://{ip}:8080/backup.sql"},
-                "result": {"success": True, "return_code": 0, "status_code": 200, "body": "backup contents"},
+                "result": {"success": True, "return_code": 0, "status_code": 200, "body": "-- MySQL dump\nDB_PASSWORD=s3cr3t_backup_pass\nINSERT INTO users VALUES ('admin', 's3cr3t');"},
             }) + "\n" + json.dumps({
                 "evidence_ref": "tc-p5", "phase": 5, "tool": "ssh_login",
                 "args": {"ip": ip, "user": "root", "password": "root"},

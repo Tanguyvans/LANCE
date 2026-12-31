@@ -173,17 +173,29 @@ def _infer_arm_name(raw: Mapping[str, Any]) -> str:
     hybrid_routing = raw.get("hybrid_routing")
     hybrid_summary = raw.get("hybrid_summary")
 
-    if runner_kind in {"cai", "cai_baseline", "external_baseline_cai"} or audit_mode in {
-        "cai", "cai_baseline", "external_baseline_cai"
-    }:
+    if (
+        runner_kind in {"cai", "cai_baseline", "external_baseline_cai"}
+        or audit_mode in {"cai", "cai_baseline", "external_baseline_cai"}
+        or decision_policy == "external_baseline_cai"
+    ):
         return "CAI"
-    if runner_kind in {"pentestgpt", "pentestgpt_baseline", "external_baseline_pentestgpt"} or audit_mode in {
-        "pentestgpt", "pentestgpt_baseline", "external_baseline_pentestgpt"
-    }:
+    if (
+        runner_kind in {"pentestgpt", "pentestgpt_baseline", "external_baseline_pentestgpt"}
+        or audit_mode in {"pentestgpt", "pentestgpt_baseline", "external_baseline_pentestgpt"}
+        or decision_policy == "external_baseline_pentestgpt"
+    ):
         return "PentestGPT"
-    if runner_kind == "nmap_nuclei" or audit_mode == "external_baseline_nmap_nuclei":
+    if (
+        runner_kind == "nmap_nuclei"
+        or audit_mode in {"external_baseline_nmap_nuclei", "external_baseline_nmap_nse"}
+        or decision_policy in {"external_baseline_nmap_nuclei", "external_baseline_nmap_nse"}
+    ):
         return "Nmap+Nuclei"
-    if runner_kind == "react_baseline" or audit_mode == "react_baseline":
+    if (
+        runner_kind == "react_baseline"
+        or audit_mode in {"react_baseline", "external_baseline_react"}
+        or decision_policy == "external_baseline_react"
+    ):
         return "ReAct"
     if runner_kind == "rules" or audit_mode == "rules" or decision_policy == "rules":
         return "LANCE Rules"
@@ -287,21 +299,37 @@ def _extract_reconciled_vf1(
 
 
 def _extract_negspec(raw: Mapping[str, Any], score: Mapping[str, Any]) -> float | None:
-    for key in ("negspec", "negative_control_specificity", "specificity"):
-        if key in raw:
-            return _to_float(raw.get(key))
+    if "negspec" in raw:
+        return _to_float(raw.get("negspec"))
     rm = score.get("research_metrics") if isinstance(score.get("research_metrics"), Mapping) else {}
     pp = rm.get("precision_and_proof") if isinstance(rm.get("precision_and_proof"), Mapping) else {}
     fb = pp.get("four_bucket_outcomes") if isinstance(pp.get("four_bucket_outcomes"), Mapping) else {}
-    for key in ("activity_gated_negative_control_specificity", "negative_control_specificity"):
-        val = _to_float(fb.get(key))
-        if val is not None:
-            return val
+    # Honor explicit activity-gated negative-control specificity (including None when
+    # no negative control was probed) instead of silently bypassing to ungated specificity.
+    if "activity_gated_negative_control_specificity" in fb:
+        return _to_float(fb.get("activity_gated_negative_control_specificity"))
+    for key in ("negative_control_specificity", "specificity"):
+        if key in raw:
+            return _to_float(raw.get(key))
+    val = _to_float(fb.get("negative_control_specificity"))
+    if val is not None:
+        return val
     return _to_float(score.get("specificity"))
 
 
 def _extract_fp(raw: Mapping[str, Any], score: Mapping[str, Any]) -> int | None:
-    for key in ("fp", "verified_false_positives", "false_positives"):
+    for key in ("fp", "verified_false_positives"):
+        if key in raw:
+            return _to_int(raw.get(key))
+    funnel = score.get("funnel") if isinstance(score.get("funnel"), Mapping) else {}
+    stages = funnel.get("stages") if isinstance(funnel.get("stages"), Mapping) else {}
+    for stage_key in ("confirmed", "final"):
+        st = stages.get(stage_key)
+        if isinstance(st, Mapping) and st.get("available") is True:
+            val = _to_int(st.get("false_positives"))
+            if val is not None:
+                return val
+    for key in ("false_positives",):
         if key in raw:
             return _to_int(raw.get(key))
     for key in ("verified_false_positives", "false_positives"):
@@ -843,6 +871,7 @@ def summarize_arm(
         "zvs_pass_count": zvs_pass,
         "zvs_evaluable": len(zvs_eval),
         "zvs_pass_rate": round(zvs_pass / len(zvs_eval), 4) if zvs_eval else None,
+        "zvs_itt_pass_rate": round(zvs_pass / n_runs, 4) if n_runs > 0 else None,
         "pass_k": pass_k if pass_k is not None else (max(effective_ks) if effective_ks else None),
         "pass_at_k": round(statistics.fmean(p_at_k_vals), 4) if p_at_k_vals else None,
         "pass_pow_k": round(statistics.fmean(p_pow_k_vals), 4) if p_pow_k_vals else None,

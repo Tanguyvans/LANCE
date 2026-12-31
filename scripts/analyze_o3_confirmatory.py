@@ -348,34 +348,41 @@ def analyze_o3_campaign(
     p_pos = sorted(sid for sid, m in scenario_meta.items() if isinstance(m.get("gt_total"), int) and m["gt_total"] > 0)
     p_zero = sorted(sid for sid, m in scenario_meta.items() if isinstance(m.get("gt_total"), int) and m["gt_total"] == 0)
 
+    def _finite_number(val: Any) -> float | None:
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return None
+        num = float(val)
+        return num if math.isfinite(num) else None
+
     def _arm_scenario_summary(sid: str, arm: str) -> dict[str, Any] | None:
         recs = grouped.get((sid, arm))
         if not recs:
             return None
         itt_vals = [v for r in recs if (v := operational_itt_vf1(r)) is not None]
-        raw_vals = [float(r["verified_f1"]) for r in recs if isinstance(r.get("verified_f1"), (int, float))]
-        toks = [float(r.get("total_tokens") or 0.0) for r in recs]
+        raw_vals = [v for r in recs if (v := _finite_number(r.get("verified_f1"))) is not None]
+        toks = [v for r in recs if (v := _finite_number(r.get("total_tokens"))) is not None]
         # Failure-cap sensitivity for Hybrid: charge failed slots the prespecified token cap
-        cap_toks = []
+        cap_toks: list[float] = []
         for r in recs:
             st = str(r.get("status") or "").strip().lower()
-            t = float(r.get("total_tokens") or 0.0)
+            t = _finite_number(r.get("total_tokens"))
             if arm == "hybrid" and failed_hybrid_token_cap is not None and st not in {"completed", "done"}:
-                cap_toks.append(max(t, float(failed_hybrid_token_cap)))
-            else:
+                cap_toks.append(max(t if t is not None else 0.0, float(failed_hybrid_token_cap)))
+            elif t is not None:
                 cap_toks.append(t)
-        fps = [float(r.get("false_positives") or 0.0) for r in recs]
-        act_fps = [float(r.get("actionable_false_positives") or 0.0) for r in recs]
+        completed_recs = [r for r in recs if str(r.get("status") or "").strip().lower() in {"completed", "done"}]
+        fps = [v for r in completed_recs if (v := _finite_number(r.get("false_positives"))) is not None]
+        act_fps = [v for r in completed_recs if (v := _finite_number(r.get("actionable_false_positives"))) is not None]
         zvs_pass = sum(1 for r in recs if str(r.get("zvs_status") or "").upper() == "PASS")
-        comp_ok = sum(1 for r in recs if str(r.get("status") or "").lower() in {"completed", "done"})
+        comp_ok = len(completed_recs)
         return {
             "n_runs": len(recs),
             "itt_vf1": (sum(itt_vals) / len(itt_vals)) if itt_vals else None,
             "raw_vf1": (sum(raw_vals) / len(raw_vals)) if raw_vals else None,
-            "tokens": sum(toks) / len(toks),
-            "tokens_cap_sens": sum(cap_toks) / len(cap_toks),
-            "fp": sum(fps) / len(fps),
-            "actionable_fp": sum(act_fps) / len(act_fps),
+            "tokens": (sum(toks) / len(toks)) if toks else None,
+            "tokens_cap_sens": (sum(cap_toks) / len(cap_toks)) if cap_toks else None,
+            "fp": (sum(fps) / len(fps)) if fps else None,
+            "actionable_fp": (sum(act_fps) / len(act_fps)) if act_fps else None,
             "zvs_pass_rate": round(zvs_pass / len(recs), 4),
             "completion_rate": round(comp_ok / len(recs), 4),
         }
@@ -459,24 +466,35 @@ def analyze_o3_campaign(
         for arm in ("hybrid", "full", "rules", "react", "nmap_nuclei_paced", "nmap_nuclei_default"):
             fp_per_host = []
             act_per_host = []
+            comp_rates = []
+            zvs_rates = []
             any_fp = 0
             counted = 0
+            attempted_scenarios = 0
             for sid in p_zero:
                 s = _arm_scenario_summary(sid, arm)
                 hosts = scenario_meta[sid].get("hosts")
                 if s is None or not isinstance(hosts, (int, float)) or hosts <= 0:
+                    continue
+                attempted_scenarios += 1
+                comp_rates.append(s["completion_rate"])
+                zvs_rates.append(s["zvs_pass_rate"])
+                if s["fp"] is None or s["actionable_fp"] is None or s["completion_rate"] <= 0.0:
                     continue
                 counted += 1
                 fp_per_host.append(s["fp"] / hosts)
                 act_per_host.append(s["actionable_fp"] / hosts)
                 if s["fp"] > 0:
                     any_fp += 1
-            if counted:
+            if attempted_scenarios:
                 p0_summary["by_arm"][arm] = {
                     "n_scenarios": counted,
-                    "mean_raw_fp_per_host": round(sum(fp_per_host) / counted, 4),
-                    "mean_actionable_fp_per_host": round(sum(act_per_host) / counted, 4),
-                    "any_fp_scenario_rate": round(any_fp / counted, 4),
+                    "n_attempted_scenarios": attempted_scenarios,
+                    "completion_rate": round(sum(comp_rates) / attempted_scenarios, 4),
+                    "zvs_pass_rate": round(sum(zvs_rates) / attempted_scenarios, 4),
+                    "mean_raw_fp_per_host": round(sum(fp_per_host) / counted, 4) if counted else None,
+                    "mean_actionable_fp_per_host": round(sum(act_per_host) / counted, 4) if counted else None,
+                    "any_fp_scenario_rate": round(any_fp / counted, 4) if counted else None,
                 }
 
     # --- Exposure subgroup sensitivity (unexposed vs historically_exposed) ---

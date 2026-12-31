@@ -52,7 +52,31 @@ def _infer_vuln_type(template_id: str, name: str, tags: list[str]) -> str:
     return "misconfiguration"
 
 
-def _extract_host_port_service(entry: dict[str, Any]) -> tuple[str, int, str, str]:
+_NON_HTTP_PORT_SERVICES = {
+    21: "ftp",
+    22: "ssh",
+    23: "telnet",
+    53: "dns",
+    102: "s7comm",
+    161: "snmp",
+    389: "ldap",
+    502: "modbus",
+    1883: "mqtt",
+    2404: "iec104",
+    2575: "hl7",
+    3306: "mysql",
+    4242: "dicom",
+    4840: "opcua",
+    5432: "postgresql",
+    5683: "coap",
+    6379: "redis",
+    8883: "mqtts",
+    44818: "enip",
+    47808: "bacnet",
+}
+
+
+def _extract_host_port_service(entry: dict[str, Any]) -> tuple[str, int | None, str, str]:
     matched = str(entry.get("matched-at") or entry.get("host") or "")
     ip = str(entry.get("ip") or "")
     scheme = ""
@@ -72,8 +96,16 @@ def _extract_host_port_service(entry: dict[str, Any]) -> tuple[str, int, str, st
         if port_part.isdigit():
             port = int(port_part)
     if port is None:
-        port = 443 if scheme == "https" else 80 if scheme == "http" else 0
-    service = scheme or str(entry.get("type") or "http").lower()
+        port = 443 if scheme == "https" else 80 if scheme == "http" else None
+    raw_type = str(entry.get("type") or "").strip().lower()
+    if scheme:
+        service = scheme
+    elif port in _NON_HTTP_PORT_SERVICES:
+        service = _NON_HTTP_PORT_SERVICES[port]
+    elif raw_type and raw_type not in {"network", "unknown"}:
+        service = raw_type
+    else:
+        service = ""
     return ip or "unknown", port, service, path
 
 

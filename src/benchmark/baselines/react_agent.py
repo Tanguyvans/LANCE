@@ -17,8 +17,10 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 from src.agent.core import runtime
+from src.agent.core.circuit_breaker import sanitize_tool_result
 from src.agent.core.tool_firewall import evaluate_tool_firewall
-from src.agent.tools.runtime import tool_stop_context
+from src.agent.network_scope import excluded_ips_context
+from src.agent.tools.runtime import netmon_session_context, tool_stop_context
 from src.benchmark.baselines._common import build_baseline_phase3_status
 from src.benchmark.metric_contract import (
     EVIDENCE_CONTRACT_VERSION,
@@ -53,6 +55,9 @@ _REACT_TOOL_NAMES = (
     "modbus_scan",
     "mqtt_listen",
     "mqtt_ws_listen",
+    "mqtt_acl_probe",
+    "crypto_compute",
+    "archive_inspect",
     "tcp_send",
     "udp_send",
     "redis_cmd",
@@ -115,11 +120,16 @@ def _is_excluded(ip_str: str, excluded_ips: list[str]) -> bool:
     return False
 
 
-def _canonicalize_react_service(raw_service: str, port: int) -> str:
+def _canonicalize_react_service(raw_service: str, port: int | None) -> str:
     """Map free-text LLM service descriptions (e.g. 'orthanc rest api (http)') to canonical names."""
     s = str(raw_service or "").strip().lower()
-    if s in {"http", "https", "ssh", "mqtt", "mqtts", "modbus", "opcua", "dicom", "hl7", "redis", "ftp", "telnet", "mysql", "snmp", "coap", "bacnet"}:
+    if s in {
+        "http", "https", "ssh", "mqtt", "mqtts", "mqtt-ws", "modbus", "opcua",
+        "dicom", "hl7", "redis", "ftp", "telnet", "mysql", "snmp", "coap", "bacnet",
+    }:
         return s
+    if "mqtt-ws" in s or ("mqtt" in s and ("ws" in s or "websocket" in s)):
+        return "mqtt-ws"
     if any(tok in s for tok in ("https", "tls-http", "ssl/http")) or port in {443, 8443}:
         return "https"
     if any(tok in s for tok in ("http", "apache", "nginx", "grafana", "orthanc", "fhir", "web", "rest", "api")) or port in {80, 1880, 3000, 5000, 8000, 8042, 8080, 8888, 9000}:
@@ -139,18 +149,31 @@ def _canonicalize_react_service(raw_service: str, port: int) -> str:
         return "ssh"
     if "redis" in s or port == 6379:
         return "redis"
-    return s or "unknown"
+    if "ftp" in s or port == 21:
+        return "ftp"
+    if "telnet" in s or port == 23:
+        return "telnet"
+    if "snmp" in s or port == 161:
+        return "snmp"
+    if "mysql" in s or "mariadb" in s or port == 3306:
+        return "mysql"
+    if "coap" in s or port == 5683:
+        return "coap"
+    if "bacnet" in s or port == 47808:
+        return "bacnet"
+    return "" if s in {"", "unknown"} else s
 
 
 def _sanitize_react_endpoint(raw_endpoint: str) -> str:
-    """Keep real URL/HTTP paths or MQTT topics; drop descriptive prose like 'tcp/2575 HL7 MLLP'."""
+    """Keep real URL/HTTP paths (including query strings) or MQTT topics; drop descriptive prose."""
     ep = str(raw_endpoint or "").strip()
     if not ep:
         return ""
     if ep.startswith("http://") or ep.startswith("https://"):
         from urllib.parse import urlsplit
         parsed = urlsplit(ep)
-        return parsed.path or "/"
+        path = parsed.path or "/"
+        return f"{path}?{parsed.query}" if parsed.query else path
     if ep.startswith("/"):
         return ep.split()[0]
     # Drop descriptive non-path labels such as ':4242', 'port 4840', or 'tcp/2575 HL7 MLLP'
@@ -185,10 +208,13 @@ def _normalize_react_findings(
             continue
         ip = str(item.get("device_ip") or item.get("ip") or "unknown").strip()
         try:
-            port = int(item.get("port") or 0)
+            raw_port = item.get("port")
+            port: int | None = int(raw_port) if raw_port not in (None, "") and not isinstance(raw_port, bool) else None
+            if port is not None and port <= 0:
+                port = None
         except (TypeError, ValueError):
-            port = 0
-        service = _canonicalize_react_service(str(item.get("service") or "unknown"), port)
+            port = None
+        service = _canonicalize_react_service(str(item.get("service") or ""), port)
         vtype = str(item.get("type") or "misconfiguration").strip().lower()
         severity = str(item.get("severity") or "MEDIUM").strip().upper()
         if severity not in {"CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"}:
@@ -269,7 +295,7 @@ def _normalize_react_findings(
 
 
 def _safe_record_payload(out_str: str, limit: int = 32768) -> str:
-    """Bound recorded tool payloads without breaking JSON structure for evaluator parsing."""
+    """Bound recorded tool payloads without EVER breaking JSON structure."""
     if len(out_str) <= limit:
         return out_str
     try:
@@ -277,17 +303,30 @@ def _safe_record_payload(out_str: str, limit: int = 32768) -> str:
     except (TypeError, ValueError, json.JSONDecodeError):
         return out_str[:limit]
     if isinstance(parsed, dict):
-        field_cap = max(1024, limit // 4)
-        trimmed = {}
-        for k, v in parsed.items():
-            if isinstance(v, str) and len(v) > field_cap:
-                trimmed[k] = v[:field_cap]
-            else:
-                trimmed[k] = v
-        encoded = json.dumps(trimmed, ensure_ascii=False)
-        if len(encoded) <= limit:
-            return encoded
-    return out_str[:limit]
+        for div in (4, 8, 16, 32):
+            field_cap = max(256, limit // div)
+            trimmed = {}
+            for k, v in parsed.items():
+                if isinstance(v, str) and len(v) > field_cap:
+                    trimmed[k] = v[:field_cap]
+                elif isinstance(v, (list, dict)):
+                    enc_v = json.dumps(v, ensure_ascii=False)
+                    trimmed[k] = v if len(enc_v) <= field_cap else enc_v[:field_cap]
+                else:
+                    trimmed[k] = v
+            encoded = json.dumps(trimmed, ensure_ascii=False)
+            if len(encoded) <= limit:
+                return encoded
+        # Guaranteed valid JSON fallback wrapper
+        fallback = {
+            "truncated": True,
+            "ok": parsed.get("ok"),
+            "return_code": parsed.get("return_code"),
+            "status_code": parsed.get("status_code"),
+            "stdout": str(parsed.get("stdout") or parsed.get("body") or "")[: max(256, limit - 512)],
+        }
+        return json.dumps(fallback, ensure_ascii=False)
+    return json.dumps({"truncated": True, "excerpt": out_str[: max(256, limit - 128)]}, ensure_ascii=False)
 
 
 def _build_react_tools(
@@ -307,7 +346,11 @@ def _build_react_tools(
     fw_run = pipeline if pipeline is not None else SimpleNamespace(excluded_ips=excluded, context={})
     wrapped: list[dict[str, Any]] = []
 
-    by_name = {t["name"]: t for t in runtime.TOOL_GROUPS.get("recon", [])}
+    by_name: dict[str, dict[str, Any]] = {}
+    for group_name in ("recon", "exploit", "intrusion", "skill"):
+        for t in runtime.TOOL_GROUPS.get(group_name, []):
+            if isinstance(t, dict) and t.get("name") and t["name"] not in by_name:
+                by_name[t["name"]] = t
     for name in _REACT_TOOL_NAMES:
         base = by_name.get(name)
         if base is None:
@@ -359,7 +402,10 @@ def _build_react_tools(
                 t_start = time.monotonic()
                 ok = True
                 try:
-                    out = fn(**kwargs)
+                    with excluded_ips_context(excluded), netmon_session_context(
+                        getattr(pipeline, "netmon_session", None)
+                    ):
+                        out = fn(**kwargs)
                 except Exception as exc:
                     ok = False
                     out = f"Error: {exc}"
@@ -382,7 +428,8 @@ def _build_react_tools(
                     "result": safe_out,
                     "output": safe_out,
                 }
-                returned_out = out_str
+                sanitized_out = sanitize_tool_result(out_str)
+                returned_out = sanitized_out if isinstance(sanitized_out, str) else out_str
                 if pipeline is not None and getattr(pipeline, "camel_isolation", False):
                     from src.agent.core.provenance import (
                         quarantine_extract_with_meta,
@@ -510,36 +557,29 @@ def _synthesize_recon_evidence(
             if isinstance(svc, dict) and svc.get("port"):
                 proto = str(svc.get("protocol") or "tcp").strip().lower() or "tcp"
                 hosts_map[ip][(int(svc["port"]), proto)] = str(svc.get("name") or svc.get("service") or proto)
-    for v in vulns:
-        ip = str(v.get("device_ip") or "").strip()
-        port = int(v.get("port") or 0)
-        if not _in_entry_scope(ip):
-            continue
-        hosts_map.setdefault(ip, {})
-        if port > 0:
-            svc_name = str(v.get("service") or "").strip().lower()
-            raw_proto = str(v.get("protocol") or "").strip().lower()
-            if raw_proto in {"tcp", "udp"}:
-                proto = raw_proto
-            elif (port, "udp") in hosts_map[ip]:
-                proto = "udp"
-            elif svc_name in {"coap", "snmp", "bacnet"} or port in {161, 5683, 47808} or (ip, port) in udp_probed_endpoints:
-                proto = "udp"
-            else:
-                proto = "tcp"
-            # Never duplicate an already-known UDP endpoint as TCP (triggers false OOB ECONNREFUSED).
-            if proto == "tcp" and (port, "udp") in hosts_map[ip]:
-                continue
-            hosts_map[ip].setdefault((port, proto), svc_name or proto)
+    # Do NOT populate 02_recon_evidence.json from unverified submitted findings;
+    # derive recon hosts strictly from public topology + actually executed probes.
     for r in tool_records:
         if r.get("ok") is not True:
             continue
         res = r.get("result")
         if isinstance(res, dict) and res.get("firewall_decision") == "denied":
             continue
-        for ip in _extract_target_ips(r.get("args") or {}):
+        r_args = r.get("args") or {}
+        raw_p = r_args.get("port")
+        try:
+            r_port = int(raw_p) if raw_p not in (None, "") and not isinstance(raw_p, bool) else 0
+        except (TypeError, ValueError):
+            r_port = 0
+        tool_nm = str(r.get("tool") or "").strip().lower()
+        r_proto = "udp" if tool_nm == "udp_send" or r_port in {161, 5683, 47808} else "tcp"
+        for ip in _extract_target_ips(r_args):
             if _in_entry_scope(ip):
                 hosts_map.setdefault(ip, {})
+                if r_port > 0:
+                    if r_proto == "tcp" and (r_port, "udp") in hosts_map[ip]:
+                        continue
+                    hosts_map[ip].setdefault((r_port, r_proto), r_proto)
 
     hosts = [
         {
@@ -611,9 +651,12 @@ def run_react_baseline(
         pipeline=pipeline,
     )
     user_prompt = _build_user_prompt(pipeline)
-    deadline = time.monotonic() + float(getattr(pipeline, "max_duration_s", None) or max_duration_s)
+    run_started = getattr(pipeline, "_run_started", None)
+    base_start = float(run_started) if run_started is not None else t0
+    deadline = base_start + float(getattr(pipeline, "max_duration_s", None) or max_duration_s)
 
     baseline_error: str | None = None
+    baseline_exc_name: str | None = None
     if tracker is not None and hasattr(tracker, "start_phase"):
         tracker.start_phase("react_baseline")
     try:
@@ -634,11 +677,13 @@ def run_react_baseline(
                 deadline=deadline,
             )
             # If the agent exhausted turns/budget after collecting evidence without
-            # calling submit_audit_findings, run one bounded wrap-up turn exposing
-            # ONLY submit_audit_findings so collected findings are not silently lost.
+            # calling submit_audit_findings, run one bounded wrap-up turn strictly
+            # inside the remaining global deadline so collected findings are not lost.
+            remaining_s = deadline - time.monotonic()
             if (
                 not submitted_box["findings"]
                 and tool_records
+                and remaining_s > 5.0
                 and not (stop_event is not None and stop_event.is_set())
             ):
                 submit_only = [t for t in tools if t.get("name") == "submit_audit_findings"]
@@ -673,10 +718,11 @@ def run_react_baseline(
                         force_tool_on_stall=True,
                         finalize_required_tool_on_stall=True,
                         stop_event=stop_event,
-                        deadline=time.monotonic() + 120.0,
+                        deadline=min(time.monotonic() + 120.0, deadline),
                     )
     except Exception as exc:
-        baseline_error = f"{type(exc).__name__}: {exc}"
+        baseline_exc_name = type(exc).__name__
+        baseline_error = f"{baseline_exc_name}: {exc}"
         log.warning("ReAct baseline loop ended with error: %s", baseline_error)
         if not tool_records and not submitted_box["findings"]:
             raise
@@ -761,4 +807,8 @@ def run_react_baseline(
             "confirmed": confirmed,
             "duration_s": duration_s,
         })
+    if stop_event is not None and stop_event.is_set():
+        return {"react_baseline": "stopped"}
+    if baseline_exc_name:
+        return {"react_baseline": f"failed:{baseline_exc_name}"}
     return {"react_baseline": "completed"}

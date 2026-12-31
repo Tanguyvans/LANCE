@@ -99,7 +99,7 @@ def _infer_nse_vuln(script_id: str, output: str) -> tuple[str, str] | None:
     if not output.strip() or "not vulnerable" in low or "couldn't" in low:
         return None
     if sid == "ftp-anon" and "anonymous ftp login allowed" in low:
-        return ("no_auth", "HIGH")
+        return ("insecure_protocol", "HIGH")
     if sid == "ssh2-enum-algos" and any(m in low for m in _WEAK_SSH_MARKERS):
         return ("weak_cipher", "MEDIUM")
     if sid == "ssl-enum-ciphers" and any(m in low for m in ("tls 1.0", "tls 1.1", "sslv", "cbc", "rc4", "3des")):
@@ -117,7 +117,7 @@ def _infer_nse_vuln(script_id: str, output: str) -> tuple[str, str] | None:
     ):
         return ("data_exposure", "HIGH")
     if sid == "http-auth" and "basic" in low:
-        return ("cleartext_auth", "LOW")
+        return ("insecure_protocol", "LOW")
     return None
 
 
@@ -182,8 +182,8 @@ def parse_nmap_xml(
                         "id": f"NSE-{idx:04d}",
                         "device_id": f"host-{ip.replace('.', '-')}",
                         "device_ip": ip,
-                        "port": port_num,
-                        "service": svc_name,
+                        "port": port_num if port_num > 0 else None,
+                        "service": "" if svc_name == "unknown" else svc_name,
                         "endpoint": "",
                         "type": vtype,
                         "severity": sev,
@@ -191,7 +191,7 @@ def parse_nmap_xml(
                         "details": out.strip()[:400],
                         "evidence": out.strip()[:400],
                         "evidence_ref": ev_ref,
-                        "source_tool": "nmap",
+                        "source_tool": "nmap_nse",
                         "template_id": sid,
                         "cve_ids": cves,
                     })
@@ -221,6 +221,9 @@ def run_nmap_nuclei_baseline(
     nmap_ran = False
 
     def _run_cmd(cmd: list[str], timeout_s: float) -> tuple[int, str, str, str | None]:
+        netmon_sess = getattr(pipeline, "netmon_session", None)
+        if netmon_sess is not None and callable(getattr(netmon_sess, "wrap_command", None)):
+            cmd = list(netmon_sess.wrap_command(cmd))
         # Allow unit tests that monkeypatch subprocess.run to intercept calls seamlessly.
         if subprocess.run is not _ORIG_SUBPROCESS_RUN:
             try:
@@ -285,24 +288,26 @@ def run_nmap_nuclei_baseline(
     nmap_xml_text = ""
     nmap_bin = shutil.which("nmap")
     if nmap_bin and targets and not (stop_event and stop_event.is_set()):
-        # Pass 1: fast service/port discovery without slow DoS-prone NSE scripts
-        # (prevents --script vuln / http-slowloris-check from timing out hosts
-        # and dropping open ports like Grafana :3000 or gateway :80).
+        # Pass 1: fast service/port discovery including standard IoT/OT/IoMT TCP ports
+        # (prevents missing industrial/clinical services omitted from Nmap's top-1000).
+        _IOT_OT_EXTRA_TCP_PORTS = (
+            "21,22,23,53,80,102,104,389,443,502,1502,1880,1883,2404,2575,3000,3306,"
+            "4242,4840,5000,5020,5432,6379,8000,8042,8080,8081,8443,8883,8888,9000,"
+            "9001,9200,11112,44818"
+        )
         discovery_xml_path = run_dir / "nmap_discovery.xml"
         if safety_paced:
-            # 1,000 default TCP ports at --max-rate 25 takes ~40s/host (well
-            # within --host-timeout 180s), avoiding the 100% Pass-1 timeout
-            # caused by --max-rate 10 + --host-timeout 90s while keeping rate
-            # and version probing gentle for constrained IoT/OpenWrt devices.
             disc_cmd = [
                 nmap_bin, "-sV", "--version-intensity", "2", "-Pn", "--open", "-T3",
                 "--max-rate", "25", "--max-parallelism", "4",
                 "--max-retries", "1", "--host-timeout", "180s",
+                "-p", _IOT_OT_EXTRA_TCP_PORTS,
             ]
         else:
             disc_cmd = [
                 nmap_bin, "-sV", "-Pn", "--open", "-T4", "--max-retries", "1",
                 "--host-timeout", "60s",
+                "-p", _IOT_OT_EXTRA_TCP_PORTS,
             ]
         if excluded:
             disc_cmd.extend(["--exclude", ",".join(excluded)])
@@ -351,6 +356,11 @@ def run_nmap_nuclei_baseline(
                 if isinstance(svc, dict) and svc.get("port")
             })
             nse_hosts = [h["ip"] for h in disc_hosts if h.get("services")]
+            _NSE_SCRIPTS = (
+                "default,ssh2-enum-algos,ssl-enum-ciphers,ftp-anon,modbus-discover,"
+                "mqtt-subscribe,redis-info,mysql-empty-password,http-title,http-headers,"
+                "http-config-backup,http-auth,snmp-info,coap-resources,bacnet-info"
+            )
             if open_ports_all and nse_hosts and not (stop_event and stop_event.is_set()):
                 if safety_paced:
                     nse_cmd = [
@@ -358,7 +368,7 @@ def run_nmap_nuclei_baseline(
                         "--max-rate", "10", "--max-parallelism", "2",
                         "--max-retries", "1",
                         "-p", ",".join(str(p) for p in open_ports_all),
-                        "--script", "default,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe,http-title,http-headers",
+                        "--script", _NSE_SCRIPTS,
                         "--script-timeout", "20s",
                         "--host-timeout", "150s",
                     ]
@@ -366,7 +376,7 @@ def run_nmap_nuclei_baseline(
                     nse_cmd = [
                         nmap_bin, "-sV", "-Pn", "--open", "-T4", "--max-retries", "1",
                         "-p", ",".join(str(p) for p in open_ports_all),
-                        "--script", "default,ssh2-enum-algos,ftp-anon,modbus-discover,mqtt-subscribe,http-title,http-headers",
+                        "--script", _NSE_SCRIPTS,
                         "--script-timeout", "15s",
                         "--host-timeout", "60s",
                     ]
@@ -453,18 +463,22 @@ def run_nmap_nuclei_baseline(
         targets_file.write_text("\n".join(nuclei_targets) + "\n", encoding="utf-8")
         out_jsonl = run_dir / "nuclei_raw.jsonl"
         if safety_paced:
+            # Realistic gentle pacing: -rate-limit 10 -c 5 -timeout 5 -as (auto-tech
+            # selection) finishes within the campaign window while avoiding DoS bursts
+            # on constrained IoT/OpenWrt devices.
             ncmd = [
                 nuclei_bin,
                 "-l", str(targets_file),
+                "-as",
                 "-tags", "cve,misconfig,exposure,default-login",
                 "-etags", "dos,fuzz,intrusive",
                 "-ni", "-dr",
                 "-severity", "low,medium,high,critical",
                 "-jsonl", "-silent", "-nc",
-                "-c", "2",
-                "-bs", "1",
-                "-rate-limit", "2",
-                "-timeout", "10",
+                "-c", "5",
+                "-bs", "5",
+                "-rate-limit", "10",
+                "-timeout", "5",
                 "-retries", "1",
                 "-o", str(out_jsonl),
             ]
