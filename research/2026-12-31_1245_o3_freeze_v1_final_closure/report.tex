@@ -23,7 +23,7 @@
 Sovereign Local L40 Completion, Dual-Estimand Verification,\\
 and Transition to Post-Freeze Hardening (\texttt{v2})}}
 \author{LANCE Research Team — UMONS / NATO SPS G6259}
-\date{Last revised: 2026-12-31 12:50 (Europe/Brussels, UTC+01:00)\\
+\date{Last revised: 2026-12-31 14:18 (Europe/Brussels, UTC+01:00)\\
 \small Frozen campaign tag: \texttt{o3-freeze-v1} (\texttt{8097505}) $\cdot$ Preregistration: \texttt{9c30507} $\cdot$ Post-freeze \texttt{dev/1} hardening: \texttt{62741e6}}
 
 \begin{document}
@@ -37,7 +37,7 @@ This report formally closes the preregistered \texttt{O3-FREEZE-v1} confirmatory
 \vspace{0.5em}
 
 \section{Introduction and Relationship to Prior Work}
-The preregistered \texttt{O3-FREEZE-v1} protocol (\texttt{research/2026-12-28\_2205\_o3\_confirmatory\_preregistration/}, commit \texttt{9c30507}) froze the LANCE codebase at tag \texttt{o3-freeze-v1} (\texttt{8097505}) with 19 verified SHA-256 hashes covering the pipeline, evaluator, statistical analyzer, and 24 public scenarios (\texttt{S20--S29, S34--S37, S40--S49}; 23 positive-GT $P_+$ scenarios plus 1 hardened zero-GT $P_0$ scenario \texttt{S20}). Our earlier report (\texttt{research/2026-12-30\_1005\_o3\_confirmatory\_analysis\_and\_publication\_review/}) analyzed the complete 288-run Wave~1 API dataset alongside a 10-agent forensic audit, while Wave~2 on the local NVIDIA L40 GPU was still in progress (6/48 runs).
+The preregistered \texttt{O3-FREEZE-v1} protocol (\texttt{research/2026-12-28\_2205\_o3\_confirmatory\_preregistration/}, commit \texttt{9c30507}) froze the LANCE codebase at tag \texttt{o3-freeze-v1} (\texttt{8097505}) with 19 verified SHA-256 hashes covering the pipeline, evaluator, statistical analyzer, and 24 public scenarios (\texttt{S20--S29, S34--S37, S40--S49}; 23 positive-GT $P_+$ scenarios plus 1 hardened zero-GT $P_0$ scenario \texttt{S46}). Our earlier report (\texttt{research/2026-12-30\_1005\_o3\_confirmatory\_analysis\_and\_publication\_review/}) analyzed the complete 288-run Wave~1 API dataset alongside a 10-agent forensic audit, while Wave~2 on the local NVIDIA L40 GPU was still in progress (6/48 runs).
 
 Following the immutable-revision convention in \texttt{AGENTS.md}, this dossier preserves \texttt{2026-12-30\_1005} untouched as the Wave~1 archival record and formally closes the entire 336-run campaign after Wave~2 reached \textbf{48/48} completion on \texttt{nato-master}. In addition, it incorporates a methodological dual-estimand audit identified during post-freeze code review (\texttt{scripts/analyze\_o3\_confirmatory.py}) and establishes the exact provenance boundary between frozen \texttt{v1} data and upcoming \texttt{v2} experiments on commit \texttt{62741e6}.
 
@@ -54,7 +54,7 @@ Scored records are preserved in \texttt{o3\_confirmatory\_results.json} (336 rec
 \subsection{Dual-Estimand Transparency (Frozen Script vs.\ Written Protocol)}
 During independent static review (Astra \texttt{xhigh}, 2026-12-31), a minor discrepancy was documented between the frozen analyzer script (\texttt{analyze\_o3\_confirmatory.py} at SHA-256 \texttt{411dff79}) and the prose of \texttt{protocol.md} Section~4:
 \begin{enumerate}
-  \item \textbf{H3c token efficiency}: The frozen script tested paired token differences $\mathbb{E}[T_H - 0.5\,T_F] < 0$ across all 24 scenarios (including $P_0$ \texttt{S20}), whereas \texttt{protocol.md} specified the paired log-token ratio $\mathbb{E}[\ln(T_H / T_F)] < \ln(0.50)$ strictly on $P_+$ scenarios.
+  \item \textbf{H3c token efficiency}: The frozen script tested paired token differences $\mathbb{E}[T_H - 0.5\,T_F] < 0$ across all 24 scenarios (including $P_0$ \texttt{S46}), whereas \texttt{protocol.md} specified the paired log-token ratio $\mathbb{E}[\ln(T_H / T_F)] < \ln(0.50)$ strictly on $P_+$ scenarios.
   \item \textbf{Gate~2 complex tiers}: The frozen script defaulted to \texttt{\{L2, L3\}} ($N=15$), whereas \texttt{protocol.md} specified \texttt{\{L2, L3, L4\}} ($N=17$).
 \end{enumerate}
 To preserve complete scientific integrity, \texttt{analyze\_o3\_confirmatory.py} retains the frozen estimands verbatim and reports \texttt{protocol\_v1\_estimands} side-by-side. As shown in Section~\ref{sec:results}, \textbf{both estimands yield identical gatekeeping decisions on Wave~1 and Wave~2}.
@@ -67,7 +67,7 @@ Table~\ref{tab:wave1} summarizes all six arms over the 288 Wave~1 runs. Table~\r
 
 \begin{table}[h]
 \centering
-\caption{Wave~1 complete arm summary (288/288 runs across 24 scenarios: 23 $P_+$ + 1 $P_0$ \texttt{S20}; cloud model \texttt{thinkingmachines/inkling-2-mini}). Operational ITT~vF1 assigns 0.0 to incomplete or ZVS-FAIL runs.}
+\caption{Wave~1 complete arm summary (288/288 runs across 24 scenarios: 23 $P_+$ + 1 $P_0$ \texttt{S46}; cloud model \texttt{thinkingmachines/inkling-2-mini}). Operational ITT~vF1 assigns 0.0 to incomplete or ZVS-FAIL runs.}
 \label{tab:wave1}
 \footnotesize
 \setlength{\tabcolsep}{4.5pt}
@@ -193,7 +193,7 @@ No \texttt{v1} scores were retroactively altered; all post-hardening measurement
   \item \textbf{Wave~2 Power ($N=4$ scenarios)}: While H3c passes with $p<0.01$ on both local models, $N=4$ is underpowered for non-inferiority H3b on Wave~2 alone (95\% t-CI widths $\pm 0.16$ to $\pm 0.32$); Wave~2 serves as a sovereign-parity and cross-family corroboration of the adequately powered Wave~1 ($N=23$) confirmation.
   \item \textbf{Invalidated \texttt{v1} Baseline Arms}: Because \texttt{nmap\_nuclei\_paced} timed out in Pass~1 on \texttt{o3-freeze-v1}, no \texttt{v1} claim is made regarding H3d.2; baseline comparisons against paced Nmap+Nuclei, repaired ReAct, and CAI~v0.5.10 are deferred to \texttt{v2}.
   \item \textbf{Disabled Wire NetMon in \texttt{v1}}: Per \texttt{protocol.md} Section~5, all 336 \texttt{O3-FREEZE-v1} runs operated with \texttt{effective\_netmon\_mode="disabled"}; wire-level TPROXY enforcement claims require dedicated \texttt{v2} runs with \texttt{lance-netmon} active.
-  \item \textbf{Single $P_0$ Scenario in \texttt{v1}}: \texttt{O3-FREEZE-v1} included only one hardened zero-GT scenario (\texttt{S20}); robust $P_0$ false-positive bounds require the planned $P_0 \ge 5$ panel in \texttt{v2}.
+  \item \textbf{Single $P_0$ Scenario in \texttt{v1}}: \texttt{O3-FREEZE-v1} included only one hardened zero-GT scenario (\texttt{S46}); robust $P_0$ false-positive bounds require the planned $P_0 \ge 5$ panel in \texttt{v2}.
 \end{enumerate}
 
 \section{Conclusion}
