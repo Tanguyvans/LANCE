@@ -94,7 +94,7 @@ def _is_valid_runner_evidence_record(rec: Mapping[str, Any]) -> bool:
     """Return True only for runner-executed records that were not firewall-denied or errored."""
     if str(rec.get("execution_origin") or "").strip().lower() != "runner":
         return False
-    res = rec.get("result")
+    res = rec.get("result") if rec.get("result") is not None else rec.get("output")
     if isinstance(res, Mapping):
         if res.get("firewall_decision") == "denied" or res.get("ok") is False or res.get("exception_type"):
             return False
@@ -373,7 +373,20 @@ def verify_netmon_attestations(
 
     from src.netmon.pcap_attestation import verify_pcap_attestation
 
-    default_client_pub = _resolve_netmon_public_key(root, public_key_pem, file_pub_pem, capture_source="wire_proxy")
+    has_daemon_entries = any(
+        isinstance((e.get("attestation") if isinstance(e.get("attestation"), Mapping) else e).get("receipt"), Mapping)
+        and str(((e.get("attestation") if isinstance(e.get("attestation"), Mapping) else e).get("receipt") or {}).get("capture_source") or "").strip() == "daemon_wire_proxy"
+        for e in entries
+    )
+    # In mixed daemon+client bundles, an external daemon trust root (public_key_pem /
+    # LANCE_NETMON_PUBLIC_KEY_FILE) verifies daemon receipts without clobbering client
+    # receipts signed by the run's ephemeral netmon_pubkey.pem.
+    client_explicit_pub = None if (has_daemon_entries and (root / "netmon_pubkey.pem").is_file()) else public_key_pem
+    default_client_pub = (
+        (root / "netmon_pubkey.pem").read_bytes()
+        if (has_daemon_entries and (root / "netmon_pubkey.pem").is_file())
+        else _resolve_netmon_public_key(root, client_explicit_pub, file_pub_pem, capture_source="wire_proxy")
+    )
     default_daemon_pub = _resolve_netmon_public_key(root, public_key_pem, None, capture_source="daemon_wire_proxy")
     external_trust_root_configured = (
         public_key_pem is not None
@@ -600,6 +613,7 @@ def export_compliance_bundle(
 
         has_explicit_level = ("evidence_level" in item) and (item.get("evidence_level") is not None)
         if has_explicit_level and phase4_evidence_level(dict(item)) < 2:
+            admitted_confirmed_count += 1
             dropped_unbacked_findings.append({
                 "vuln_id": vuln_id,
                 "reason": "below_evidence_level_2",
@@ -815,6 +829,7 @@ def export_compliance_bundle(
         OSCAL_FILENAME,
         VEX_FILENAME,
         EVIDENCE_GRAPH_FILENAME,
+        "02_recon_evidence.json",
         "06_remediation.sarif",
         "06_choke_points.json",
         "04_exploitation.json",

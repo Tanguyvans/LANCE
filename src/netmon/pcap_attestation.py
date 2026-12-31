@@ -163,13 +163,18 @@ def verify_pcap_attestation(
 ) -> tuple[bool, str]:
     """Offline 0-token verifier: check Ed25519 signature, PCAP SHA-256, and optional wire canary."""
     try:
+        if not isinstance(attestation, dict):
+            return False, "invalid_ed25519_signature"
         pub = serialization.load_pem_public_key(pub_pem)
         assert isinstance(pub, Ed25519PublicKey)
         receipt = attestation["receipt"]
+        sig_b64 = attestation["signature_b64"]
+        if not isinstance(receipt, dict) or not isinstance(sig_b64, str) or not sig_b64.strip():
+            return False, "invalid_ed25519_signature"
         canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        sig = base64.b64decode(attestation["signature_b64"])
+        sig = base64.b64decode(sig_b64, validate=True)
         pub.verify(sig, canonical)
-    except (KeyError, ValueError, AssertionError, InvalidSignature):
+    except (KeyError, TypeError, ValueError, AssertionError, InvalidSignature):
         return False, "invalid_ed25519_signature"
 
     raw = Path(pcap_path).read_bytes()

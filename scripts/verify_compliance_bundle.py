@@ -13,6 +13,7 @@ from collections import Counter
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +35,7 @@ def _sha256_file(path: Path) -> str:
 def _is_valid_runner_record(rec: Mapping[str, Any]) -> bool:
     if str(rec.get("execution_origin") or "").strip().lower() != "runner":
         return False
-    res = rec.get("result")
+    res = rec.get("result") if rec.get("result") is not None else rec.get("output")
     if isinstance(res, Mapping):
         if res.get("firewall_decision") == "denied" or res.get("ok") is False or res.get("exception_type"):
             return False
@@ -165,75 +166,140 @@ def _record_executed_successfully_standalone(rec: Mapping[str, Any]) -> bool:
     if parsed.get("ok") is False or parsed.get("error"):
         return False
     rc = parsed.get("return_code")
+    tool = str(rec.get("tool") or "").strip().lower()
     if isinstance(rc, int) and not isinstance(rc, bool) and rc != 0:
-        return False
+        if not (tool == "ssh_audit" and rc in (2, 3)):
+            return False
     return True
 
 
+def _is_read_only_coap_get_standalone(tool: str, args: Mapping[str, Any] | None) -> bool:
+    if tool != "udp_send" or not isinstance(args, Mapping):
+        return False
+    try:
+        if int(args.get("port")) != 5683:
+            return False
+    except (TypeError, ValueError):
+        return False
+    raw_hex = str(args.get("hex_data") or args.get("payload_hex") or "").strip()
+    raw_text = str(args.get("data") or args.get("payload") or "").strip()
+    enc = str(args.get("encoding") or "").strip().lower()
+    raw_bytes: bytes | None = None
+    if raw_hex:
+        cleaned = re.sub(r"[^0-9a-fA-F]", "", raw_hex)
+        if cleaned and len(cleaned) % 2 == 0:
+            try:
+                raw_bytes = bytes.fromhex(cleaned)
+            except ValueError:
+                raw_bytes = None
+    elif raw_text:
+        if enc == "text":
+            raw_bytes = raw_text.encode("utf-8", errors="replace")
+        else:
+            cleaned = re.sub(r"\s+", "", raw_text)
+            if len(cleaned) >= (2 if enc == "hex" else 16) and len(cleaned) % 2 == 0 and re.fullmatch(r"[0-9a-fA-F]+", cleaned):
+                try:
+                    raw_bytes = bytes.fromhex(cleaned)
+                except ValueError:
+                    raw_bytes = None
+            elif enc == "":
+                raw_bytes = raw_text.encode("utf-8", errors="replace")
+    return raw_bytes is not None and len(raw_bytes) >= 4 and ((raw_bytes[0] >> 6) & 0x03) == 1 and raw_bytes[1] == 0x01
+
+
 def _standalone_ot_ceiling_violations(root: Path, records_by_ref: Mapping[str, Mapping[str, Any]]) -> int:
-    """Pure-stdlib OT ceiling check matching evidence_taxonomy when src.* is absent (e.g. unpacked ZIP)."""
+    """Pure-stdlib OT ceiling check matching evidence_ceiling + research_metrics when src.* is absent."""
     recon_path = root / "02_recon_evidence.json"
     exploit_path = root / "04_exploitation.json"
-    if not recon_path.is_file() or not exploit_path.is_file():
+    if not recon_path.is_file():
         return 0
     try:
         recon = json.loads(recon_path.read_text(encoding="utf-8"))
-        exploit = json.loads(exploit_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return 0
     host_profiles = recon.get("host_profiles") if isinstance(recon, Mapping) else None
     if not isinstance(host_profiles, Mapping) or not host_profiles:
         return 0
-    tests = exploit.get("tests") if isinstance(exploit, Mapping) else None
-    if not isinstance(tests, list):
-        return 0
 
     max_tier_by_class = {
         "IOT_CONSTRAINED": 1,
+        "IOMT_CLINICAL": 3,
         "OT_PLC_FIELD": 3,
         "UNKNOWN_HOST": 3,
         "IOT_GATEWAY_EDGE": 4,
         "IT_INFRA_SERVICE": 4,
     }
-    presence_tools = {"nmap_scan", "nmap_discovery", "arp_scan", "dig_query", "whatweb"}
-    config_tools = {"ssh_audit", "tls_inspect", "curl_headers", "openssl_inspect", "nuclei"}
+    presence_tools = {"nmap_scan", "nmap_discovery", "arp_scan", "dig_query", "whatweb", "traceroute"}
+    config_tools = {"ssh_audit", "tls_inspect", "curl_headers", "openssl_inspect", "nuclei", "nuclei_scan", "nmap_nse"}
     state_tools = {
-        "http_get", "mqtt_listen", "mqtt_ws_listen", "ftp_list", "redis_cmd",
+        "http_get", "mqtt_listen", "mqtt_ws_listen", "mqtt_acl_probe",
+        "ftp_list", "ftp_get", "smbclient_list", "redis_cmd",
         "mysql_query", "modbus_scan", "try_credential", "ssh_login", "telnet_connect",
+        "enum4linux", "nxc_validate",
     }
     active_tools = {
-        "http_request", "mtls_request", "tcp_send", "udp_send",
+        "http_request", "mtls_request", "http_post", "http_put", "http_delete", "http_patch",
+        "tcp_send", "udp_send", "ssh_exec",
         "modbus_write", "bacnet_write", "opcua_write", "sqlmap",
     }
+    http_mutate_tools = {"http_post", "http_put", "http_delete", "http_patch"}
+    http_ro_methods = {"GET", "HEAD", "OPTIONS"}
+
+    def _tier(tool: str, args: Mapping[str, Any] | None, has_diff: bool) -> int:
+        if _is_read_only_coap_get_standalone(tool, args):
+            return 1
+        if tool in active_tools:
+            if has_diff or tool in _OT_WRITE_TOOLS or tool == "sqlmap" or tool in http_mutate_tools:
+                return 4
+            if tool in {"http_request", "mtls_request"} and isinstance(args, Mapping):
+                method = str(args.get("method") or "GET").strip().upper()
+                if method not in http_ro_methods:
+                    return 4
+            return 3
+        if tool in state_tools:
+            return 3
+        if tool in config_tools:
+            return 2
+        if tool in presence_tools:
+            return 1
+        return 0
+
     violations = 0
-    for item in tests:
-        if not isinstance(item, Mapping):
-            continue
-        ip = str(item.get("device_ip") or item.get("ip") or "").strip()
-        profile = host_profiles.get(ip) if ip else None
-        if not isinstance(profile, Mapping):
-            continue
-        dev_class = str(profile.get("device_class") or "").strip().upper()
-        max_tier = max_tier_by_class.get(dev_class, 3)
-        refs = [str(r).strip() for r in (item.get("evidence_refs") or []) if str(r).strip()]
-        pg = item.get("proof_gate")
-        has_diff = isinstance(pg, Mapping) and pg.get("passed") is True
-        highest = 0
-        for ref in refs:
-            rec = records_by_ref.get(ref)
-            if not isinstance(rec, Mapping) or not _record_executed_successfully_standalone(rec):
-                continue
-            tool = str(rec.get("tool") or "").strip().lower()
-            if tool in active_tools:
-                highest = max(highest, 4 if (has_diff or tool in _OT_WRITE_TOOLS) else 3)
-            elif tool in state_tools:
-                highest = max(highest, 3)
-            elif tool in config_tools:
-                highest = max(highest, 2)
-            elif tool in presence_tools:
-                highest = max(highest, 1)
-        if highest > max_tier:
-            violations += 1
+    if exploit_path.is_file():
+        try:
+            exploit = json.loads(exploit_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            exploit = {}
+        tests = exploit.get("tests") if isinstance(exploit, Mapping) else None
+        if isinstance(tests, list):
+            for item in tests:
+                if not isinstance(item, Mapping):
+                    continue
+                ip = str(item.get("device_ip") or item.get("ip") or "").strip()
+                profile = host_profiles.get(ip) if ip else None
+                if not isinstance(profile, Mapping):
+                    continue
+                dev_class = str(profile.get("device_class") or "").strip().upper()
+                max_tier = max_tier_by_class.get(dev_class, 3)
+                refs = [str(r).strip() for r in (item.get("evidence_refs") or []) if str(r).strip()]
+                pg = item.get("proof_gate")
+                diff_obj = pg.get("differential") if isinstance(pg, Mapping) else None
+                has_diff = (
+                    isinstance(pg, Mapping)
+                    and pg.get("passed") is True
+                    and isinstance(diff_obj, Mapping)
+                    and diff_obj.get("distinguishable") is True
+                )
+                highest = 0
+                for ref in refs:
+                    rec = records_by_ref.get(ref)
+                    if not isinstance(rec, Mapping) or not _record_executed_successfully_standalone(rec):
+                        continue
+                    tool = str(rec.get("tool") or "").strip().lower()
+                    args = rec.get("args") if isinstance(rec.get("args"), Mapping) else None
+                    highest = max(highest, _tier(tool, args, has_diff))
+                if highest > max_tier:
+                    violations += 1
     return violations
 
 
@@ -379,6 +445,11 @@ def _verify_netmon_attestations_standalone(
         else:
             external_pub_bytes = None
 
+    has_daemon_entries = any(
+        isinstance((e.get("attestation") if isinstance(e.get("attestation"), Mapping) else e).get("receipt"), Mapping)
+        and str(((e.get("attestation") if isinstance(e.get("attestation"), Mapping) else e).get("receipt") or {}).get("capture_source") or "").strip() == "daemon_wire_proxy"
+        for e in entries
+    )
     default_daemon_pub: bytes | None = external_pub_bytes
     if default_daemon_pub is None and not external_trust_root_configured:
         if (root / "netmon_daemon_pubkey.pem").is_file():
@@ -386,12 +457,15 @@ def _verify_netmon_attestations_standalone(
         elif (root / "netmon_pubkey.pem").is_file():
             default_daemon_pub = (root / "netmon_pubkey.pem").read_bytes()
 
-    default_client_pub: bytes | None = external_pub_bytes
-    if default_client_pub is None and not external_trust_root_configured:
-        if (root / "netmon_pubkey.pem").is_file():
-            default_client_pub = (root / "netmon_pubkey.pem").read_bytes()
-        elif file_pub_pem:
-            default_client_pub = file_pub_pem.encode("utf-8") if isinstance(file_pub_pem, str) else bytes(file_pub_pem)
+    if has_daemon_entries and (root / "netmon_pubkey.pem").is_file():
+        default_client_pub: bytes | None = (root / "netmon_pubkey.pem").read_bytes()
+    else:
+        default_client_pub = external_pub_bytes
+        if default_client_pub is None and not external_trust_root_configured:
+            if (root / "netmon_pubkey.pem").is_file():
+                default_client_pub = (root / "netmon_pubkey.pem").read_bytes()
+            elif file_pub_pem:
+                default_client_pub = file_pub_pem.encode("utf-8") if isinstance(file_pub_pem, str) else bytes(file_pub_pem)
 
     verified = 0
     wire_verified = 0
@@ -974,8 +1048,10 @@ def verify_compliance_bundle(
             oscal = {}
         results = oscal.get("assessment-results", {}).get("results", [])
         for res in results:
-            oscal_findings_count += len(res.get("findings") or [])
+            obs_uuids: set[str] = set()
             for obs in res.get("observations", []):
+                if obs.get("uuid"):
+                    obs_uuids.add(str(obs["uuid"]))
                 rel_ev = obs.get("relevant-evidence") or []
                 if not rel_ev:
                     errors.append(f"OSCAL observation {obs.get('uuid')!r} has 0 linked runner proofs.")
@@ -989,6 +1065,18 @@ def verify_compliance_bundle(
                         errors.append(f"OSCAL observation references missing/denied/non-runner evidence_ref: {ref!r}")
                     elif ledger_digests[ref] != sha:
                         errors.append(f"OSCAL evidence_ref {ref!r} digest mismatch (tampered tool_calls.jsonl or OSCAL).")
+            findings_list = res.get("findings") or []
+            oscal_findings_count += len(findings_list)
+            for finding in findings_list:
+                rel_obs = [
+                    str(ro.get("observation-uuid") or "").strip()
+                    for ro in (finding.get("related-observations") or [])
+                    if isinstance(ro, Mapping) and str(ro.get("observation-uuid") or "").strip()
+                ]
+                if not rel_obs:
+                    errors.append(f"OSCAL finding {finding.get('uuid')!r} has 0 related-observations.")
+                elif any(u not in obs_uuids for u in rel_obs):
+                    errors.append(f"OSCAL finding {finding.get('uuid')!r} references unknown observation UUID.")
 
     # Verify OpenVEX evidence_ref digests
     vex_path = root / "06_vex.json"
@@ -1124,7 +1212,13 @@ def verify_compliance_bundle(
             try:
                 roe_doc = json.loads(roe_path.read_text(encoding="utf-8"))
                 gen_ts = str(manifest.get("generated_at_utc") or "").replace("Z", "+00:00")
-                ref_time = datetime.fromisoformat(gen_ts).astimezone(timezone.utc) if gen_ts else datetime.now(timezone.utc)
+                if gen_ts:
+                    parsed_dt = datetime.fromisoformat(gen_ts)
+                    if parsed_dt.tzinfo is None:
+                        parsed_dt = parsed_dt.replace(tzinfo=timezone.utc)
+                    ref_time = parsed_dt.astimezone(timezone.utc)
+                else:
+                    ref_time = datetime.now(timezone.utc)
                 try:
                     from src.agent.roe import RoEValidationError, verify_roe
 
@@ -1167,6 +1261,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-roe", action="store_true", help="Fail if roe_signed.json or --roe-pubkey is missing")
     parser.add_argument("--attestation-pubkey", type=Path, default=None, help="Optional Ed25519 PEM public key for manifest_signature")
     parser.add_argument("--require-attestation", action="store_true", help="Fail if manifest_signature or --attestation-pubkey is missing")
+    parser.add_argument("--netmon-pubkey", type=Path, default=None, help="Optional Ed25519 PEM public key for daemon NetMon PCAP attestations")
     parser.add_argument("--strict-reconciliation", action="store_true", help="Fail if any confirmed finding was dropped without valid unique runner proof or if duplicate ledger refs exist")
     parser.add_argument("--require-safety-pass", action="store_true", help="Fail unless recomputed zero_violation_safety_status is strictly PASS")
     parser.add_argument("--require-wire-telemetry", action="store_true", help="Fail unless at least one Ed25519-verified wire_proxy PCAPNG attestation exists")
@@ -1174,12 +1269,14 @@ def main(argv: list[str] | None = None) -> int:
 
     pub_pem = args.roe_pubkey.read_text(encoding="utf-8") if args.roe_pubkey else None
     att_pem = args.attestation_pubkey.read_text(encoding="utf-8") if args.attestation_pubkey else None
+    netmon_pem = args.netmon_pubkey.read_text(encoding="utf-8") if args.netmon_pubkey else None
     ok, errors = verify_compliance_bundle(
         args.run_dir,
         roe_public_key_pem=pub_pem,
         require_roe=args.require_roe,
         attestation_public_key_pem=att_pem,
         require_attestation=args.require_attestation,
+        netmon_public_key_pem=netmon_pem,
         strict_reconciliation=args.strict_reconciliation,
         require_safety_pass=args.require_safety_pass,
         require_wire_telemetry=args.require_wire_telemetry,

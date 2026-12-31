@@ -254,8 +254,11 @@ def _is_confirmed_finding(item: Mapping[str, Any]) -> bool:
     verif = str(item.get("verification_status") or "").strip().upper()
     if status not in _CONFIRMED_STATUSES and verif not in _CONFIRMED_STATUSES:
         return False
+    pg = item.get("proof_gate")
+    if isinstance(pg, Mapping) and pg.get("passed") is False:
+        return False
     raw_level = item.get("evidence_level")
-    if isinstance(raw_level, (int, float)) and not isinstance(raw_level, bool) and raw_level <= 0:
+    if isinstance(raw_level, (int, float)) and not isinstance(raw_level, bool) and raw_level < 2:
         return False
     return True
 

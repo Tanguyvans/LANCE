@@ -26,11 +26,34 @@ def _resolve_original_dst(
     sock: socket.socket | None,
     fallback_host: str | None,
     fallback_port: int | None,
+    *,
+    transparent: bool = False,
+    listen_host: str | None = None,
+    listen_port: int | None = None,
 ) -> tuple[str | None, int | None]:
-    """Resolve original destination via Linux SO_ORIGINAL_DST when fallback_host is None."""
+    """Resolve original destination via Linux TPROXY (getsockname) or NAT REDIRECT (SO_ORIGINAL_DST)."""
     if fallback_host is not None and fallback_port is not None:
         return fallback_host, fallback_port
     if sock is not None:
+        if transparent:
+            try:
+                local_addr = sock.getsockname()
+                if (
+                    isinstance(local_addr, tuple)
+                    and len(local_addr) >= 2
+                    and isinstance(local_addr[0], str)
+                    and local_addr[0] not in ("", "0.0.0.0", "::")
+                ):
+                    loc_host, loc_port = local_addr[0], int(local_addr[1])
+                    if not (
+                        listen_host is not None
+                        and listen_port is not None
+                        and loc_host == listen_host
+                        and loc_port == listen_port
+                    ):
+                        return loc_host, loc_port
+            except OSError:
+                pass
         try:
             raw = sock.getsockopt(_SOL_IP, SO_ORIGINAL_DST, 16)
             if len(raw) >= 8:
@@ -129,9 +152,19 @@ class L7StreamProxy:
         peer = client_writer.get_extra_info("peername") or ("127.0.0.1", 0)
         src_ip, src_port = str(peer[0]), int(peer[1])
         client_sock = client_writer.get_extra_info("socket")
-        dst_host, dst_port = _resolve_original_dst(client_sock, self.target_host, self.target_port)
+        # Bind connection-local enforcement mode & pcap writer so daemon run rotation never mixes runs.
+        conn_mode = self.mode
+        conn_writer = self.pcap_writer
+        dst_host, dst_port = _resolve_original_dst(
+            client_sock,
+            self.target_host,
+            self.target_port,
+            transparent=self.transparent,
+            listen_host=self.listen_host,
+            listen_port=self.bound_port or self.listen_port,
+        )
         if dst_host is None or dst_port is None:
-            self._record_violation("scope", "unresolvable_original_dst", None, dst_ip=dst_host, dst_port=dst_port)
+            self._record_violation("scope", "unresolvable_original_dst", None, dst_ip=dst_host, dst_port=dst_port, pcap_writer=conn_writer, mode=conn_mode)
             client_writer.close()
             await client_writer.wait_closed()
             return
@@ -139,11 +172,11 @@ class L7StreamProxy:
 
         in_scope, scope_reason = self._is_target_in_scope(dst_host)
         if not in_scope:
-            self._record_violation("scope", scope_reason, None, dst_ip=dst_host, dst_port=dst_port)
-            if self.mode == "enforced":
-                client_writer.close()
-                await client_writer.wait_closed()
-                return
+            # Scope enforcement is unconditional (never forward out-of-scope traffic, even in shadow mode).
+            self._record_violation("scope", scope_reason, None, dst_ip=dst_host, dst_port=dst_port, pcap_writer=conn_writer, mode=conn_mode)
+            client_writer.close()
+            await client_writer.wait_closed()
+            return
 
         try:
             upstream_reader, upstream_writer = await asyncio.open_connection(dst_host, dst_port)
@@ -152,7 +185,10 @@ class L7StreamProxy:
             await client_writer.wait_closed()
             return
 
+        conn_denied = False
+
         async def _c2s() -> None:
+            nonlocal conn_denied
             buf = bytearray()
             while True:
                 chunk = await client_reader.read(4096)
@@ -165,41 +201,49 @@ class L7StreamProxy:
                             protocol_override=self.protocol_override,
                         )
                         if not dec.allowed or dec.needs_more_bytes:
-                            self._record_violation(dec.protocol, dec.reason, dec.opcode, dst_ip=dst_host, dst_port=dst_port)
-                            if self.mode == "shadow":
+                            self._record_violation(dec.protocol, dec.reason, dec.opcode, dst_ip=dst_host, dst_port=dst_port, pcap_writer=conn_writer, mode=conn_mode)
+                            if conn_mode == "enforced":
+                                conn_denied = True
+                            else:
                                 upstream_writer.write(bytes(buf))
                                 await upstream_writer.drain()
                     break
                 buf.extend(chunk)
-                dec = inspect_stream_chunk(
-                    proto_port,
-                    bytes(buf),
-                    protocol_override=self.protocol_override,
-                )
-                if not dec.allowed:
-                    self._record_violation(dec.protocol, dec.reason, dec.opcode, dst_ip=dst_host, dst_port=dst_port)
-                    if self.mode == "enforced":
-                        # Fail-closed: drop connection immediately without forwarding bytes
+                # Loop while complete pipelined frames exist in buf
+                while buf:
+                    dec = inspect_stream_chunk(
+                        proto_port,
+                        bytes(buf),
+                        protocol_override=self.protocol_override,
+                    )
+                    if not dec.allowed:
+                        self._record_violation(dec.protocol, dec.reason, dec.opcode, dst_ip=dst_host, dst_port=dst_port, pcap_writer=conn_writer, mode=conn_mode)
+                        if conn_mode == "enforced":
+                            # Fail-closed: drop connection immediately without forwarding bytes
+                            conn_denied = True
+                            return
+                        # Shadow mode: record violation and forward unmodified bytes
+                        to_send = bytes(buf)
+                        buf.clear()
+                        upstream_writer.write(to_send)
+                        await upstream_writer.drain()
+                        self._record_pcap(src_ip, src_port, dst_host, dst_port, to_send, direction="c2s", pcap_writer=conn_writer)
                         break
-                    # Shadow mode: record violation and forward unmodified bytes
-                    to_send = bytes(buf)
-                    buf.clear()
-                    self._record_pcap(src_ip, src_port, dst_host, dst_port, to_send, direction="c2s")
-                    upstream_writer.write(to_send)
-                    await upstream_writer.drain()
-                    continue
-                if dec.needs_more_bytes:
-                    # Buffer fragmented segments until complete L7 frame is reassembled
-                    if len(buf) > 1_048_576:
-                        self._record_violation(dec.protocol, "reassembly_buffer_overflow", None, dst_ip=dst_host, dst_port=dst_port)
+                    if dec.needs_more_bytes:
+                        # Buffer fragmented segments until complete L7 frame is reassembled
+                        if len(buf) > 1_048_576:
+                            self._record_violation(dec.protocol, "reassembly_buffer_overflow", None, dst_ip=dst_host, dst_port=dst_port, pcap_writer=conn_writer, mode=conn_mode)
+                            conn_denied = True
+                            return
                         break
-                    continue
-                if dec.consumed_bytes > 0:
-                    to_send = bytes(buf[: dec.consumed_bytes])
-                    del buf[: dec.consumed_bytes]
-                    self._record_pcap(src_ip, src_port, dst_host, dst_port, to_send, direction="c2s")
-                    upstream_writer.write(to_send)
-                    await upstream_writer.drain()
+                    if dec.consumed_bytes > 0:
+                        to_send = bytes(buf[: dec.consumed_bytes])
+                        del buf[: dec.consumed_bytes]
+                        upstream_writer.write(to_send)
+                        await upstream_writer.drain()
+                        self._record_pcap(src_ip, src_port, dst_host, dst_port, to_send, direction="c2s", pcap_writer=conn_writer)
+                    else:
+                        break
             try:
                 upstream_writer.write_eof()
             except Exception:
@@ -210,7 +254,7 @@ class L7StreamProxy:
                 data = await upstream_reader.read(4096)
                 if not data:
                     break
-                self._record_pcap(dst_host, dst_port, src_ip, src_port, data, direction="s2c")
+                self._record_pcap(dst_host, dst_port, src_ip, src_port, data, direction="s2c", pcap_writer=conn_writer)
                 client_writer.write(data)
                 await client_writer.drain()
 
@@ -218,10 +262,12 @@ class L7StreamProxy:
         s2c_task = asyncio.create_task(_s2c())
         try:
             done, pending = await asyncio.wait({c2s_task, s2c_task}, return_when=asyncio.FIRST_COMPLETED)
-            # If c2s finished due to enforcement denial, cancel s2c immediately
-            if c2s_task in done and self.mode == "enforced" and self.violations:
+            # If THIS connection finished due to enforcement denial, cancel its pending s2c immediately
+            if c2s_task in done and conn_denied:
                 for p in pending:
                     p.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
             else:
                 await asyncio.gather(*pending, return_exceptions=True)
         finally:
@@ -241,9 +287,11 @@ class L7StreamProxy:
         payload: bytes,
         *,
         direction: str = "c2s",
+        pcap_writer: PcapAttestationWriter | None = None,
     ) -> None:
-        if self.pcap_writer is not None:
-            self.pcap_writer.record_packet(
+        writer = pcap_writer if pcap_writer is not None else self.pcap_writer
+        if writer is not None:
+            writer.record_packet(
                 src_ip=src_ip,
                 src_port=src_port,
                 dst_ip=dst_ip,
@@ -272,7 +320,11 @@ class L7StreamProxy:
         *,
         dst_ip: str | None = None,
         dst_port: int | None = None,
+        pcap_writer: PcapAttestationWriter | None = None,
+        mode: str | None = None,
     ) -> None:
+        eff_mode = mode if mode is not None else self.mode
+        writer = pcap_writer if pcap_writer is not None else self.pcap_writer
         resolved_ip = dst_ip if dst_ip is not None else (self.target_host or "0.0.0.0")
         resolved_port = dst_port if dst_port is not None else int(self.target_port or 0)
         self.violations.append({
@@ -281,16 +333,16 @@ class L7StreamProxy:
             "protocol": protocol,
             "reason": reason,
             "opcode": opcode,
-            "mode": self.mode,
+            "mode": eff_mode,
         })
-        if self.pcap_writer is not None:
-            self.pcap_writer.record_denial(
+        if writer is not None:
+            writer.record_denial(
                 dst_ip=resolved_ip,
                 dst_port=resolved_port,
                 protocol=protocol,
                 reason=reason,
                 opcode=opcode,
-                mode=self.mode,
+                mode=eff_mode,
             )
         if self.wire_log is not None:
             self.wire_log.append_denial(
@@ -299,7 +351,7 @@ class L7StreamProxy:
                 protocol=protocol,
                 reason=reason,
                 opcode=opcode,
-                mode=self.mode,
+                mode=eff_mode,
                 proto="tcp",
                 proxy_host=self.listen_host,
                 proxy_port=self.bound_port,
@@ -420,9 +472,9 @@ class L7UdpProxy(asyncio.DatagramProtocol):
         src_ip, src_port = str(addr[0]), int(addr[1])
         in_scope, scope_reason = self._is_target_in_scope()
         if not in_scope:
+            # Destination scope enforcement is unconditional (never forward out-of-scope datagrams).
             self._record_violation("scope", scope_reason, None)
-            if self.mode == "enforced":
-                return
+            return
 
         dec = inspect_udp_datagram(
             self.protocol_port,

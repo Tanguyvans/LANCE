@@ -612,7 +612,7 @@ class NetMonSession:
                 att
                 for att in self._attestations
                 if isinstance(att.get("receipt"), Mapping)
-                and att["receipt"].get("capture_source") == "wire_proxy"
+                and att["receipt"].get("capture_source") in {"wire_proxy", "daemon_wire_proxy"}
             ]
             if wire_atts:
                 has_source = True

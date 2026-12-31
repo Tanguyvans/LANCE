@@ -346,6 +346,7 @@ class Pipeline(
         netmon_lifecycle_errors: list[str] = []
         if getattr(self, "netmon_session", None) is not None:
             control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
+            eff_nm_mode = str(self._effective_netmon_metadata().get("effective_netmon_mode") or "enforced").lower()
             if control_dir and hasattr(self.netmon_session, "request_daemon_start"):
                 try:
                     start_ack = self.netmon_session.request_daemon_start(
@@ -365,6 +366,9 @@ class Pipeline(
                     err_msg = f"daemon_start_exception:{exc}"
                     netmon_lifecycle_errors.append(err_msg)
                     log.warning("NetMon daemon start handshake failed: %s", exc)
+            if netmon_lifecycle_errors and eff_nm_mode == "enforced" and not self.dry_run:
+                self._termination = "failed"
+                raise RuntimeError(f"NetMon daemon start failed (fail-closed): {netmon_lifecycle_errors[-1]}")
         primary_error = None
         self._run_error_diagnostic = None
         lifecycle_error = None

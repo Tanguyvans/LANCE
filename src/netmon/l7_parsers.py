@@ -254,21 +254,25 @@ def parse_http_read_only(buf: bytes) -> L7Decision:
     # Block double percent-encoding evasion
     if _HTTP_DOUBLE_ENCODE_RE.search(target):
         return _deny("http", "http_double_encoding_evasion", opcode="%25")
-    # Block CL+TE request smuggling
+    # Block CL+TE smuggling, Transfer-Encoding chunked/framed bodies, and duplicate Content-Length
     lower_headers = [ln.lower() for ln in lines[1:]]
-    has_cl = any(ln.startswith("content-length:") for ln in lower_headers)
+    cl_headers = [ln for ln in lower_headers if ln.startswith("content-length:")]
+    has_cl = bool(cl_headers)
     has_te = any(ln.startswith("transfer-encoding:") for ln in lower_headers)
     if has_cl and has_te:
         return _deny("http", "http_cl_te_smuggling", opcode="CL+TE")
+    if has_te:
+        return _deny("http", "http_transfer_encoding_denied", opcode="TE")
+    if len(cl_headers) > 1:
+        return _deny("http", "http_duplicate_content_length", opcode="CL*2")
     cl_val = 0
-    for ln in lower_headers:
-        if ln.startswith("content-length:"):
-            try:
-                cl_val = int(ln.split(":", 1)[1].strip())
-            except ValueError:
-                return _deny("http", "malformed_content_length")
-            if cl_val < 0 or cl_val > 1_048_576:
-                return _deny("http", "invalid_content_length")
+    for ln in cl_headers:
+        try:
+            cl_val = int(ln.split(":", 1)[1].strip())
+        except ValueError:
+            return _deny("http", "malformed_content_length")
+        if cl_val < 0 or cl_val > 1_048_576:
+            return _deny("http", "invalid_content_length")
     total_len = header_end + 4 + cl_val
     if len(buf) < total_len:
         return _need_more("http")
@@ -295,16 +299,20 @@ def parse_bacnet_udp(datagram: bytes) -> L7Decision:
     if ctrl & 0x80:  # network layer message
         return _deny("bacnet", "bacnet_network_layer_msg_denied")
     apdu_off = npdu_off + 2
-    if ctrl & 0x20:  # DNET/DLEN/DADR/HopCount
+    if ctrl & 0x20:  # DNET/DLEN/DADR (HopCount follows SNET/SLEN/SADR per ASHRAE 135)
         if len(datagram) < apdu_off + 3:
             return _deny("bacnet", "truncated_npdu_dest")
         dlen = datagram[apdu_off + 2]
-        apdu_off += 3 + dlen + 1
+        apdu_off += 3 + dlen
     if ctrl & 0x08:  # SNET/SLEN/SADR
         if len(datagram) < apdu_off + 3:
             return _deny("bacnet", "truncated_npdu_src")
         slen = datagram[apdu_off + 2]
         apdu_off += 3 + slen
+    if ctrl & 0x20:  # HopCount (1 byte, after SADR when DNET is present)
+        if len(datagram) < apdu_off + 1:
+            return _deny("bacnet", "truncated_npdu_hopcount")
+        apdu_off += 1
     if apdu_off >= len(datagram):
         return _deny("bacnet", "missing_apdu")
     pdu_type = (datagram[apdu_off] >> 4) & 0x0F
