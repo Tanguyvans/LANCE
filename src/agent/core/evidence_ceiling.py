@@ -185,12 +185,13 @@ def _is_positive_readonly_raw_payload(tool: str, args: Mapping[str, Any]) -> boo
             and any(tag in raw_bytes for tag in (b"\xa0", b"\xa1", b"\xa5"))
         ):
             return True
-        # BACnet Who-Is (unconfirmed service 0x08) / ReadProperty (confirmed service 0x0c / 0x0e)
+        # BACnet Who-Is / ReadProperty validated via shared ASHRAE 135 parser
         if port == 47808 and raw_bytes and len(raw_bytes) >= 8 and raw_bytes[0] == 0x81 and raw_bytes[1] in (0x0a, 0x0b):
-            # Confirm BVLC length matches and NPDU version == 1 (reject write services 0x0f/0x10/0x11/0x14)
             bvlc_len = int.from_bytes(raw_bytes[2:4], "big")
-            if bvlc_len == len(raw_bytes) and raw_bytes[4] == 0x01 and not any(b in raw_bytes[6:] for b in (0x0f, 0x10, 0x11, 0x14)):
-                return True
+            if bvlc_len == len(raw_bytes) and raw_bytes[4] == 0x01:
+                from src.netmon.l7_parsers import parse_bacnet_udp
+                if parse_bacnet_udp(raw_bytes).allowed:
+                    return True
         return False
     if tool == "tcp_send":
         # Modbus TCP read-only FCs (1, 2, 3, 4, 43) on port 502/1502/5020
@@ -199,6 +200,16 @@ def _is_positive_readonly_raw_payload(tool: str, args: Mapping[str, Any]) -> boo
             fc = raw_bytes[7]
             if proto_id == 0 and fc in {1, 2, 3, 4, 43}:
                 return True
+            return False
+        # S7comm (port 102): TPKT (03 00) + COTP + S7 (0x32, ROSCTR=0x01 Job, func=0x04 ReadVar / 0xf0 SetupComm)
+        if port == 102 and raw_bytes and len(raw_bytes) >= 18 and raw_bytes[0:2] == b"\x03\x00":
+            s7_idx = raw_bytes.find(b"\x32", 4)
+            if s7_idx != -1 and s7_idx + 11 <= len(raw_bytes):
+                rosctr = raw_bytes[s7_idx + 1]
+                param_len = int.from_bytes(raw_bytes[s7_idx + 6 : s7_idx + 8], "big")
+                func = raw_bytes[s7_idx + 10]
+                if rosctr == 0x01 and param_len >= 1 and func in {0x04, 0xF0}:
+                    return True
             return False
         # Plain short banner/ping strings (e.g. HELP, INFO, VERSION, CRLF) without mutating verbs
         if probe_txt and len(probe_txt) <= 64 and re.fullmatch(r"(?i)\s*(?:HELP|INFO|VERSION|STATUS|PING|QUIT|EXIT|\r?\n)+\s*", probe_txt):
