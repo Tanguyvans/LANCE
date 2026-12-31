@@ -46,6 +46,24 @@ def test_tproxy_resolve_original_dst_uses_getsockname():
     assert (host, port) == ("192.168.100.20", 502)
 
 
+def test_nat_redirect_wildcard_listener_falls_through_to_so_original_dst():
+    import socket as _socket
+
+    sock = MagicMock()
+    # Under nft redirect to :19443 on 0.0.0.0, getsockname() returns (veth_ip, 19443)
+    sock.getsockname.return_value = ("169.254.250.1", 19443)
+    sock.getsockopt.return_value = struct.pack("!HH", _socket.AF_INET, 502) + _socket.inet_aton("192.168.100.250") + b"\x00" * 8
+    host, port = _resolve_original_dst(
+        sock,
+        None,
+        None,
+        transparent=True,
+        listen_host="0.0.0.0",
+        listen_port=19443,
+    )
+    assert (host, port) == ("192.168.100.250", 502)
+
+
 def test_parse_bacnet_udp_routed_dnet_snet_hopcount_order():
     # ASHRAE 135: DNET(2)+DLEN(1)+DADR(1) + SNET(2)+SLEN(1)+SADR(1) + HopCount(1) + APDU(Unconfirmed Who-Is 0x10 0x08)
     npdu_apdu = bytes([

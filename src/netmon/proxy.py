@@ -45,12 +45,12 @@ def _resolve_original_dst(
                     and local_addr[0] not in ("", "0.0.0.0", "::")
                 ):
                     loc_host, loc_port = local_addr[0], int(local_addr[1])
-                    if not (
-                        listen_host is not None
-                        and listen_port is not None
-                        and loc_host == listen_host
+                    is_listener_sock = (
+                        listen_port is not None
                         and loc_port == listen_port
-                    ):
+                        and (listen_host in (None, "", "0.0.0.0", "::") or loc_host == listen_host)
+                    )
+                    if not is_listener_sock:
                         return loc_host, loc_port
             except OSError:
                 pass

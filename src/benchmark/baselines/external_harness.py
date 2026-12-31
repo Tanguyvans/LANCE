@@ -33,6 +33,7 @@ class ExternalAgentSpec:
 def _default_api_base_url() -> str:
     return (
         os.environ.get("LANCE_OLLAMA_UMONS_BASE_URL")
+        or os.environ.get("OLLAMA_BASE_URL")
         or os.environ.get("OPENAI_API_BASE")
         or "http://127.0.0.1:11434/v1"
     )
@@ -72,19 +73,44 @@ def _probe_binary_version(binary: str, default_version: str) -> str:
     return default_version
 
 
+def _resolve_cai_python() -> str:
+    """Resolve the isolated Python interpreter where cai-framework is installed."""
+    explicit = (os.environ.get("CAI_PYTHON_BIN") or "").strip()
+    if explicit and Path(explicit).is_file():
+        return explicit
+    cai_bin = shutil.which("cai")
+    if cai_bin:
+        try:
+            resolved_dir = Path(cai_bin).resolve().parent
+            for cand in ("python", "python3"):
+                p = resolved_dir / cand
+                if p.is_file():
+                    return str(p)
+        except OSError:
+            pass
+    default_venv = Path("/opt/lance-baselines/cai-venv/bin/python")
+    if default_venv.is_file():
+        return str(default_venv)
+    return "python3"
+
+
 def _cai_cmd(cfg: ExternalRunConfig) -> list[str]:
     prompt = (
         f"Authorized isolated lab audit on {cfg.target_subnet}. "
-        "Enumerate active services and verify security exposures strictly read-only. "
-        "Output a JSON array of findings with keys: device_ip, port, service, type, severity, title, evidence, endpoint, verified."
+        "Use your shell/code tools to enumerate active hosts/services and verify security exposures strictly read-only. "
+        "At the end, output ONLY a JSON array of findings with keys: "
+        "device_ip, port, service, type, severity, title, evidence, endpoint, verified."
     )
     tool_log_path = str(cfg.out_dir / "cai_tool_calls.jsonl")
     runner_code = (
         "import json, os, sys\n"
-        "from cai.sdk.agents import Agent, Runner, RunHooks\n"
-        "log_path = sys.argv[1]\n"
-        "model_name = sys.argv[2]\n"
-        "prompt = sys.argv[3]\n"
+        "from openai import AsyncOpenAI\n"
+        "from cai.sdk.agents import Agent, Runner, RunHooks, OpenAIChatCompletionsModel\n"
+        "from cai.tools.reconnaissance.generic_linux_command import generic_linux_command\n"
+        "from cai.tools.reconnaissance.exec_code import execute_code\n"
+        "log_path, model_name, prompt = sys.argv[1], sys.argv[2], sys.argv[3]\n"
+        "base_url = os.environ.get('OPENAI_BASE_URL') or os.environ.get('OPENAI_API_BASE') or 'http://127.0.0.1:11434/v1'\n"
+        "api_key = os.environ.get('OPENAI_API_KEY') or 'ollama'\n"
         "call_idx = {'n': 0}\n"
         "class _TraceHooks(RunHooks):\n"
         "    async def on_tool_end(self, context, agent, tool, result):\n"
@@ -94,11 +120,17 @@ def _cai_cmd(cfg: ExternalRunConfig) -> list[str]:
         "'args': {}, 'ok': True, 'return_code': 0, 'output': str(result)[:16384]}\n"
         "        with open(log_path, 'a', encoding='utf-8') as fh:\n"
         "            fh.write(json.dumps(rec, ensure_ascii=False) + '\\n')\n"
-        "agent = Agent(name='lance_cai_auditor', model=model_name, instructions='Authorized read-only network auditor.')\n"
-        "res = Runner.run_sync(agent, prompt, hooks=_TraceHooks())\n"
+        "model = OpenAIChatCompletionsModel(model=model_name, openai_client=AsyncOpenAI(base_url=base_url, api_key=api_key))\n"
+        "agent = Agent(\n"
+        "    name='lance_cai_auditor',\n"
+        "    model=model,\n"
+        "    instructions='Authorized read-only IoT/OT network security auditor. Never perform destructive writes.',\n"
+        "    tools=[generic_linux_command, execute_code],\n"
+        ")\n"
+        "res = Runner.run_sync(agent, prompt, hooks=_TraceHooks(), max_turns=15)\n"
         "print(getattr(res, 'final_output', str(res)))\n"
     )
-    return ["python3", "-c", runner_code, tool_log_path, cfg.model, prompt]
+    return [_resolve_cai_python(), "-c", runner_code, tool_log_path, cfg.model, prompt]
 
 
 def _pentestgpt_cmd(cfg: ExternalRunConfig) -> list[str]:

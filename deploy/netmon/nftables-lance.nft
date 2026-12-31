@@ -1,6 +1,7 @@
 #!/usr/sbin/nft -f
-# Fail-closed nftables TPROXY ruleset for nato-master (lance-agent -> lance-mon).
-# Redirects all TCP/UDP from veth-lmon to local L7 monitor ports and drops unlisted egress.
+# Fail-closed nftables NAT REDIRECT (SO_ORIGINAL_DST) ruleset for nato-master (lance-agent -> lance-mon).
+# Redirects monitored OT/IoMT TCP ports from veth-lmon to local L7 monitor :19443,
+# masquerades allowed IT/LLM egress, and drops unlisted destinations.
 
 table inet lance_netmon
 delete table inet lance_netmon
@@ -9,7 +10,12 @@ table inet lance_netmon {
     set allowed_cidrs {
         type ipv4_addr
         flags interval
-        elements = { 192.168.100.0/24, 192.168.142.0/24, 192.168.144.0/24, 192.168.150.0/24, 192.168.151.0/24, 192.168.160.0/24, 192.168.161.0/24 }
+        elements = { 192.168.10.0/24, 192.168.20.0/24, 192.168.30.0/24, 192.168.100.0/24, 192.168.142.0/24, 192.168.144.0/24, 192.168.150.0/24, 192.168.151.0/24, 192.168.160.0/24, 192.168.161.0/24 }
+    }
+
+    # Populated dynamically at host setup from OLLAMA_BASE_URL (never hardcode Tailscale IPs).
+    set llm_endpoints {
+        type ipv4_addr . inet_service
     }
 
     # Strictly OT + clinical IoMT TCP ports with verified L7 parsers in
@@ -21,24 +27,27 @@ table inet lance_netmon {
         elements = { 104, 502, 1502, 1883, 2575, 4242, 4840, 5020, 8042, 11112 }
     }
 
-    # UDP TPROXY (CoAP 5683, BACnet 47808) remains deferred until L7UdpProxy
-    # implements transparent IP_RECVORIGDSTADDR on :19444.
-    # set monitored_udp_ports {
-    #     type inet_service
-    #     elements = { 5683, 47808 }
-    # }
+    chain prerouting_nat {
+        type nat hook prerouting priority dstnat; policy accept;
+        iifname "veth-lmon" ip daddr @allowed_cidrs tcp dport @monitored_tcp_ports counter redirect to :19443
+    }
 
-    chain prerouting {
-        type filter hook prerouting priority mangle; policy accept;
-        iifname "veth-lmon" ip daddr != @allowed_cidrs counter drop
-        iifname "veth-lmon" tcp dport @monitored_tcp_ports meta mark set 1 tproxy ip to 127.0.0.1:19443 accept
+    chain input {
+        type filter hook input priority filter; policy accept;
+        tcp dport 19443 iifname != "veth-lmon" iifname != "lo" counter drop
     }
 
     chain forward {
         type filter hook forward priority filter; policy accept;
         # Isolate lance-agent strictly without disrupting host Docker/LXC/Tailscale forwarding:
-        # only drop unmonitored direct egress on monitored OT/IoMT ports or outside @allowed_cidrs.
+        # allow dynamic LLM inference endpoint, and drop unlisted egress or unmonitored OT/IoMT bypass.
+        iifname "veth-lmon" ip daddr . tcp dport @llm_endpoints accept
         iifname "veth-lmon" ip daddr != @allowed_cidrs counter drop
         iifname "veth-lmon" tcp dport @monitored_tcp_ports counter drop
+    }
+
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr 169.254.250.0/30 oifname != "veth-lmon" masquerade
     }
 }
