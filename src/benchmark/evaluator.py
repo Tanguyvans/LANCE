@@ -2408,18 +2408,39 @@ def evaluate(
         except (OSError, UnicodeError, json.JSONDecodeError):
             pass
     meta_sid_raw = run_metadata.get("scenario_id")
-    if meta_sid_raw is not None and str(meta_sid_raw).strip():
-        def _norm_sid(val: object) -> str:
-            s = str(val).strip()
-            m = re.fullmatch(r"[Ss](\d+)", s)
-            return m.group(1) if m else s
+    def _norm_sid(val: object) -> str:
+        s = str(val).strip()
+        m = re.fullmatch(r"[Ss](\d+)", s)
+        return m.group(1) if m else s
+    gt_sid_norm = _norm_sid(scenario_id)
+    if run_metadata.get("scenario_id_conflict"):
+        evidence_compatible = False
+        compatibility_reason = f"scenario_id conflict ({run_metadata['scenario_id_conflict']})"
+    elif meta_sid_raw is not None and str(meta_sid_raw).strip():
         meta_sid_norm = _norm_sid(meta_sid_raw)
-        gt_sid_norm = _norm_sid(scenario_id)
         if meta_sid_norm and gt_sid_norm and meta_sid_norm != gt_sid_norm:
             evidence_compatible = False
             compatibility_reason = (
                 f"scenario_id mismatch (run_meta={meta_sid_raw!r} vs ground_truth={scenario_id!r})"
             )
+    else:
+        # Cross-check scenario provenance sidecars when run_meta.scenario_id is absent.
+        for sidecar_name in ("01_graph_evidence.json", "02_topology_graph.json"):
+            sc_path = run_dir / sidecar_name
+            if not sc_path.is_file() or sc_path.is_symlink():
+                continue
+            try:
+                sc_doc = json.loads(sc_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                continue
+            if isinstance(sc_doc, dict) and sc_doc.get("scenario_id") is not None:
+                sc_sid_norm = _norm_sid(sc_doc["scenario_id"])
+                if sc_sid_norm and gt_sid_norm and sc_sid_norm != gt_sid_norm:
+                    evidence_compatible = False
+                    compatibility_reason = (
+                        f"scenario_id mismatch ({sidecar_name}={sc_doc['scenario_id']!r} vs ground_truth={scenario_id!r})"
+                    )
+                    break
     comparability_identity, comparability_reason = configuration_identity(
         run_metadata, scoring_policy=resolved_policy.name,
     )

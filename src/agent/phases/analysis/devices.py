@@ -157,6 +157,10 @@ def build_device_prompt(
     )
     if not context.profile.routed_tools:
         scan_for_prompt = bound_scan_evidence(scan_for_prompt)
+    # Apply uniform prompt-boundary sanitization so untrusted rules-generated scan
+    # observations cannot carry raw indirect prompt injections into model prompts.
+    from src.agent.core.circuit_breaker import sanitize_tool_result
+    scan_for_prompt = sanitize_tool_result(scan_for_prompt)
 
     variables = {**context.variables}
     if device.get("public_context"):

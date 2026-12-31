@@ -66,11 +66,80 @@ def configuration_identity(
     values = dict(metadata)
     policy_fields = ()
     if "policy_schema_version" in values:
+        schema_ver = values["policy_schema_version"]
+        if type(schema_ver) is int and schema_ver == 2:
+            # Baseline & scenario-level comparability schema (v2): supports both
+            # deterministic baselines (provider=None) and LLM baselines with explicit
+            # arm-specific validation so exported run_meta.json aggregates cleanly.
+            if scoring_policy is not None:
+                values["scoring_policy"] = scoring_policy
+            v2_required = (
+                "policy_schema_version",
+                "decision_policy",
+                "metric_contract_version",
+                "evidence_contract_version",
+                "scoring_policy",
+            )
+            missing_v2 = [key for key in v2_required if key not in values]
+            if missing_v2:
+                return None, "policy v2 metadata missing: " + ", ".join(missing_v2)
+            v2_policies = {
+                "rules",
+                "llm",
+                "hybrid",
+                "external_baseline_nmap_nuclei",
+                "external_baseline_nmap_nse",
+                "external_baseline_react",
+                "external_baseline_cai",
+                "external_baseline_pentestgpt",
+            }
+            policy_val = values["decision_policy"]
+            if not isinstance(policy_val, str) or policy_val not in v2_policies:
+                return None, "unsupported decision policy"
+            if values["metric_contract_version"] != METRIC_CONTRACT_VERSION:
+                return None, "metric contract is legacy or incompatible"
+            if values["evidence_contract_version"] != EVIDENCE_CONTRACT_VERSION:
+                return None, "evidence contract is legacy or incompatible"
+            if not isinstance(values["scoring_policy"], str) or not values["scoring_policy"].strip():
+                return None, "scoring_policy is missing or empty"
+            det_policies = {"rules", "external_baseline_nmap_nuclei", "external_baseline_nmap_nse"}
+            if policy_val in det_policies:
+                if values.get("provider") is not None:
+                    return None, f"{policy_val} must have null provider"
+                if policy_val == "rules" and values.get("model") is not None:
+                    return None, "rules policy must have null provider and model"
+            else:
+                for req_k in ("provider", "model"):
+                    if not isinstance(values.get(req_k), str) or not str(values.get(req_k)).strip():
+                        return None, f"{req_k} is missing or empty"
+            v2_optional = (
+                "provider",
+                "model",
+                "baseline_pacing_profile",
+                "baseline_tool_versions",
+                "external_agent",
+                "external_agent_version",
+                "netmon_mode",
+                "hybrid_routing",
+                "recursive_p3",
+                "audit_mode",
+                "max_duration_s",
+                "max_tool_calls",
+                "execution_ledger_version",
+            )
+            try:
+                identity = {key: _canonical(values[key]) for key in v2_required}
+                for key in v2_optional:
+                    if key in values:
+                        identity[key] = _canonical(values[key])
+            except (TypeError, ValueError) as exc:
+                return None, f"configuration metadata is invalid: {exc}"
+            return identity, None
         policy_fields = POLICY_FIELDS
         missing = [key for key in policy_fields if key not in values]
         if missing:
             return None, "policy metadata missing: " + ", ".join(missing)
-        if type(values["policy_schema_version"]) is not int or values["policy_schema_version"] != 1:
+        if type(schema_ver) is not int or schema_ver != 1:
             return None, "unsupported policy schema"
         if not isinstance(values["decision_policy"], str) or values["decision_policy"] not in {
             "rules",

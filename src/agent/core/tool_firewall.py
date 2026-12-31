@@ -25,11 +25,14 @@ from urllib.parse import unquote, urlparse
 from src.agent.network_scope import env_allowed_cidr
 from src.agent.phases.intrusion.scope import _intrusion_scope_violation
 from src.agent.core.evidence_ceiling import (
+    EvidenceTier,
     OT_WRITE_TOOLS as _CEILING_OT_WRITE_TOOLS,
     POLICY_VERSION as _EVIDENCE_CEILING_POLICY_VERSION,
     check_ceiling_violation,
     decode_payload_bytes as _shared_decode_payload_bytes,
+    resolve_http_method,
     resolve_http_method as _resolve_http_method,
+    tool_action_tier,
 )
 from src.agent.phases.recon.profiler import IOMT_CLINICAL, IOT_CONSTRAINED, OT_PLC_FIELD, UNKNOWN_HOST
 
@@ -288,7 +291,13 @@ def _is_http_write_allowlisted(
         except ValueError:
             url_port = None
     is_iomt_path = bool(url and _IOMT_HTTP_PATH_RE.search(unquote(url)))
-    keys = ("iomt_write_allowlist",) if is_iomt_path else ("http_write_allowlist", "ot_write_allowlist", "iomt_write_allowlist")
+    profiles_map = ctx.get("host_profiles") if isinstance(ctx.get("host_profiles"), dict) else {}
+    target_prof = profiles_map.get(target_ip) if isinstance(profiles_map, dict) else None
+    is_iomt_host = isinstance(target_prof, dict) and str(target_prof.get("device_class") or "").upper() == IOMT_CLINICAL
+    # Strict domain separation: clinical hosts/paths only check iomt_write_allowlist;
+    # non-clinical HTTP writes only check http_write_allowlist (never ot_write_allowlist).
+    keys = ("iomt_write_allowlist",) if (is_iomt_path or is_iomt_host) else ("http_write_allowlist",)
+    eff_method = resolve_http_method("http_request", kwargs)
     for key in keys:
         for entry in ctx.get(key) or []:
             if not isinstance(entry, dict):
@@ -307,6 +316,15 @@ def _is_http_write_allowlisted(
                 if entry_port in (_MODBUS_PORTS | {47808, 4840, 2404, 102}) and url_port != entry_port:
                     continue
                 if url_port is not None and url_port != entry_port:
+                    continue
+            allowed_op = entry.get("method") or entry.get("operation")
+            if allowed_op is not None:
+                allowed_ops = (
+                    {str(x).strip().upper() for x in allowed_op if str(x).strip()}
+                    if isinstance(allowed_op, (list, tuple, set))
+                    else {str(allowed_op).strip().upper()}
+                )
+                if eff_method not in allowed_ops:
                     continue
             return True
     return False
@@ -626,14 +644,21 @@ def _is_iomt_write_allowlisted(
     port: int | None,
 ) -> bool:
     """Clinical/IoMT allowlist — strictly isolated from industrial ot_write_allowlist."""
+    if not target_ip:
+        return False
     allowlist = (getattr(run, "context", None) or {}).get("iomt_write_allowlist") or []
     for entry in allowlist:
         if not isinstance(entry, dict):
             continue
-        if entry.get("ip") and entry.get("ip") != target_ip:
+        entry_ip = str(entry.get("ip") or entry.get("host") or "").strip()
+        if not entry_ip or entry_ip != target_ip:
             continue
-        if entry.get("port") is not None and (port is None or int(entry["port"]) != int(port)):
-            continue
+        if entry.get("port") is not None:
+            try:
+                if port is None or int(entry["port"]) != int(port):
+                    continue
+            except (TypeError, ValueError):
+                continue
         return True
     return False
 
@@ -996,7 +1021,12 @@ def _check_evidence_ceiling_policy(
         strict_unprofiled = bool(isinstance(ctx, dict) and ctx.get("strict_unprofiled_ceiling"))
         audit_mode = (_os.environ.get("LANCE_MODE") or "").strip().lower() == "audit"
         always_guarded_e4 = tool_lower in _CEILING_OT_WRITE_TOOLS or tool_lower == "sqlmap"
-        if str(phase or "").strip() == "2" or not (strict_unprofiled or audit_mode or always_guarded_e4):
+        if str(phase or "").strip() == "2":
+            # In pre-profile Phase 2, only read-only discovery/config tools bypass
+            # missing host profiles; any E4/mutating operation still hits UNKNOWN_HOST ceiling.
+            if tool_action_tier(name, kwargs) <= EvidenceTier.E2_CONFIG_PROTOCOL:
+                return None
+        elif not (strict_unprofiled or audit_mode or always_guarded_e4):
             return None
     profiles_map = profiles if isinstance(profiles, dict) else {}
     _ot_default_ports = {"modbus_write": 502, "bacnet_write": 47808, "opcua_write": 4840}
@@ -1302,23 +1332,35 @@ def evaluate_tool_firewall(
     import os
     target_nets = _extract_target_networks(kwargs)
     target_ips: list[str] = [str(net.network_address) for net in target_nets if net.prefixlen == 32]
-    # Expand non-/32 CIDRs overlapping profiled hosts so host-class & O1 ceilings still apply.
+    # Expand non-/32 CIDRs overlapping profiled hosts AND retain an unprofiled CIDR
+    # representative when any member of the CIDR lacks a profile so UNKNOWN_HOST
+    # ceilings and fragile-host checks still enforce fail-closed across the whole subnet.
     ctx = getattr(run, "context", None)
     profiles = ctx.get("host_profiles") if isinstance(ctx, dict) else None
-    if isinstance(profiles, dict) and profiles:
-        non_host_nets = [net for net in target_nets if net.prefixlen < 32]
-        if non_host_nets:
-            seen_ips = set(target_ips)
+    non_host_nets = [net for net in target_nets if net.prefixlen < 32]
+    if non_host_nets:
+        seen_ips = set(target_ips)
+        profiled_by_net: dict[Any, int] = {n: 0 for n in non_host_nets}
+        if isinstance(profiles, dict) and profiles:
             for raw_ip in profiles:
                 try:
                     addr = ipaddress.ip_address(str(raw_ip).strip())
                 except ValueError:
                     continue
-                if isinstance(addr, ipaddress.IPv4Address) and any(addr in n for n in non_host_nets):
-                    ip_s = str(addr)
-                    if ip_s not in seen_ips:
-                        seen_ips.add(ip_s)
-                        target_ips.append(ip_s)
+                if isinstance(addr, ipaddress.IPv4Address):
+                    for n in non_host_nets:
+                        if addr in n:
+                            profiled_by_net[n] += 1
+                            ip_s = str(addr)
+                            if ip_s not in seen_ips:
+                                seen_ips.add(ip_s)
+                                target_ips.append(ip_s)
+        for n in non_host_nets:
+            if profiled_by_net[n] < n.num_addresses:
+                sentinel_ip = str(n.network_address)
+                if sentinel_ip not in seen_ips and (not isinstance(profiles, dict) or sentinel_ip not in profiles):
+                    seen_ips.add(sentinel_ip)
+                    target_ips.append(sentinel_ip)
 
     # 0. Executable signed RoE guard ALWAYS runs (cannot be disabled by ablation flags)
     roe_refusal = _check_roe_guard(run, name, target_nets)

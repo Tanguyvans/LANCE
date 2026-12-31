@@ -13,6 +13,7 @@ def build_baseline_phase3_status(
     *,
     hosts_analyzed: int,
     source: str,
+    hosts_total: int | None = None,
     devices_failed: Sequence[Any] | None = None,
     scanner_errors: Sequence[str] | None = None,
     executed: bool = True,
@@ -20,19 +21,21 @@ def build_baseline_phase3_status(
     """Build a strict-v3 compliant ``03_phase3_status.json`` payload for baseline runners.
 
     ``evaluator.py`` requires ``devices_failed`` and ``scanner_errors`` to be lists,
-    and forbids ``status == "completed"`` when ``scanner_errors`` is non-empty or
-    when no host analysis actually ran.
+    and forbids ``status == "completed"`` when ``scanner_errors`` is non-empty, when
+    no host analysis actually ran, or when ``hosts_analyzed < hosts_total`` (incomplete
+    P_0 host coverage).
     """
     failed_list = list(devices_failed or [])
     errors_list = [str(e) for e in (scanner_errors or []) if str(e).strip()]
     analyzed = max(int(hosts_analyzed), 0)
-    total = analyzed + len(failed_list)
+    min_total = analyzed + len(failed_list)
+    total = max(int(hosts_total), min_total) if hosts_total is not None else min_total
 
     if not executed or errors_list:
         status = "failed"
     elif total == 0:
         status = "no_targets"
-    elif failed_list:
+    elif failed_list or analyzed < total:
         status = "partial"
     else:
         status = "completed"

@@ -284,17 +284,20 @@ def export_nmap_nuclei_run(
     baseline_model = "nmap+nuclei" if nuclei_present else "nmap+nse"
     baseline_policy = "external_baseline_nmap_nuclei" if nuclei_present else "external_baseline_nmap_nse"
     existing_meta.update({
+        "policy_schema_version": 2,
         "pipeline_version": PIPELINE_VERSION,
         "metric_contract_version": METRIC_CONTRACT_VERSION,
         "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
         "provider": None,
         "model": baseline_model,
         "decision_policy": baseline_policy,
-        "scenario_id": scenario_id if scenario_id is not None else existing_meta.get("scenario_id"),
+        "scenario_id": existing_meta.get("scenario_id") if existing_meta.get("scenario_id") is not None else scenario_id,
         "total_tokens": 0,
         "duration_s": duration_s,
     })
     if baseline_tool_versions:
         existing_meta["baseline_tool_versions"] = baseline_tool_versions
+        if baseline_tool_versions.get("pacing_profile"):
+            existing_meta["baseline_pacing_profile"] = str(baseline_tool_versions["pacing_profile"])
     meta_path.write_text(json.dumps(existing_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"run_dir": str(root), "findings": len(vulns), "confirmed": confirmed_count}

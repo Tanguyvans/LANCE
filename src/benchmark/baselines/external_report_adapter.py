@@ -276,8 +276,14 @@ def export_external_agent_run(
                 existing_meta = loaded_meta
         except (OSError, ValueError):
             existing_meta = {}
+    controller_sid = existing_meta.get("scenario_id")
+    scenario_id_conflict: str | None = None
+    if controller_sid is not None and scenario_id is not None and str(controller_sid).strip() != str(scenario_id).strip():
+        scenario_id_conflict = f"controller={controller_sid!r} != adapter={scenario_id!r}"
+    effective_sid = controller_sid if controller_sid is not None else scenario_id
     meta = {
         **existing_meta,
+        "policy_schema_version": 2,
         "pipeline_version": PIPELINE_VERSION,
         "metric_contract_version": METRIC_CONTRACT_VERSION,
         "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
@@ -295,7 +301,8 @@ def export_external_agent_run(
         ),
         "native_finding_count": len(raw_findings),
         "grounded_confirmed_count": confirmed,
-        "scenario_id": scenario_id if scenario_id is not None else existing_meta.get("scenario_id"),
+        "scenario_id": effective_sid,
+        **({"scenario_id_conflict": scenario_id_conflict} if scenario_id_conflict else {}),
         "provider": provider,
         "model": model,
         "total_tokens": total_tokens,

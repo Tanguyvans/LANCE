@@ -500,7 +500,9 @@ class AnalysisPhase:
             for finding in scoped["findings"]
             if isinstance(finding, dict)
         ) or "No automated findings in scope."
-        scan_json = json.dumps(scoped["scan_results"], ensure_ascii=False)
+        from src.agent.core.circuit_breaker import sanitize_tool_result
+        sanitized_block_scan = sanitize_tool_result(scoped["scan_results"])
+        scan_json = json.dumps(sanitized_block_scan, ensure_ascii=False)
         if len(scan_json) > 12000:
             scan_json = scan_json[:12000] + '\n[truncated: see 03_scans/{}.json]'.format(device_id)
         block_services = ", ".join(

@@ -526,6 +526,64 @@ def analyze_o3_campaign(
                 "hybrid_vs_rules": paired_t_contrast(sh_r, sr, null_bound=0.0, direction="greater", alpha=alpha, bootstrap_draws=min(bootstrap_draws, 5000), seed=seed + 21),
             }
 
+    # --- Protocol-exact v1 estimands (protocol.md Section 4) ---
+    # Disclosed alongside the historical frozen-script estimands so reviewers see
+    # BOTH (a) frozen token-difference/L2-L3 estimands and (b) protocol.md exact
+    # paired log-token ratio on P_+ and complex tiers {L2, L3, L4}.
+    log_h3c_sids: list[str] = []
+    log_h3c_excluded: list[str] = []
+    log_h_vals: list[float] = []
+    log_f_vals: list[float] = []
+    for sid in p_pos:
+        sa = _arm_scenario_summary(sid, "hybrid")
+        sb = _arm_scenario_summary(sid, "full")
+        if sa is None or sb is None:
+            continue
+        ta, tb = sa.get("tokens"), sb.get("tokens")
+        if isinstance(ta, (int, float)) and isinstance(tb, (int, float)) and ta > 0 and tb > 0:
+            log_h3c_sids.append(sid)
+            log_h_vals.append(math.log(float(ta)))
+            log_f_vals.append(math.log(float(tb)))
+        else:
+            log_h3c_excluded.append(sid)
+    h3c_log_ratio_p_pos = paired_t_contrast(
+        log_h_vals,
+        log_f_vals,
+        null_bound=math.log(0.5),
+        direction="less",
+        alpha=alpha,
+        bootstrap_draws=bootstrap_draws,
+        seed=seed + 30,
+    )
+    geom_ratio = (
+        round(math.exp(h3c_log_ratio_p_pos["mean_diff"]), 6)
+        if isinstance(h3c_log_ratio_p_pos.get("mean_diff"), (int, float))
+        else None
+    )
+    geom_reduction = round(1.0 - geom_ratio, 6) if geom_ratio is not None else None
+    proto_complex_tiers = frozenset({"L2", "L3", "L4"})
+    proto_complex_pos = [sid for sid in p_pos if scenario_meta[sid]["tier"] in proto_complex_tiers]
+    proto_hr_sids, proto_h_c, proto_r_c = _paired_vectors(proto_complex_pos, "hybrid", "rules", "itt_vf1")
+    proto_h3a_l2_l4 = paired_t_contrast(
+        proto_h_c,
+        proto_r_c,
+        null_bound=0.0,
+        direction="greater",
+        alpha=alpha,
+        bootstrap_draws=bootstrap_draws,
+        seed=seed + 31,
+    )
+    proto_gate1 = bool(h3b["passed"] and h3c_log_ratio_p_pos["passed"])
+    proto_gate2 = bool(proto_gate1 and proto_h3a_l2_l4["passed"])
+    proto_gate3 = bool(proto_gate2 and h3b_sup["passed"])
+    proto_holm = {"h3d1_rejected": False, "h3d2_rejected": False}
+    if proto_gate3 and p1 is not None and p2 is not None:
+        ordered_p = sorted([("h3d1", p1), ("h3d2", p2)], key=lambda x: x[1])
+        if ordered_p[0][1] < alpha / 2.0:
+            proto_holm[f"{ordered_p[0][0]}_rejected"] = True
+            if ordered_p[1][1] < alpha:
+                proto_holm[f"{ordered_p[1][0]}_rejected"] = True
+
     return {
         "schema_version": 1,
         "primary_model": primary_model,
@@ -535,12 +593,38 @@ def analyze_o3_campaign(
             "p_pos_count": len(p_pos),
             "p_zero_count": len(p_zero),
             "complex_pos_count": len(complex_pos),
+            "protocol_complex_l2_l4_pos_count": len(proto_complex_pos),
         },
         "gatekeeping": {
             "gate1_h3b_and_h3c_passed": gate1_passed,
             "gate2_h3a_complex_passed": gate2_passed,
             "gate3_h3b_superiority_passed": gate3_passed,
             "gate4_holm": holm,
+        },
+        "protocol_v1_estimands": {
+            "version": "protocol-v1-aligned",
+            "estimand_alignment": (
+                "Implements protocol.md Section 4 verbatim: H3c paired log-token ratio "
+                "ln(T_H / T_F) < ln(0.5) strictly on P_+, and Gate 2 complex tiers {L2, L3, L4}."
+            ),
+            "gatekeeping": {
+                "gate1_h3b_and_h3c_log_ratio_passed": proto_gate1,
+                "gate2_h3a_complex_l2_l4_passed": proto_gate2,
+                "gate3_h3b_superiority_passed": proto_gate3,
+                "gate4_holm": proto_holm,
+            },
+            "h3c_log_token_ratio_p_pos": {
+                **h3c_log_ratio_p_pos,
+                "geometric_token_ratio": geom_ratio,
+                "geometric_token_reduction": geom_reduction,
+                "scenarios": log_h3c_sids,
+                "excluded_nonpositive_or_missing": log_h3c_excluded,
+            },
+            "h3a_complex_l2_l4": {
+                **proto_h3a_l2_l4,
+                "tiers": sorted(proto_complex_tiers),
+                "scenarios": proto_hr_sids,
+            },
         },
         "hypotheses": {
             "h3b_non_inferiority": {**h3b, "raw_vf1_sensitivity": h3b_raw, "margin_sensitivity": h3b_sens, "scenarios": hf_sids},

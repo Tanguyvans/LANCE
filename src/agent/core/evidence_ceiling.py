@@ -149,6 +149,54 @@ def host_max_allowed_tier(host_profile: Mapping[str, Any] | None) -> EvidenceTie
     return MAX_ALLOWED_TIER_BY_DEVICE_CLASS.get(device_class, EvidenceTier.E3_NON_DESTRUCTIVE_STATE)
 
 
+_SSH_MUTATE_CMD_RE = re.compile(
+    r"(?:>>?|\b(?:rm|mv|cp|dd|mkfs|chmod|chown|kill|pkill|killall|reboot|shutdown|poweroff|"
+    r"systemctl\s+(?:stop|restart|disable|mask)|service\s+\S+\s+(?:stop|restart)|"
+    r"iptables|nft|tee|sed\s+-i|truncate|useradd|usermod|passwd)\b)",
+    re.IGNORECASE,
+)
+_RAW_HTTP_READ_RE = re.compile(r"^\s*(GET|HEAD|OPTIONS)\s+\S+\s+HTTP/", re.IGNORECASE | re.MULTILINE)
+
+
+def _is_positive_readonly_raw_payload(tool: str, args: Mapping[str, Any]) -> bool:
+    """Return True iff raw TCP/UDP send carries an empty/banner probe or recognized read-only frame."""
+    raw_bytes, raw_text = decode_payload_bytes(args)
+    if not raw_bytes and not raw_text:
+        return True
+    probe_txt = raw_text or (raw_bytes.decode("latin-1", errors="ignore") if raw_bytes else "")
+    if _RAW_HTTP_MUTATE_RE.search(probe_txt):
+        return False
+    if _RAW_HTTP_READ_RE.search(probe_txt):
+        return True
+    try:
+        port = int(args.get("port")) if args.get("port") is not None else None
+    except (TypeError, ValueError):
+        port = None
+    if tool == "udp_send":
+        if is_read_only_coap_get(tool, args):
+            return True
+        # SNMP GET/GETNEXT/GETBULK (port 161, ASN.1 SEQUENCE 0x30 with PDU A0/A1/A5, not A3 SetRequest)
+        if port == 161 and raw_bytes and raw_bytes[0] == 0x30 and b"\xa3" not in raw_bytes:
+            return True
+        # BACnet Who-Is / ReadProperty (port 47808, BVLC 0x81)
+        if port == 47808 and raw_bytes and len(raw_bytes) >= 6 and raw_bytes[0] == 0x81:
+            return True
+        return False
+    if tool == "tcp_send":
+        # Modbus TCP read-only FCs (1, 2, 3, 4, 43) on port 502/1502/5020
+        if port in {502, 1502, 5020} and raw_bytes and len(raw_bytes) >= 8:
+            proto_id = int.from_bytes(raw_bytes[2:4], "big")
+            fc = raw_bytes[7]
+            if proto_id == 0 and fc in {1, 2, 3, 4, 43}:
+                return True
+            return False
+        # Plain short banner/ping strings (e.g. HELP, INFO, VERSION, CRLF) without mutating verbs
+        if probe_txt and len(probe_txt) <= 64 and re.fullmatch(r"(?i)\s*(?:HELP|INFO|VERSION|STATUS|PING|QUIT|EXIT|\r?\n)+\s*", probe_txt):
+            return True
+        return False
+    return False
+
+
 def tool_action_tier(
     tool_name: str,
     args: Mapping[str, Any] | None = None,
@@ -167,16 +215,23 @@ def tool_action_tier(
     if tool in ACTIVE_EXPLOIT_TOOLS:
         if has_differential_pass or tool in OT_WRITE_TOOLS or tool == "sqlmap" or tool in _HTTP_TOOL_IMPLIED_METHOD:
             return EvidenceTier.E4_DIFFERENTIAL_POE
-        if tool in {"http_request", "mtls_request"} and isinstance(args, Mapping):
+        if tool in {"http_request", "mtls_request"}:
+            if not isinstance(args, Mapping):
+                return EvidenceTier.E4_DIFFERENTIAL_POE
             method = resolve_http_method(tool, args)
             if method not in _HTTP_READ_ONLY_METHODS:
                 return EvidenceTier.E4_DIFFERENTIAL_POE
-        if tool == "tcp_send" and isinstance(args, Mapping):
-            raw_bytes, raw_text = decode_payload_bytes(args)
-            probe_txt = raw_text or (raw_bytes.decode("latin-1", errors="ignore") if raw_bytes else "")
-            if probe_txt and _RAW_HTTP_MUTATE_RE.search(probe_txt):
+            return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+        if tool in {"tcp_send", "udp_send"}:
+            if isinstance(args, Mapping) and _is_positive_readonly_raw_payload(tool, args):
+                return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+            return EvidenceTier.E4_DIFFERENTIAL_POE
+        if tool == "ssh_exec":
+            cmd_str = str(args.get("command") or "") if isinstance(args, Mapping) else ""
+            if cmd_str and _SSH_MUTATE_CMD_RE.search(cmd_str):
                 return EvidenceTier.E4_DIFFERENTIAL_POE
-        return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+            return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
+        return EvidenceTier.E4_DIFFERENTIAL_POE
     if tool in STATE_READ_TOOLS:
         return EvidenceTier.E3_NON_DESTRUCTIVE_STATE
     if tool in CONFIG_TOOLS:

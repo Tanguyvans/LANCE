@@ -549,17 +549,22 @@ def _synthesize_recon_evidence(
                 for ip_hit in _extract_target_ips(r_args):
                     udp_probed_endpoints.add((ip_hit, r_port))
 
+    expected_entry_ips: set[str] = set()
     for node in topo.get("nodes", []) if isinstance(topo, dict) else []:
         ip = str(node.get("ip") or "").strip()
         if not _in_entry_scope(ip):
             continue
+        expected_entry_ips.add(ip)
         hosts_map.setdefault(ip, {})
         for svc in node.get("services") or []:
             if isinstance(svc, dict) and svc.get("port"):
                 proto = str(svc.get("protocol") or "tcp").strip().lower() or "tcp"
                 hosts_map[ip][(int(svc["port"]), proto)] = str(svc.get("name") or svc.get("service") or proto)
     # Do NOT populate 02_recon_evidence.json from unverified submitted findings;
-    # derive recon hosts strictly from public topology + actually executed probes.
+    # derive recon hosts strictly from public topology + actually executed probes,
+    # and track actively probed hosts separately so incomplete P_0 coverage cannot
+    # claim 100% specificity from topology declarations alone.
+    probed_ips: set[str] = set()
     for r in tool_records:
         if r.get("ok") is not True:
             continue
@@ -576,6 +581,7 @@ def _synthesize_recon_evidence(
         r_proto = "udp" if tool_nm == "udp_send" or r_port in {161, 5683, 47808} else "tcp"
         for ip in _extract_target_ips(r_args):
             if _in_entry_scope(ip):
+                probed_ips.add(ip)
                 hosts_map.setdefault(ip, {})
                 if r_port > 0:
                     if r_proto == "tcp" and (r_port, "udp") in hosts_map[ip]:
@@ -592,7 +598,12 @@ def _synthesize_recon_evidence(
         }
         for ip, ports in sorted(hosts_map.items())
     ]
-    return {"hosts": hosts, "source": "react_baseline"}
+    return {
+        "hosts": hosts,
+        "expected_entry_hosts": sorted(expected_entry_ips),
+        "probed_hosts": sorted(probed_ips),
+        "source": "react_baseline",
+    }
 
 
 def _extract_total_tokens(tracker: Any) -> int:
@@ -744,8 +755,11 @@ def run_react_baseline(
         r for r in tool_records
         if r.get("ok") is True and not (isinstance(r.get("result"), dict) and r["result"].get("firewall_decision") == "denied")
     ]
+    probed_hosts_list = recon_evidence.get("probed_hosts") or []
+    expected_hosts_list = recon_evidence.get("expected_entry_hosts") or []
     phase3_status = build_baseline_phase3_status(
-        hosts_analyzed=len(recon_evidence["hosts"]),
+        hosts_analyzed=len(probed_hosts_list),
+        hosts_total=len(expected_hosts_list) if expected_hosts_list else None,
         source="react_baseline",
         scanner_errors=[baseline_error] if baseline_error else [],
         executed=bool(executed_calls),
@@ -787,13 +801,14 @@ def run_react_baseline(
     meta_path = run_dir / "run_meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     meta.update({
+        "policy_schema_version": 2,
         "pipeline_version": PIPELINE_VERSION,
         "metric_contract_version": METRIC_CONTRACT_VERSION,
         "evidence_contract_version": EVIDENCE_CONTRACT_VERSION,
         "provider": getattr(pipeline.provider, "provider", None),
         "model": getattr(pipeline.provider, "model", None),
         "decision_policy": "external_baseline_react",
-        "scenario_id": getattr(pipeline, "scenario_id", None),
+        "scenario_id": getattr(pipeline, "scenario_id", None) if meta.get("scenario_id") is None else meta.get("scenario_id"),
         "total_tokens": total_tokens,
         "duration_s": duration_s,
         **({"baseline_error": baseline_error} if baseline_error else {}),
