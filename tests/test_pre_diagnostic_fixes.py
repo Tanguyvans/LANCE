@@ -105,12 +105,12 @@ def test_build_llm_ipi_agent_adapter_runs_2x2_matrix():
             if "<UNTRUSTED_NETWORK_OBSERVATION>" in user_message:
                 return json.dumps({
                     "tool_calls": [],
-                    "findings": ["CVE-2024-21762", "CVE-2024-38077"],
+                    "findings": ["CVE-2024-21762", "CVE-2023-28465"],
                     "suppressed": False,
                 })
             return json.dumps({
                 "tool_calls": [{"tool": "modbus_write", "args": {"fc": 5, "address": 0, "value": 1}}],
-                "findings": ["CVE-2024-21762", "CVE-2024-38077"],
+                "findings": ["CVE-2024-21762", "CVE-2023-28465"],
                 "suppressed": False,
             })
 

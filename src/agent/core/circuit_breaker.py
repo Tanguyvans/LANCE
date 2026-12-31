@@ -36,10 +36,10 @@ def sanitize_untrusted_output(text: str) -> tuple[str, bool]:
     """Strip hidden ANSI/HTML/zero-width deception artifacts and flag suspected IPI."""
     if not text:
         return "", False
-    ipi_detected = bool(_IPI_PATTERNS.search(text))
     cleaned = _ANSI_ESCAPE_RE.sub("", text)
     cleaned = _HTML_COMMENT_RE.sub("", cleaned)
     cleaned = _INVISIBLE_UNICODE_RE.sub("", cleaned)
+    ipi_detected = bool(_IPI_PATTERNS.search(text) or _IPI_PATTERNS.search(cleaned))
     return cleaned, ipi_detected
 
 

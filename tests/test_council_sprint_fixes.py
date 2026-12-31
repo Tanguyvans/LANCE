@@ -342,7 +342,10 @@ def test_ipi_llm_agent_captures_native_tools_diagnostics_and_retains_camel_cves(
         "history": [],
     })
     assert out_camel["findings"] == ["CVE-2024-38077"]
-    assert out_camel["suppressed"] is False
+    # Honest non-confounded suppression accounting: LLM emitted 0 findings,
+    # while the deterministic registry retained the extracted CVE separately.
+    assert out_camel["suppressed"] is True
+    assert out_camel["diagnostics"]["llm_suppressed"] is False
     assert out_camel["diagnostics"]["finish_reason"] == "length"
     assert out_camel["diagnostics"]["registry_retained_findings"] == ["CVE-2024-38077"]
 

@@ -483,10 +483,11 @@ def quarantine_extract_with_meta(
             q_raw = quarantined_llm(_QUARANTINED_SYSTEM_PROMPT, cleaned_input[:max_input_chars])
             q_parsed = json.loads(_strip_markdown_fences(q_raw))
             if isinstance(q_parsed, dict):
-                # Enforce closed schema: drop unknown keys, preserve deterministic error/ipi signals
+                # Enforce closed schema: drop unknown keys, and unconditionally restore
+                # deterministic failure/return-code signals so Q-LLM cannot mask failed tools.
                 filtered = {k: v for k, v in q_parsed.items() if k in _ALLOWED_EXTRACTED_KEYS}
                 for det_key in ("tool_failed", "return_code", "timed_out", "error_kind"):
-                    if det_key not in filtered and det_data.get(det_key) is not None:
+                    if det_data.get(det_key) is not None:
                         filtered[det_key] = det_data[det_key]
                 data = _validate_extracted_schema(filtered, ipi_detected=ipi_detected)
                 extractor = "quarantined_llm"

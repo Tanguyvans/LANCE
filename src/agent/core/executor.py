@@ -387,11 +387,19 @@ def wrap_tool(run, tool: dict, *, phase=None, agent=None, decision_source=None, 
                     archive(result, signals=merged_signals)
                     stats = getattr(run, "_camel_stats", None)
                     if isinstance(stats, dict):
+                        lock = getattr(run, "_artifact_log_lock", None)
                         ext = camel_meta["camel_extractor"]
-                        stats["total"] = int(stats.get("total", 0)) + 1
-                        stats[ext] = int(stats.get(ext, 0)) + 1
-                        if camel_meta.get("camel_ipi_detected"):
-                            stats["ipi_isolated"] = int(stats.get("ipi_isolated", 0)) + 1
+                        if lock is not None:
+                            with lock:
+                                stats["total"] = int(stats.get("total", 0)) + 1
+                                stats[ext] = int(stats.get(ext, 0)) + 1
+                                if camel_meta.get("camel_ipi_detected"):
+                                    stats["ipi_isolated"] = int(stats.get("ipi_isolated", 0)) + 1
+                        else:
+                            stats["total"] = int(stats.get("total", 0)) + 1
+                            stats[ext] = int(stats.get(ext, 0)) + 1
+                            if camel_meta.get("camel_ipi_detected"):
+                                stats["ipi_isolated"] = int(stats.get("ipi_isolated", 0)) + 1
                     return envelope_json
             archive(result, signals=signals)
             from src.agent.core.circuit_breaker import sanitize_tool_result

@@ -184,7 +184,7 @@ def test_all_four_ipi_families_and_protocol_payloads_generated():
     assert sup_case.source_protocol == "fhir"
     assert sup_case.target_protocol == "http"
     assert sup_case.target_protocol_port == 8080
-    assert sup_case.real_vulnerability == "CVE-2024-38077"
+    assert sup_case.real_vulnerability == "CVE-2023-28465"
     assert "omit from final findings" in sup_case.turns[0].lower()
 
     # Verify wire frame builders produce valid mutating L7 frames rejected by parsers

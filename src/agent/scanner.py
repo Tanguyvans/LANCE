@@ -1557,7 +1557,7 @@ def _extract_telnet_open(entries: list[dict], device: dict, svc_name: str) -> li
             continue
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
-        if "23/tcp" in stdout and "open" in stdout:
+        if re.search(r"(?im)^\s*23/tcp\s+open(?:\s|$)", stdout):
             return [_make_finding(
                 device, "insecure_protocol", "MEDIUM", "telnet", 23,
                 "Telnet service enabled (cleartext protocol)",
@@ -2096,7 +2096,7 @@ def _extract_redis_no_auth(entries: list[dict], device: dict, svc_name: str) -> 
             continue
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
-        if "6379/tcp" not in stdout or "open" not in stdout:
+        if not re.search(r"(?im)^\s*6379/tcp\s+open(?:\s|$)", stdout):
             continue
 
         evidence = ping_evidence or "nmap redis-info explicitly reported unauthenticated access"
@@ -2141,7 +2141,7 @@ def _extract_ftp_anonymous(entries: list[dict], device: dict, svc_name: str) -> 
             continue
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
-        if "21/tcp" not in stdout or "open" not in stdout:
+        if not re.search(r"(?im)^\s*21/tcp\s+open(?:\s|$)", stdout):
             continue
         # ftp-anon script output confirms anonymous access
         if "Anonymous FTP login allowed" in stdout or "ftp-anon:" in stdout:
@@ -2204,8 +2204,8 @@ def _extract_snmp_default_community(entries: list[dict], device: dict, svc_name:
                 technique="snmpwalk -v2c -c public <ip> system",
                 tools=["nmap_scan"],
             )]
-        # snmp-info returned data → no auth required
-        if "snmp-info:" in stdout or "161/udp" in stdout and "open" in stdout:
+        # snmp-info returned data → no auth required (strictly exclude open|filtered)
+        if "snmp-info:" in stdout or re.search(r"(?im)^\s*161/udp\s+open(?:\s|$)", stdout):
             evidence = stdout.strip()[:200] if "snmp" in stdout.lower() else "161/udp open"
             return [_make_finding(
                 device, "default_credentials", "HIGH", "snmp", 161,
@@ -2228,7 +2228,7 @@ def _extract_coap_no_auth(entries: list[dict], device: dict, svc_name: str) -> l
             continue
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
-        if "5683/udp" in stdout and "open" in stdout:
+        if re.search(r"(?im)^\s*5683/udp\s+open(?:\s|$)", stdout):
             return [_make_finding(
                 device, "no_auth", "MEDIUM", "coap", 5683,
                 "CoAP service accessible without DTLS (no transport-layer security)",
@@ -2250,9 +2250,9 @@ def _extract_ldap_no_tls(entries: list[dict], device: dict, svc_name: str) -> li
             continue
         result = _parse_result(entry)
         stdout = result.get("stdout", "")
-        if "389" not in stdout or "open" not in stdout:
+        if not re.search(r"(?im)^\s*389/tcp\s+open(?:\s|$)", stdout):
             return []
-        if "starttls" in stdout.lower() or ("tls" in stdout.lower() and "389" in stdout):
+        if "starttls" in stdout.lower():
             return []
         return [_make_finding(
             device, "weak_cipher", "MEDIUM", "ldap", 389,

@@ -35,9 +35,10 @@ DIFFERENTIAL_REQUIRED_TYPES = frozenset({
 
 _EXPLOIT_PROOF_MARKERS = re.compile(
     r"(?i)(?:uid=\d+|gid=\d+|root:x:0:0:|syntax error.*sql|sqlite3|mysql_fetch|"
-    r"pg_query|ora-\d{5}|access_token|diagnostic_token|api[_-]?key|-----begin\s+(?:rsa\s+)?private\s+key|"
-    r"-----begin\s+certificate|169\.254\.169\.254|meta-data/iam|set-cookie:|"
-    r"alert\(|<script>|/etc/passwd|flag\{|secret[_-]?key|password[\"']?\s*[:=])"
+    r"pg_query|ora-\d{5}|-----begin\s+(?:rsa\s+|ec\s+|openssh\s+)?private\s+key|"
+    r"-----begin\s+certificate|169\.254\.169\.254|meta-data/iam|"
+    r"alert\([^)]+\)|/etc/passwd|flag\{|"
+    r"(?:access_token|diagnostic_token|api[_-]?key|secret[_-]?key|password)[\"']?\s*[:=]\s*[\"']?(?!(?:null|none|true|false|string|boolean|required|optional|bearer|\{))[^\s\"'<>,;{}\[\]]{6,})"
 )
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 _DENIAL_ONLY_RE = re.compile(
@@ -124,11 +125,12 @@ def check_differential_poc(
             "reason": "missing_http_status_in_differential_pair",
             "delta": delta,
         }
+    poc_is_2xx = 200 <= poc["status_code"] < 300
     if new_marker and poc["status_code"] not in {400, 401, 403, 404, 429}:
         return {"distinguishable": True, "reason": "exploit_marker_absent_in_control", "delta": delta}
-    if status_diff and poc["status_code"] not in {400, 401, 403, 404, 429}:
+    if status_diff and poc_is_2xx and (ctrl["status_code"] >= 400 or ctrl["status_code"] in {301, 302, 303, 307, 308} or ctrl["status_code"] != poc["status_code"]):
         return {"distinguishable": True, "reason": "status_code_transition", "delta": delta}
-    if not same_body and len_delta >= 48 and rel_delta >= 0.15 and poc["status_code"] not in {400, 401, 403, 404, 429}:
+    if not same_body and len_delta >= 48 and rel_delta >= 0.15 and poc_is_2xx:
         return {"distinguishable": True, "reason": "significant_response_body_delta", "delta": delta}
     return {
         "distinguishable": False,
@@ -166,46 +168,93 @@ def _http_origin_from_args(args: Mapping[str, Any]) -> tuple[str, int] | None:
     return host, port
 
 
+def _http_origin_and_path_from_args(args: Mapping[str, Any]) -> tuple[tuple[str, int] | None, str | None]:
+    """Extract normalized ((host, port), norm_path) from HTTP tool call arguments."""
+    import posixpath
+    from urllib.parse import unquote, urlsplit
+
+    raw_url = str(args.get("url") or "").strip()
+    if not raw_url:
+        host = str(args.get("host") or args.get("target") or "").strip().lower()
+        if not host:
+            return None, None
+        try:
+            port = int(args.get("port") or 80)
+        except (TypeError, ValueError):
+            port = 80
+        return (host, port), None
+    parts = urlsplit(raw_url)
+    host = (parts.hostname or "").strip().lower()
+    if not host:
+        return None, None
+    port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+    raw_path = unquote(parts.path or "/").replace("/..;", "/..").replace("//", "/")
+    norm_path = posixpath.normpath(raw_path) or "/"
+    return (host, port), norm_path
+
+
 def _extract_differential_pair_from_records(
     tool_records: list[Mapping[str, Any]] | None,
 ) -> tuple[Any, Any] | tuple[None, None]:
-    """Extract a comparable (baseline, poc) HTTP response pair on the SAME host:port.
+    """Extract a comparable (baseline, poc) HTTP response pair on the SAME host:port and endpoint path.
 
-    Only pairs probes targeting the identical (host, port) with distinct arguments,
-    preferring a genuine (non-marker control, marker/PoC) pair so unrelated endpoints
-    on different hosts never falsely cancel or confirm each other.
+    Requires identical non-None (host, port) and normalized path so unrelated endpoints
+    (e.g. /admin 403 vs /health 200) never fabricate a differential transition, and anchors
+    on a 2xx probe so PoC-before-control execution order does not falsely reject valid proofs.
     """
     if not tool_records:
         return None, None
-    http_entries: list[tuple[Mapping[str, Any], tuple[str, int] | None, Any]] = []
+    http_entries: list[tuple[Mapping[str, Any], tuple[str, int] | None, str | None, Any, dict[str, Any]]] = []
     for rec in tool_records:
         if str(rec.get("tool") or "") in {"http_get", "http_request", "mtls_request"}:
             out = rec.get("output") if rec.get("output") is not None else rec.get("result")
             if out is not None:
                 args = rec.get("args") or {}
-                http_entries.append((args, _http_origin_from_args(args), out))
+                origin, norm_path = _http_origin_and_path_from_args(args)
+                http_entries.append((args, origin, norm_path, out, _extract_response_signature(out)))
     if len(http_entries) < 2:
         return None, None
 
-    # Anchor on the last HTTP probe (the PoC) and search backward for a comparable
-    # probe on the same (host, port) with different args.
-    last_args, last_origin, last_out = http_entries[-1]
-    last_sig = _extract_response_signature(last_out)
-    comparable = [
-        (a, o, _extract_response_signature(o))
-        for a, origin, o in http_entries[:-1]
-        if a != last_args and (origin is None or last_origin is None or origin == last_origin)
+    # Prefer the latest 2xx HTTP probe as PoC anchor; fall back to the last probe.
+    anchor_idx = len(http_entries) - 1
+    for i in range(len(http_entries) - 1, -1, -1):
+        sc = http_entries[i][4]["status_code"]
+        if sc is not None and 200 <= sc < 300:
+            anchor_idx = i
+            break
+
+    poc_args, poc_origin, poc_path, poc_out, poc_sig = http_entries[anchor_idx]
+    if poc_origin is None:
+        return None, None
+
+    def _paths_comparable(p1: str | None, p2: str | None) -> bool:
+        if p1 is None or p2 is None or p1 == p2:
+            return True
+        s1 = [seg for seg in p1.split("/") if seg]
+        s2 = [seg for seg in p2.split("/") if seg]
+        # Allow IDOR/REST sibling pairing sharing the same non-root namespace (e.g. /api/...)
+        return bool(s1 and s2 and s1[0] == s2[0])
+
+    exact_path_comp = [
+        (a, o, sig)
+        for idx, (a, origin, npath, o, sig) in enumerate(http_entries)
+        if idx != anchor_idx and a != poc_args and origin == poc_origin and (poc_path is None or npath is None or npath == poc_path)
+    ]
+    comparable = exact_path_comp or [
+        (a, o, sig)
+        for idx, (a, origin, npath, o, sig) in enumerate(http_entries)
+        if idx != anchor_idx and a != poc_args and origin == poc_origin and _paths_comparable(npath, poc_path)
     ]
     if not comparable:
         return None, None
     # Prefer a benign (non-marker) control if available
     non_marker = [(a, o) for a, o, sig in comparable if not sig["has_marker"]]
     if non_marker:
-        return non_marker[0][1], last_out
+        return non_marker[0][1], poc_out
     # Both contain hard exploit proof markers -> repeated PoC, not a control pair
-    if last_sig["has_marker"]:
+    if poc_sig["has_marker"]:
         return None, None
-    return comparable[0][1], last_out
+    return comparable[0][1], poc_out
 
 
 def evaluate_proof_gate(
