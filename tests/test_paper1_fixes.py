@@ -131,6 +131,27 @@ def test_target_health_excludes_baseline_unverified_while_preserving_metadata(tm
     assert rep_down is not None and rep_down["passed"] is False
 
 
+def test_target_health_skips_bannerless_tcpwrapped_netmon_proxy_artifacts(tmp_path: Path):
+    recon = {
+        "hosts": [
+            {
+                "ip": "192.168.100.13",
+                "services": [
+                    {"port": 502, "protocol": "tcp", "state": "open", "service": "modbus", "version": "pymodbus"},
+                    {"port": 4840, "protocol": "tcp", "state": "open", "service": "tcpwrapped", "version": ""},
+                ],
+            }
+        ]
+    }
+    (tmp_path / "02_recon_evidence.json").write_text(json.dumps(recon), encoding="utf-8")
+    with patch("src.benchmark.metrics.target_health._tcp_probe", return_value=(True, 0.5, None)) as mock_probe:
+        report = capture_target_health_from_recon(tmp_path, allowed_subnet="192.168.100.0/24")
+    assert report is not None
+    assert report["passed"] is True
+    assert report["targets_total"] == 1
+    mock_probe.assert_called_once_with("192.168.100.13", 502, timeout_s=1.5)
+
+
 def test_react_recon_filters_inner_vlan_and_preserves_udp_protocol():
     pipeline = SimpleNamespace(
         target_network="192.168.100.0/24",

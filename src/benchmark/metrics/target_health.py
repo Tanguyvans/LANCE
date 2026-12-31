@@ -406,6 +406,10 @@ def capture_target_health_from_recon(
                 state = str(svc.get("state") or "open").strip().lower()
                 if state and state != "open":
                     continue
+                svc_label = str(svc.get("service") or svc.get("name") or "").strip().lower()
+                if svc_label == "tcpwrapped" and not str(svc.get("version") or "").strip():
+                    # Bannerless tcpwrapped ports are proxy/wrapper closed-port artifacts, not live services.
+                    continue
                 raw_port = svc.get("port")
                 port = raw_port if isinstance(raw_port, int) and not isinstance(raw_port, bool) and raw_port > 0 else (
                     int(raw_port.strip()) if isinstance(raw_port, str) and raw_port.strip().isdigit() and int(raw_port.strip()) > 0 else None

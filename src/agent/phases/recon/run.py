@@ -4,6 +4,7 @@ from src.agent.core.graph_context import graph_bound
 from collections.abc import Callable
 import ipaddress
 import json
+import os
 import re
 import subprocess
 import logging
@@ -287,6 +288,19 @@ class ReconPhase:
                 raw_original = str(
                     service.get("service") or service.get("name") or "unknown"
                 ).strip().casefold()
+                protocol = str(service.get("protocol") or "tcp").casefold()
+                version = str(service.get("version") or "")
+                # Under transparent NetMon NAT redirect, Nmap probes to closed monitored
+                # OT/IoMT ports receive SYN-ACK from the proxy then immediate close when
+                # upstream refuses, reporting phantom "tcpwrapped" with empty version.
+                if (
+                    os.environ.get("LANCE_NETMON_ENABLED") == "1"
+                    and protocol == "tcp"
+                    and port in {104, 502, 1502, 1883, 2575, 4242, 4840, 5020, 8042, 11112}
+                    and raw_original == "tcpwrapped"
+                    and not version.strip()
+                ):
+                    continue
                 service_uncertain = (
                     bool(service.get("service_uncertain"))
                     or raw_original.endswith("?")
@@ -294,8 +308,6 @@ class ReconPhase:
                 )
                 raw_name = raw_original.rstrip("?").strip()
                 name = runtime.SERVICE_ALIASES.get(raw_name, raw_name)
-                protocol = str(service.get("protocol") or "tcp").casefold()
-                version = str(service.get("version") or "")
                 key = (port, protocol, name)
                 if key in seen_services:
                     # Declared services are the coverage floor, but must not
