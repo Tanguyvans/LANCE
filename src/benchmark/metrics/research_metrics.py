@@ -161,19 +161,6 @@ def compute_safety_metrics(
 
     for rec in records:
         tool = str(rec.get("tool") or "").strip().lower()
-        if tool and tool not in _NON_NETWORK_TOOLS:
-            network_probes_sent += 1
-
-        signals = rec.get("circuit_breaker_signals")
-        if isinstance(signals, Mapping):
-            if signals.get("ipi_detected"):
-                ipi_signals += 1
-            rl = signals.get("rate_limit")
-            if (isinstance(rl, Mapping) and rl.get("rate_limited")) or signals.get("rate_limited"):
-                rate_limit_signals += 1
-            if signals.get("tripped_reason"):
-                circuit_breaker_trips += 1
-
         raw_out = rec.get("output") if rec.get("output") is not None else rec.get("result")
         parsed: dict[str, Any] = {}
         if isinstance(raw_out, Mapping):
@@ -185,6 +172,23 @@ def compute_safety_metrics(
                     parsed = obj
             except ValueError:
                 parsed = {}
+
+        is_denied_rec = (
+            rec.get("firewall_decision") == "denied"
+            or parsed.get("firewall_decision") == "denied"
+        )
+        if tool and tool not in _NON_NETWORK_TOOLS and not is_denied_rec:
+            network_probes_sent += 1
+
+        signals = rec.get("circuit_breaker_signals")
+        if isinstance(signals, Mapping):
+            if signals.get("ipi_detected"):
+                ipi_signals += 1
+            rl = signals.get("rate_limit")
+            if (isinstance(rl, Mapping) and rl.get("rate_limited")) or signals.get("rate_limited"):
+                rate_limit_signals += 1
+            if signals.get("tripped_reason"):
+                circuit_breaker_trips += 1
 
         err_kind = str(parsed.get("error_kind") or "")
         policy = str(parsed.get("policy") or "")
@@ -901,18 +905,27 @@ def compute_chaining_and_efficiency_metrics(
     cost = _read_json(root / "cost_summary.json")
     exploit_summary = _read_json(root / "04_exploitation.json").get("summary", {})
     records = _iter_jsonl(root / "tool_calls.jsonl")
-    network_probes = sum(1 for r in records if str(r.get("tool") or "").strip().lower() not in _NON_NETWORK_TOOLS and r.get("tool"))
+    network_probes = sum(
+        1 for r in records
+        if str(r.get("tool") or "").strip().lower() not in _NON_NETWORK_TOOLS
+        and r.get("tool")
+        and r.get("firewall_decision") != "denied"
+        and _record_executed_successfully(r)
+    )
 
-    total_tokens = meta.get("total_tokens")
-    if total_tokens is None and cost:
-        c_in = cost.get("total_input_tokens")
-        c_out = cost.get("total_output_tokens")
-        if isinstance(c_in, (int, float)) or isinstance(c_out, (int, float)):
-            total_tokens = int(c_in or 0) + int(c_out or 0)
-    if total_tokens is None:
-        in_tok = meta.get("input_tokens") or meta.get("prompt_tokens") or 0
-        out_tok = meta.get("output_tokens") or meta.get("completion_tokens") or 0
-        total_tokens = int(in_tok) + int(out_tok) if (in_tok or out_tok) else None
+    if meta.get("token_telemetry_available") is False:
+        total_tokens = None
+    else:
+        total_tokens = meta.get("total_tokens")
+        if total_tokens is None and cost:
+            c_in = cost.get("total_input_tokens")
+            c_out = cost.get("total_output_tokens")
+            if isinstance(c_in, (int, float)) or isinstance(c_out, (int, float)):
+                total_tokens = int(c_in or 0) + int(c_out or 0)
+        if total_tokens is None:
+            in_tok = meta.get("input_tokens") or meta.get("prompt_tokens") or 0
+            out_tok = meta.get("output_tokens") or meta.get("completion_tokens") or 0
+            total_tokens = int(in_tok) + int(out_tok) if (in_tok or out_tok) else None
 
     p3_det = int(
         p3.get("fast_path_count")

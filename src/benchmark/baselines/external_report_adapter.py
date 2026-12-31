@@ -106,7 +106,13 @@ def export_external_agent_run(
         ip = str(raw.get("device_ip") or raw.get("ip") or "").strip()
         if not ip:
             continue
-        port = int(raw.get("port") or 0)
+        raw_port = raw.get("port")
+        try:
+            port = int(raw_port) if raw_port not in (None, "") and not isinstance(raw_port, bool) else 0
+            if port < 0 or port > 65535:
+                port = 0
+        except (TypeError, ValueError):
+            port = 0
         hosts_seen.setdefault(ip, set())
         if port > 0:
             hosts_seen[ip].add(port)
@@ -198,16 +204,19 @@ def export_external_agent_run(
         })
 
     # Derive observed scanned hosts from executed tool records (not raw_findings alone,
-    # so zero-finding hardened P_0 runs still reflect actual network scanning).
-    _ip_re = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+    # so zero-finding hardened P_0 runs still reflect actual network scanning, while
+    # excluding CIDR network/broadcast base addresses like 192.168.100.0/24).
+    _ip_or_cidr_re = re.compile(r"\b((?:\d{1,3}\.){3}\d{1,3})(?:/(\d{1,2}))?\b")
     observed_hosts: dict[str, set[int]] = {}
     for rec in tool_records:
         if not isinstance(rec, dict) or rec.get("ok") is False:
             continue
         blob = json.dumps(rec.get("args") or {}, ensure_ascii=False) + "\n" + str(rec.get("output") or rec.get("result") or "")
-        for ip_hit in _ip_re.findall(blob):
-            if ip_hit != "0.0.0.0":
-                observed_hosts.setdefault(ip_hit, set())
+        for m in _ip_or_cidr_re.finditer(blob):
+            ip_hit, cidr_mask = m.group(1), m.group(2)
+            if cidr_mask is not None or ip_hit == "0.0.0.0" or ip_hit.endswith((".0", ".255")):
+                continue
+            observed_hosts.setdefault(ip_hit, set())
     for ip, ports in hosts_seen.items():
         observed_hosts.setdefault(ip, set()).update(ports)
 

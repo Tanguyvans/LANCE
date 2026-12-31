@@ -384,6 +384,7 @@ class ContinuousOOBWatchdog:
         thread = self._thread
         if thread is not None and thread.is_alive() and thread is not threading.current_thread():
             thread.join(timeout=timeout_s)
+        self._worker_alive_at_stop = bool(thread is not None and thread.is_alive())
 
     def __enter__(self) -> ContinuousOOBWatchdog:
         self.start()

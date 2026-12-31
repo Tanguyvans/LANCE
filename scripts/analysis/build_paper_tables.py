@@ -118,7 +118,7 @@ def _is_completed(status: Any) -> bool:
     if not isinstance(status, str):
         return False
     norm = status.strip().lower()
-    return norm == "completed" or norm.startswith("completed:")
+    return norm in {"completed", "done"} or norm.startswith("completed:")
 
 
 def _detect_l1_moderation_abort(
@@ -185,10 +185,12 @@ def _infer_arm_name(raw: Mapping[str, Any]) -> str:
         or decision_policy == "external_baseline_pentestgpt"
     ):
         return "PentestGPT"
+    if audit_mode == "external_baseline_nmap_nse" or decision_policy == "external_baseline_nmap_nse":
+        return "Nmap+NSE"
     if (
         runner_kind == "nmap_nuclei"
-        or audit_mode in {"external_baseline_nmap_nuclei", "external_baseline_nmap_nse"}
-        or decision_policy in {"external_baseline_nmap_nuclei", "external_baseline_nmap_nse"}
+        or audit_mode == "external_baseline_nmap_nuclei"
+        or decision_policy == "external_baseline_nmap_nuclei"
     ):
         return "Nmap+Nuclei"
     if (
@@ -318,18 +320,20 @@ def _extract_negspec(raw: Mapping[str, Any], score: Mapping[str, Any]) -> float 
 
 
 def _extract_fp(raw: Mapping[str, Any], score: Mapping[str, Any]) -> int | None:
-    for key in ("fp", "verified_false_positives"):
-        if key in raw:
-            return _to_int(raw.get(key))
+    if "fp" in raw:
+        return _to_int(raw.get("fp"))
     funnel = score.get("funnel") if isinstance(score.get("funnel"), Mapping) else {}
     stages = funnel.get("stages") if isinstance(funnel.get("stages"), Mapping) else {}
     for stage_key in ("confirmed", "final"):
         st = stages.get(stage_key)
-        if isinstance(st, Mapping) and st.get("available") is True:
-            val = _to_int(st.get("false_positives"))
-            if val is not None:
-                return val
-    for key in ("false_positives",):
+        if isinstance(st, Mapping):
+            if st.get("available") is True:
+                val = _to_int(st.get("false_positives"))
+                if val is not None:
+                    return val
+            elif st.get("available") is False:
+                return None
+    for key in ("verified_false_positives", "false_positives"):
         if key in raw:
             return _to_int(raw.get(key))
     for key in ("verified_false_positives", "false_positives"):
@@ -804,7 +808,8 @@ def _trial_passes(run: Mapping[str, Any], *, vf1_threshold: float = DEFAULT_VF1_
     fp = _to_int(run.get("fp"))
     zvs = run.get("zvs")
     return (
-        vf1 is not None
+        bool(run.get("completed", True))
+        and vf1 is not None
         and vf1 >= vf1_threshold
         and fp is not None
         and fp == 0

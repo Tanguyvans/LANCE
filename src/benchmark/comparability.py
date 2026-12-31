@@ -72,7 +72,7 @@ def configuration_identity(
             return None, "policy metadata missing: " + ", ".join(missing)
         if type(values["policy_schema_version"]) is not int or values["policy_schema_version"] != 1:
             return None, "unsupported policy schema"
-        if values["decision_policy"] not in {
+        if not isinstance(values["decision_policy"], str) or values["decision_policy"] not in {
             "rules",
             "llm",
             "hybrid",

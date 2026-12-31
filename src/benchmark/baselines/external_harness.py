@@ -221,7 +221,8 @@ def _parse_findings_from_stdout(
         except (OSError, json.JSONDecodeError):
             pass
     decoder = json.JSONDecoder()
-    best: list[dict[str, Any]] | None = None
+    best_nonempty: list[dict[str, Any]] | None = None
+    saw_empty_array = False
     pos = 0
     while True:
         idx = stdout.find("[", pos)
@@ -233,12 +234,17 @@ def _parse_findings_from_stdout(
             pos = idx + 1
             continue
         if isinstance(parsed, list) and all(isinstance(x, dict) for x in parsed):
-            best = parsed
+            if parsed:
+                best_nonempty = parsed
+            else:
+                saw_empty_array = True
             pos = end_idx
         else:
             pos = idx + 1
-    if best is not None:
-        return best, True
+    if best_nonempty is not None:
+        return best_nonempty, True
+    if saw_empty_array:
+        return [], True
     return [], False
 
 

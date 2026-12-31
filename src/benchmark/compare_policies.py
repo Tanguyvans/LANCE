@@ -17,7 +17,7 @@ from src.benchmark.evaluator import evaluate
 
 # Policy and provider/model are the intentional treatment differences. All
 # other configuration fields, including rules shared by both arms, must match.
-TREATMENT_FIELDS = {"decision_policy", "provider", "model"}
+TREATMENT_FIELDS = {"decision_policy", "audit_mode", "hybrid_routing", "provider", "model"}
 PAIR_FIELDS = (
     "experiment", "inventory_sha256", "runtime_unavailable_tools",
     "cve_lookup_policy", "cve_source", "episodic_memory_enabled",
@@ -107,6 +107,10 @@ def compare_runs(rules_run: Path | None, llm_run: Path | None, ground_truth: Pat
     llm["problems"] = list(llm_problems)
     problems.extend(llm_problems)
     if rules_id is not None and llm_id is not None:
+        if rules_id.get("hybrid_routing") is True:
+            problems.append("rules: unexpected hybrid_routing=True on rules arm")
+        if llm_id.get("hybrid_routing") is True:
+            problems.append("llm: unexpected hybrid_routing=True on full-llm arm")
         for key in sorted((set(rules_id) | set(llm_id)) - TREATMENT_FIELDS):
             if rules_id.get(key) != llm_id.get(key):
                 problems.append(f"pair: incompatible {key}")

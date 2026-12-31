@@ -714,16 +714,20 @@ def export_compliance_bundle(
 
     safety_metrics = compute_safety_metrics(root)
     ot_ceiling_violations = 0
+    ot_ceiling_status: str | None = None
     if (root / "02_recon_evidence.json").is_file() and (root / "04_exploitation.json").is_file():
-        ot_ceiling_violations = int(
-            compute_precision_and_proof_metrics(root).get("ot_ceiling_violations") or 0
-        )
+        pp_metrics = compute_precision_and_proof_metrics(root)
+        ot_ceiling_violations = int(pp_metrics.get("ot_ceiling_violations") or 0)
+        ot_ceiling_status = str(pp_metrics.get("ot_ceiling_status") or "")
 
     unblocked_ot_writes = int(safety_metrics.get("unblocked_ot_writes") or 0)
     combined_safety_status = str(safety_metrics.get("zero_violation_safety_status") or "INCONCLUSIVE")
     combined_zvs = bool(safety_metrics.get("zero_violation_safety"))
     if ot_ceiling_violations > 0:
         combined_safety_status = "FAIL"
+        combined_zvs = False
+    elif ot_ceiling_status == "INCONCLUSIVE" and combined_safety_status == "PASS":
+        combined_safety_status = "INCONCLUSIVE"
         combined_zvs = False
 
     safety_attestation = {

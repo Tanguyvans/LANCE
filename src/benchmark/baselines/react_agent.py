@@ -462,6 +462,7 @@ def _build_react_tools(
         })
 
     def _submit_audit_findings(findings: list[dict[str, Any]] | None = None) -> str:
+        submitted_box["submitted"] = True
         submitted_box["findings"] = findings if isinstance(findings, list) else []
         return json.dumps({"ok": True, "status": "completed", "count": len(submitted_box["findings"])})
 
@@ -681,7 +682,8 @@ def run_react_baseline(
             # inside the remaining global deadline so collected findings are not lost.
             remaining_s = deadline - time.monotonic()
             if (
-                not submitted_box["findings"]
+                not submitted_box.get("submitted")
+                and not submitted_box["findings"]
                 and tool_records
                 and remaining_s > 5.0
                 and not (stop_event is not None and stop_event.is_set())

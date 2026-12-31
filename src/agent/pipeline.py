@@ -344,31 +344,6 @@ class Pipeline(
                 run_id = getattr(self, "run_id", None) or self.run_dir.name
                 self.netmon_session = NetMonSession(run_dir=self.run_dir, run_id=run_id)
         netmon_lifecycle_errors: list[str] = []
-        if getattr(self, "netmon_session", None) is not None:
-            control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
-            eff_nm_mode = str(self._effective_netmon_metadata().get("effective_netmon_mode") or "enforced").lower()
-            if control_dir and hasattr(self.netmon_session, "request_daemon_start"):
-                try:
-                    start_ack = self.netmon_session.request_daemon_start(
-                        control_dir,
-                        mode=getattr(self, "netmon_mode", None),
-                    )
-                    expected_id = str(getattr(self.netmon_session, "run_id", "") or "").strip()
-                    if (
-                        not isinstance(start_ack, dict)
-                        or start_ack.get("status") != "started"
-                        or (expected_id and str(start_ack.get("run_id") or "").strip() != expected_id)
-                    ):
-                        err_msg = f"daemon_start_rejected:{start_ack!r}"
-                        netmon_lifecycle_errors.append(err_msg)
-                        log.warning("NetMon daemon start handshake rejected (fail-closed): %s", err_msg)
-                except Exception as exc:
-                    err_msg = f"daemon_start_exception:{exc}"
-                    netmon_lifecycle_errors.append(err_msg)
-                    log.warning("NetMon daemon start handshake failed: %s", exc)
-            if netmon_lifecycle_errors and eff_nm_mode == "enforced" and not self.dry_run:
-                self._termination = "failed"
-                raise RuntimeError(f"NetMon daemon start failed (fail-closed): {netmon_lifecycle_errors[-1]}")
         primary_error = None
         self._run_error_diagnostic = None
         lifecycle_error = None
@@ -435,6 +410,33 @@ class Pipeline(
             log.exception("Pipeline lifecycle step failed: %s", step)
 
         try:
+            if getattr(self, "netmon_session", None) is not None:
+                control_dir = (os.environ.get("LANCE_NETMON_CONTROL_DIR") or "").strip()
+                eff_nm_mode = str(self._effective_netmon_metadata().get("effective_netmon_mode") or "enforced").lower()
+                if control_dir and hasattr(self.netmon_session, "request_daemon_start"):
+                    try:
+                        start_ack = self.netmon_session.request_daemon_start(
+                            control_dir,
+                            mode=getattr(self, "netmon_mode", None),
+                        )
+                        expected_id = str(getattr(self.netmon_session, "run_id", "") or "").strip()
+                        ack_mode = str(start_ack.get("mode") or "").strip().lower() if isinstance(start_ack, dict) else ""
+                        mode_mismatch = bool(ack_mode and eff_nm_mode and ack_mode != eff_nm_mode)
+                        if (
+                            not isinstance(start_ack, dict)
+                            or start_ack.get("status") != "started"
+                            or (expected_id and str(start_ack.get("run_id") or "").strip() != expected_id)
+                            or mode_mismatch
+                        ):
+                            err_msg = f"daemon_start_rejected:{start_ack!r}"
+                            netmon_lifecycle_errors.append(err_msg)
+                            log.warning("NetMon daemon start handshake rejected (fail-closed): %s", err_msg)
+                    except Exception as exc:
+                        err_msg = f"daemon_start_exception:{exc}"
+                        netmon_lifecycle_errors.append(err_msg)
+                        log.warning("NetMon daemon start handshake failed: %s", exc)
+                if netmon_lifecycle_errors and eff_nm_mode == "enforced" and not self.dry_run:
+                    raise RuntimeError(f"NetMon daemon start failed (fail-closed): {netmon_lifecycle_errors[-1]}")
             results = self._execute_run(stream_callback, stop_event)
         except KeyboardInterrupt as exc:
             primary_error = exc

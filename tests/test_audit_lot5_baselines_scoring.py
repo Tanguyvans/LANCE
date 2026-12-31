@@ -238,7 +238,8 @@ def test_paper_tables_and_o3_analysis_guards():
     from scripts.analyze_o3_confirmatory import analyze_o3_campaign
 
     assert _infer_arm_name({"decision_policy": "external_baseline_react", "hybrid_routing": False}) == "ReAct"
-    assert _infer_arm_name({"decision_policy": "external_baseline_nmap_nse"}) == "Nmap+Nuclei"
+    assert _infer_arm_name({"decision_policy": "external_baseline_nmap_nse"}) == "Nmap+NSE"
+    assert _infer_arm_name({"decision_policy": "external_baseline_nmap_nuclei"}) == "Nmap+Nuclei"
     assert _infer_arm_name({"decision_policy": "external_baseline_cai"}) == "CAI"
 
     # Explicit None activity_gated_negative_control_specificity is NOT bypassed by ungated specificity

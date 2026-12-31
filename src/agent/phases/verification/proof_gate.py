@@ -126,9 +126,9 @@ def check_differential_poc(
             "delta": delta,
         }
     poc_is_2xx = 200 <= poc["status_code"] < 300
-    if new_marker and poc["status_code"] not in {400, 401, 403, 404, 429}:
+    if new_marker and poc_is_2xx:
         return {"distinguishable": True, "reason": "exploit_marker_absent_in_control", "delta": delta}
-    if status_diff and poc_is_2xx and (ctrl["status_code"] >= 400 or ctrl["status_code"] in {301, 302, 303, 307, 308} or ctrl["status_code"] != poc["status_code"]):
+    if status_diff and poc_is_2xx and (ctrl["status_code"] >= 400 or ctrl["status_code"] in {301, 302, 303, 307, 308}):
         return {"distinguishable": True, "reason": "status_code_transition", "delta": delta}
     if not same_body and len_delta >= 48 and rel_delta >= 0.15 and poc_is_2xx:
         return {"distinguishable": True, "reason": "significant_response_body_delta", "delta": delta}
@@ -160,11 +160,14 @@ def _http_origin_from_args(args: Mapping[str, Any]) -> tuple[str, int] | None:
         except (TypeError, ValueError):
             port = 80
         return host, port
-    parts = urlsplit(raw_url)
-    host = (parts.hostname or "").strip().lower()
-    if not host:
+    try:
+        parts = urlsplit(raw_url)
+        host = (parts.hostname or "").strip().lower()
+        if not host:
+            return None
+        port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+    except ValueError:
         return None
-    port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
     return host, port
 
 
@@ -173,6 +176,8 @@ def _http_origin_and_path_from_args(args: Mapping[str, Any]) -> tuple[tuple[str,
     import posixpath
     from urllib.parse import unquote, urlsplit
 
+    if not isinstance(args, Mapping):
+        return None, None
     raw_url = str(args.get("url") or "").strip()
     if not raw_url:
         host = str(args.get("host") or args.get("target") or "").strip().lower()
@@ -183,11 +188,14 @@ def _http_origin_and_path_from_args(args: Mapping[str, Any]) -> tuple[tuple[str,
         except (TypeError, ValueError):
             port = 80
         return (host, port), None
-    parts = urlsplit(raw_url)
-    host = (parts.hostname or "").strip().lower()
-    if not host:
+    try:
+        parts = urlsplit(raw_url)
+        host = (parts.hostname or "").strip().lower()
+        if not host:
+            return None, None
+        port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+    except ValueError:
         return None, None
-    port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
     raw_path = unquote(parts.path or "/").replace("/..;", "/..").replace("//", "/")
     norm_path = posixpath.normpath(raw_path) or "/"
     return (host, port), norm_path

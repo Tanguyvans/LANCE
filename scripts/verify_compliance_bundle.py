@@ -555,7 +555,10 @@ def _verify_netmon_attestations_standalone(
             pub = serialization.load_pem_public_key(pub_bytes)
             assert isinstance(pub, Ed25519PublicKey)
             canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            sig = base64.b64decode(str(att.get("signature_b64") or ""))
+            raw_sig_b64 = att.get("signature_b64")
+            if not isinstance(raw_sig_b64, str) or not raw_sig_b64.strip():
+                raise ValueError("missing or non-string signature_b64")
+            sig = base64.b64decode(raw_sig_b64.encode("ascii"), validate=True)
             pub.verify(sig, canonical)
         except ImportError:
             failed += 1

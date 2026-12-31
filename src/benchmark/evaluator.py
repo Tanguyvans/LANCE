@@ -2409,8 +2409,12 @@ def evaluate(
             pass
     meta_sid_raw = run_metadata.get("scenario_id")
     if meta_sid_raw is not None and str(meta_sid_raw).strip():
-        meta_sid_norm = re.sub(r"^S", "", str(meta_sid_raw).strip(), flags=re.IGNORECASE)
-        gt_sid_norm = re.sub(r"^S", "", str(scenario_id).strip(), flags=re.IGNORECASE)
+        def _norm_sid(val: object) -> str:
+            s = str(val).strip()
+            m = re.fullmatch(r"[Ss](\d+)", s)
+            return m.group(1) if m else s
+        meta_sid_norm = _norm_sid(meta_sid_raw)
+        gt_sid_norm = _norm_sid(scenario_id)
         if meta_sid_norm and gt_sid_norm and meta_sid_norm != gt_sid_norm:
             evidence_compatible = False
             compatibility_reason = (
@@ -3290,6 +3294,8 @@ def evaluate(
             outcome = "filtered_not_confirmed"
         elif gi in cand_matched:
             outcome = "candidate_filtered_out"
+        elif not candidates_stage.get("available"):
+            outcome = "unavailable"
         else:
             outcome = "omitted"
         gt_attribution.append({

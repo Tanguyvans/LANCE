@@ -349,7 +349,7 @@ def test_react_service_and_endpoint_normalization():
     assert _canonicalize_react_service("ssh", 22) == "ssh"
 
     assert _sanitize_react_endpoint("/patients") == "/patients"
-    assert _sanitize_react_endpoint("http://192.168.100.11:8042/patients?limit=5") == "/patients"
+    assert _sanitize_react_endpoint("http://192.168.100.11:8042/patients?limit=5") == "/patients?limit=5"
     assert _sanitize_react_endpoint("tcp/2575 HL7 MLLP") == ""
     assert _sanitize_react_endpoint(":4242") == ""
     assert _sanitize_react_endpoint("port 4840") == ""

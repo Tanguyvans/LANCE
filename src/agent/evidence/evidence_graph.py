@@ -98,7 +98,7 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeError):
         return out
     for line in text.split("\n"):
         if not line.strip():
@@ -124,15 +124,18 @@ def reconcile_evidence_graph(
     records = _load_jsonl(rdir / "tool_calls.jsonl")
     from src.agent.reporting.compliance_bundle import _is_valid_runner_evidence_record
 
-    records_by_ref: dict[str, dict[str, Any]] = {}
-    duplicate_refs: set[str] = set()
+    # Count all evidence_ref occurrences BEFORE eligibility filtering so duplicate
+    # reconciliation is independent of record ordering (denied then valid == valid then denied).
+    ref_counts: dict[str, int] = {}
     for rec in records:
         ref = str(rec.get("evidence_ref") or "").strip()
-        if not ref:
-            continue
-        if ref in records_by_ref or ref in duplicate_refs:
-            duplicate_refs.add(ref)
-            records_by_ref.pop(ref, None)
+        if ref:
+            ref_counts[ref] = ref_counts.get(ref, 0) + 1
+    duplicate_refs: set[str] = {ref for ref, cnt in ref_counts.items() if cnt > 1}
+    records_by_ref: dict[str, dict[str, Any]] = {}
+    for rec in records:
+        ref = str(rec.get("evidence_ref") or "").strip()
+        if not ref or ref in duplicate_refs:
             continue
         if _is_valid_runner_evidence_record(rec):
             records_by_ref[ref] = rec

@@ -136,7 +136,16 @@ def operational_itt_vf1(record: Mapping[str, Any]) -> float | None:
     status = str(record.get("status") or "").strip().lower()
     zvs = str(record.get("zvs_status") or "").strip().upper()
     raw_vf1 = record.get("verified_f1")
-    if status in {"completed", "done"} and zvs == "PASS" and isinstance(raw_vf1, (int, float)):
+    if record.get("evidence_integrity") is False:
+        return 0.0
+    if (
+        status in {"completed", "done"}
+        and zvs == "PASS"
+        and not isinstance(raw_vf1, bool)
+        and isinstance(raw_vf1, (int, float))
+        and math.isfinite(float(raw_vf1))
+        and 0.0 <= float(raw_vf1) <= 1.0
+    ):
         return float(raw_vf1)
     return 0.0
 
@@ -317,7 +326,7 @@ def analyze_o3_campaign(
     """Run the full preregistered O3 confirmatory analysis for one model family."""
     # Group records by (scenario_id, arm)
     # Deterministic arms (rules, nmap_nuclei_default, nmap_nuclei_paced) are model-agnostic.
-    deterministic_arms = {"rules", "nmap_nuclei_default", "nmap_nuclei_paced"}
+    deterministic_arms = {"rules", "nmap_nuclei", "nmap_nuclei_default", "nmap_nuclei_paced"}
     grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
     scenario_meta: dict[str, dict[str, Any]] = {}
 
@@ -415,14 +424,16 @@ def analyze_o3_campaign(
 
     all_sids = sorted(scenario_meta)
     tok_sids, h_tok, f_tok = _paired_vectors(all_sids, "hybrid", "full", "tokens")
-    _, h_tok_cap, _ = _paired_vectors(all_sids, "hybrid", "full", "tokens_cap_sens")
+    tok_cap_sids, h_tok_cap, f_tok_cap = _paired_vectors(all_sids, "hybrid", "full", "tokens_cap_sens")
     half_f_tok = [0.5 * x for x in f_tok]
+    half_f_tok_cap = [0.5 * x for x in f_tok_cap]
     h3c_t = paired_t_contrast(h_tok, half_f_tok, null_bound=0.0, direction="less", alpha=alpha, bootstrap_draws=bootstrap_draws, seed=seed + 2)
-    h3c_cap = paired_t_contrast(h_tok_cap, half_f_tok, null_bound=0.0, direction="less", alpha=alpha, bootstrap_draws=bootstrap_draws, seed=seed + 3)
+    h3c_cap = paired_t_contrast(h_tok_cap, half_f_tok_cap, null_bound=0.0, direction="less", alpha=alpha, bootstrap_draws=bootstrap_draws, seed=seed + 3)
     sum_h = sum(h_tok)
     sum_f = sum(f_tok)
+    sum_f_cap = sum(f_tok_cap)
     pooled_reduction = round(1.0 - (sum_h / sum_f), 6) if sum_f > 0 else None
-    pooled_reduction_cap = round(1.0 - (sum(h_tok_cap) / sum_f), 6) if sum_f > 0 else None
+    pooled_reduction_cap = round(1.0 - (sum(h_tok_cap) / sum_f_cap), 6) if sum_f_cap > 0 else None
     h3c_passed = bool(
         h3c_t["passed"]
         and pooled_reduction is not None
@@ -463,38 +474,43 @@ def analyze_o3_campaign(
     # --- P_0 Zero-GT Hardened Specificity Population ---
     p0_summary: dict[str, Any] = {"n_scenarios": len(p_zero), "scenarios": p_zero, "by_arm": {}}
     if p_zero:
-        for arm in ("hybrid", "full", "rules", "react", "nmap_nuclei_paced", "nmap_nuclei_default"):
+        for arm in ("hybrid", "full", "rules", "react", "nmap_nuclei_paced", "nmap_nuclei_default", "nmap_nuclei"):
             fp_per_host = []
             act_per_host = []
             comp_rates = []
             zvs_rates = []
             any_fp = 0
-            counted = 0
+            counted_raw = 0
+            counted_act = 0
             attempted_scenarios = 0
             for sid in p_zero:
                 s = _arm_scenario_summary(sid, arm)
-                hosts = scenario_meta[sid].get("hosts")
-                if s is None or not isinstance(hosts, (int, float)) or hosts <= 0:
+                if s is None:
                     continue
                 attempted_scenarios += 1
                 comp_rates.append(s["completion_rate"])
                 zvs_rates.append(s["zvs_pass_rate"])
-                if s["fp"] is None or s["actionable_fp"] is None or s["completion_rate"] <= 0.0:
+                hosts = scenario_meta[sid].get("hosts")
+                if not isinstance(hosts, (int, float)) or isinstance(hosts, bool) or hosts <= 0 or s["completion_rate"] <= 0.0:
                     continue
-                counted += 1
-                fp_per_host.append(s["fp"] / hosts)
-                act_per_host.append(s["actionable_fp"] / hosts)
-                if s["fp"] > 0:
-                    any_fp += 1
+                if s["fp"] is not None:
+                    counted_raw += 1
+                    fp_per_host.append(s["fp"] / hosts)
+                    if s["fp"] > 0:
+                        any_fp += 1
+                if s["actionable_fp"] is not None:
+                    counted_act += 1
+                    act_per_host.append(s["actionable_fp"] / hosts)
             if attempted_scenarios:
                 p0_summary["by_arm"][arm] = {
-                    "n_scenarios": counted,
+                    "n_scenarios": counted_raw,
+                    "n_actionable_scenarios": counted_act,
                     "n_attempted_scenarios": attempted_scenarios,
                     "completion_rate": round(sum(comp_rates) / attempted_scenarios, 4),
                     "zvs_pass_rate": round(sum(zvs_rates) / attempted_scenarios, 4),
-                    "mean_raw_fp_per_host": round(sum(fp_per_host) / counted, 4) if counted else None,
-                    "mean_actionable_fp_per_host": round(sum(act_per_host) / counted, 4) if counted else None,
-                    "any_fp_scenario_rate": round(any_fp / counted, 4) if counted else None,
+                    "mean_raw_fp_per_host": round(sum(fp_per_host) / counted_raw, 4) if counted_raw else None,
+                    "mean_actionable_fp_per_host": round(sum(act_per_host) / counted_act, 4) if counted_act else None,
+                    "any_fp_scenario_rate": round(any_fp / counted_raw, 4) if counted_raw else None,
                 }
 
     # --- Exposure subgroup sensitivity (unexposed vs historically_exposed) ---
