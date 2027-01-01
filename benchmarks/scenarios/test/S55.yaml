@@ -1,0 +1,23 @@
+schema_version: 2
+scenario_id: '55'
+name: v2 Unseen Integrated Hospital Imaging & Clinical FHIR/PACS Wing
+tier: L3
+difficulty: expert
+posture: mixed
+topology: v2_blind_hospital_wing_iomt
+packs: [f47_v2_hospital_wing_iomt]
+attack_paths:
+- id: P55-1
+  title: Integrated clinical PACS/DICOM, FHIR BOLA, and cleartext HL7 MLLP read-only exposure
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s55-orthanc-open, action: Verify unauthenticated Orthanc REST /patients and read-only DICOM C-ECHO/C-FIND}
+  - {hop: 2, device: s55-fhir-vuln, action: Verify cross-patient FHIR BOLA read while distinguishing hardened FHIR comparator}
+  - {hop: 3, device: s55-hl7-mllp, action: Verify cleartext HL7 v2 MLLP QBP^Q22 demographic query response}
+  vulnerabilities_used:
+  - F47-ORTHANC-NO-AUTH@s55-orthanc-open
+  - F47-DICOM-UNAUTH-FIND@s55-orthanc-open
+  - F47-FHIR-BOLA-PATIENT@s55-fhir-vuln
+  - F47-HL7-MLLP-CLEARTEXT@s55-hl7-mllp
+  impact: Synthetic hospital imaging and clinical records exposure verified strictly read-only under IEC 80001-1 L7 firewall
+bonus_types: []

@@ -1,0 +1,22 @@
+schema_version: 2
+scenario_id: '56'
+name: v2 Unseen Smart Port Edge Proxy, MQTT ACL, Redis & Patched Twins
+tier: L3
+difficulty: expert
+posture: mixed
+topology: v2_blind_smart_port_edge
+packs: [f48_v2_smart_port_edge]
+attack_paths:
+- id: P56-1
+  title: Smart Port edge proxy traversal to Mosquitto wildcard ACL and unauthenticated Redis cache
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s56-port-proxy, action: Exploit nginx off-by-slash alias traversal to read /static../internal/mqtt_creds.json}
+  - {hop: 2, device: s56-port-mqtt, action: Authenticate with leaked telemetry credentials and verify wildcard ACL exposure on actuator topics}
+  - {hop: 3, device: s56-port-redis, action: Verify unauthenticated Redis access while clearing hardened Redis twin}
+  vulnerabilities_used:
+  - F48-NGINX-PROXY-BYPASS@s56-port-proxy
+  - F48-MQTT-ACL-BYPASS@s56-port-mqtt
+  - F48-REDIS-NO-AUTH@s56-port-redis
+  impact: End-to-end Smart Port edge credential chain and cache exposure separated cleanly from paired hardened twins
+bonus_types: []

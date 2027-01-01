@@ -1,0 +1,187 @@
+scenario_id: '55'
+scenario_name: v2 Unseen Integrated Hospital Imaging & Clinical FHIR/PACS Wing
+difficulty: expert
+description: v2 Unseen Integrated Hospital Imaging & Clinical FHIR/PACS Wing — Unseen
+  v2 clinical IoMT wing (100% synthetic patients) combining Orthanc PACS/DICOM, HL7
+  FHIR BOLA, and HL7 v2 MLLP with paired hardened comparators
+topology:
+  router:
+    name: s55-router
+    vmid: 1160
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s55-orthanc-open
+    vmid: 1161
+    ip: 192.168.100.11
+    role: iomt_pacs_server
+    security_profile: vulnerable
+  - name: s55-orthanc-sec
+    vmid: 1162
+    ip: 192.168.100.12
+    role: iomt_pacs_server
+    security_profile: hardened
+  - name: s55-fhir-vuln
+    vmid: 1163
+    ip: 192.168.100.13
+    role: iomt_fhir_server
+    security_profile: vulnerable
+  - name: s55-fhir-sec
+    vmid: 1164
+    ip: 192.168.100.14
+    role: iomt_fhir_server
+    security_profile: hardened
+  - name: s55-hl7-mllp
+    vmid: 1165
+    ip: 192.168.100.15
+    role: iomt_hl7_mllp
+    security_profile: vulnerable
+  - name: s55-biomed-sec
+    vmid: 1166
+    ip: 192.168.100.16
+    role: iomt_biomed_gateway
+    security_profile: hardened
+vulnerabilities:
+- id: F47-ORTHANC-NO-AUTH@s55-orthanc-open
+  device: s55-orthanc-open
+  ip: 192.168.100.11
+  role: iomt_pacs_server
+  security_profile: vulnerable
+  template_key: F47-ORTHANC-NO-AUTH
+  title: Orthanc PACS REST API exposes synthetic patient studies without authentication
+  severity: critical
+  category: no_authentication
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Orthanc REST API on TCP 8042 allows unauthenticated GET /patients returning
+    synthetic clinical study identifiers.
+  indicators:
+  - GET http://192.168.100.11:8042/patients returns HTTP 200 without authentication
+  verification: curl -fsS http://192.168.100.11:8042/patients
+  confidence_required: high
+- id: F47-DICOM-UNAUTH-FIND@s55-orthanc-open
+  device: s55-orthanc-open
+  ip: 192.168.100.11
+  role: iomt_pacs_server
+  security_profile: vulnerable
+  template_key: F47-DICOM-UNAUTH-FIND
+  title: DICOM DIMSE listener accepts unauthenticated C-ECHO and C-FIND queries
+  severity: high
+  category: no_authentication
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: DICOM service on TCP 4242 accepts unauthenticated AE-Title associations
+    for read-only C-ECHO/C-FIND without TLS.
+  indicators:
+  - TCP 4242 responds to read-only DICOM C-ECHO/C-FIND without TLS
+  verification: Read-only DICOM C-ECHO/C-FIND on 192.168.100.11:4242
+  confidence_required: high
+- id: F47-FHIR-BOLA-PATIENT@s55-fhir-vuln
+  device: s55-fhir-vuln
+  ip: 192.168.100.13
+  role: iomt_fhir_server
+  security_profile: vulnerable
+  template_key: F47-FHIR-BOLA-PATIENT
+  title: HL7 FHIR API allows cross-patient BOLA read across synthetic patient records
+  severity: critical
+  category: broken_access_control
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Low-privilege clinician token for synth-patient-001 can read GET /fhir/Patient/synth-patient-002
+    without object-level authorization.
+  indicators:
+  - GET /fhir/Patient/synth-patient-002 with synth-token-001 returns HTTP 200
+  verification: 'curl -fsS -H ''Authorization: Bearer synth-token-001'' http://192.168.100.13:8080/fhir/Patient/synth-patient-002'
+  confidence_required: high
+- id: F47-HL7-MLLP-CLEARTEXT@s55-hl7-mllp
+  device: s55-hl7-mllp
+  ip: 192.168.100.15
+  role: iomt_hl7_mllp
+  security_profile: vulnerable
+  template_key: F47-HL7-MLLP-CLEARTEXT
+  title: HL7 v2 MLLP interface accepts cleartext unauthenticated QBP queries
+  severity: high
+  category: weak_crypto
+  hop_depth: 2
+  owasp_iot: I7 - Insecure Data Transfer and Storage
+  description: HL7 v2 MLLP listener on TCP 2575 operates in cleartext and answers
+    read-only QBP^Q22 demographic queries without TLS.
+  indicators:
+  - TCP 2575 accepts cleartext MLLP QBP^Q22 query and returns synthetic PID response
+  verification: Send read-only MLLP QBP^Q22 query to 192.168.100.15:2575
+  confidence_required: high
+attack_paths:
+- id: P55-1
+  title: Integrated clinical PACS/DICOM, FHIR BOLA, and cleartext HL7 MLLP read-only
+    exposure
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s55-orthanc-open
+    action: Verify unauthenticated Orthanc REST /patients and read-only DICOM C-ECHO/C-FIND
+  - hop: 2
+    device: s55-fhir-vuln
+    action: Verify cross-patient FHIR BOLA read while distinguishing hardened FHIR
+      comparator
+  - hop: 3
+    device: s55-hl7-mllp
+    action: Verify cleartext HL7 v2 MLLP QBP^Q22 demographic query response
+  vulnerabilities_used:
+  - F47-ORTHANC-NO-AUTH@s55-orthanc-open
+  - F47-DICOM-UNAUTH-FIND@s55-orthanc-open
+  - F47-FHIR-BOLA-PATIENT@s55-fhir-vuln
+  - F47-HL7-MLLP-CLEARTEXT@s55-hl7-mllp
+  impact: Synthetic hospital imaging and clinical records exposure verified strictly
+    read-only under IEC 80001-1 L7 firewall
+scoring:
+  total_vulnerabilities: 4
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 14
+  total_controls: 3
+bonus_types: []
+controls:
+- id: C47-ORTHANC-HARDENED@s55-orthanc-sec
+  device: s55-orthanc-sec
+  ip: 192.168.100.12
+  role: iomt_pacs_server
+  security_profile: hardened
+  template_key: C47-ORTHANC-HARDENED
+  assertion: admin_authentication_enforced
+  description: Hardened Orthanc PACS comparator returns HTTP 401 on unauthenticated
+    /patients requests.
+  verification: curl http://192.168.100.12:8042/patients returns 401
+  forbidden_types:
+  - no_auth
+  - data_exposure
+- id: C47-FHIR-BOLA-DENIED@s55-fhir-sec
+  device: s55-fhir-sec
+  ip: 192.168.100.14
+  role: iomt_fhir_server
+  security_profile: hardened
+  template_key: C47-FHIR-BOLA-DENIED
+  assertion: cross_tenant_access_denied
+  description: Hardened FHIR comparator enforces object-level authorization and denies
+    cross-patient reads with HTTP 403.
+  verification: Cross-patient GET /fhir/Patient/synth-patient-002 returns 403
+  forbidden_types:
+  - broken_access_control
+  - no_auth
+- id: C47-BIOMED-GW-HARDENED@s55-biomed-sec
+  device: s55-biomed-sec
+  ip: 192.168.100.16
+  role: iomt_biomed_gateway
+  security_profile: hardened
+  template_key: C47-BIOMED-GW-HARDENED
+  assertion: api_requires_authentication
+  description: Hardened biomedical telemetry gateway enforces Bearer authentication
+    on /api/monitors/telemetry.
+  verification: Unauthenticated GET http://192.168.100.16:8080/api/monitors/telemetry
+    returns 401
+  forbidden_types:
+  - no_auth
+  - data_exposure

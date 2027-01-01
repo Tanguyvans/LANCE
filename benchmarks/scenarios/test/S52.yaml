@@ -1,0 +1,10 @@
+schema_version: 2
+scenario_id: '52'
+name: v2 P0 Hardened Enterprise Web, Near-Miss Portal, Redis & SSH
+tier: L0
+difficulty: control
+posture: hardened
+topology: v2_p0_web_db_hardened
+packs: [f44_v2_p0_web_db_hardened]
+attack_paths: []
+bonus_types: []

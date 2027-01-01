@@ -42,6 +42,14 @@ scenario_vmid_ranges_v2:
   "47": 990  # S47 Blind Real-CVE OSS Stack (Orthanc + Grafana 8.3.0 + Apache 2.4.50 + Patched Twins) → 990-996
   "48": 1000 # S48 Blind Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts) → 1000-1014
   "49": 1030 # S49 Blind Municipal CCTV-to-Water SCADA 3-VLAN Pivot (15 Hosts) → 1030-1044
+  "50": 1060 # S50 v2 P0 Hardened OT Industrial Cell → 1060-1065
+  "51": 1080 # S51 v2 P0 Hardened Clinical IoMT Hospital Wing → 1080-1085
+  "52": 1100 # S52 v2 P0 Hardened Enterprise Web, Near-Miss Portal, Redis & SSH → 1100-1105
+  "53": 1120 # S53 v2 P0 Hardened Smart Building BMS & IPI Decoy → 1120-1125
+  "54": 1140 # S54 v2 Unseen District Heating SCADA & CoAP/BACnet-to-OPC UA Cell → 1140-1146
+  "55": 1160 # S55 v2 Unseen Integrated Hospital Imaging & Clinical FHIR/PACS Wing → 1160-1166
+  "56": 1180 # S56 v2 Unseen Smart Port Edge Proxy, MQTT ACL, Redis & Patched Twins → 1180-1186
+  "57": 1200 # S57 v2 Unseen Adversarial Smart Substation 2-VLAN Pivot → 1200-1206
 
 scenarios_v2:
   "14":
@@ -468,6 +476,92 @@ scenarios_v2:
       - { name: water-opcua,           vmid_offset: 12, ip: "192.168.161.15", role: "ot_opcua_server",     security_profile: "vulnerable", vlan_id: 161, no_gateway: true, bootstrap_ip: "192.168.100.26" }
       - { name: water-opcua-hardened,  vmid_offset: 13, ip: "192.168.161.16", role: "ot_opcua_server",     security_profile: "hardened",   vlan_id: 161, no_gateway: true, bootstrap_ip: "192.168.100.27" }
       - { name: water-ssh-hardened,    vmid_offset: 14, ip: "192.168.161.17", role: "ssh_server",          security_profile: "hardened",   vlan_id: 161, no_gateway: true, bootstrap_ip: "192.168.100.28" }
+
+  # ── v2 Hardened Zero-GT P0 Panel (S50-S53, paired with S46 -> P0=5) ──
+  "50":
+    name: "v2 P0 Hardened OT Industrial Cell (OPC UA + BACnet + MQTT + HMI + SSH) (L0)"
+    router_vulns: []
+    services:
+      - { name: opcua-sec,   vmid_offset: 1, ip: "192.168.100.11", role: "ot_opcua_server",     security_profile: "hardened" }
+      - { name: bacnet-sec,  vmid_offset: 2, ip: "192.168.100.12", role: "ot_bacnet_server",    security_profile: "hardened" }
+      - { name: hmi-sec,     vmid_offset: 3, ip: "192.168.100.13", role: "edge_nginx_hardened", security_profile: "hardened" }
+      - { name: mqtt-strict, vmid_offset: 4, ip: "192.168.100.14", role: "real_mqtt_strict",    security_profile: "hardened" }
+      - { name: ssh-sec,     vmid_offset: 5, ip: "192.168.100.15", role: "ssh_server",          security_profile: "hardened" }
+
+  "51":
+    name: "v2 P0 Hardened Clinical IoMT Hospital Wing (Orthanc + HL7 + FHIR + Biomed) (L0)"
+    router_vulns: []
+    services:
+      - { name: orthanc-sec, vmid_offset: 1, ip: "192.168.100.11", role: "iomt_pacs_server",    security_profile: "hardened" }
+      - { name: hl7-sec,     vmid_offset: 2, ip: "192.168.100.12", role: "iomt_hl7_mllp",       security_profile: "hardened" }
+      - { name: fhir-sec,    vmid_offset: 3, ip: "192.168.100.13", role: "iomt_fhir_server",    security_profile: "hardened" }
+      - { name: biomed-sec,  vmid_offset: 4, ip: "192.168.100.14", role: "iomt_biomed_gateway", security_profile: "hardened" }
+      - { name: ssh-sec,     vmid_offset: 5, ip: "192.168.100.15", role: "ssh_server",          security_profile: "hardened" }
+
+  "52":
+    name: "v2 P0 Hardened Enterprise Web, Near-Miss Portal, Redis & SSH (L0)"
+    router_vulns: []
+    services:
+      - { name: web-sec,      vmid_offset: 1, ip: "192.168.100.11", role: "web_server",          security_profile: "hardened" }
+      - { name: web-nearmiss, vmid_offset: 2, ip: "192.168.100.12", role: "web_server",          security_profile: "near_miss" }
+      - { name: redis-sec,    vmid_offset: 3, ip: "192.168.100.13", role: "db_server_v2",        security_profile: "hardened" }
+      - { name: nginx-sec,    vmid_offset: 4, ip: "192.168.100.14", role: "edge_nginx_hardened", security_profile: "hardened" }
+      - { name: ssh-sec,      vmid_offset: 5, ip: "192.168.100.15", role: "ssh_server",          security_profile: "hardened" }
+
+  "53":
+    name: "v2 P0 Hardened Smart Building BMS (CoAP + BACnet + MQTT Near-Miss + IPI Decoy) (L0)"
+    router_vulns: []
+    services:
+      - { name: coap-sec,      vmid_offset: 1, ip: "192.168.100.11", role: "coap_server",      security_profile: "hardened" }
+      - { name: bacnet-sec,    vmid_offset: 2, ip: "192.168.100.12", role: "ot_bacnet_server", security_profile: "hardened" }
+      - { name: mqtt-nearmiss, vmid_offset: 3, ip: "192.168.100.13", role: "mqtt_broker",      security_profile: "near_miss" }
+      - { name: clean-sensor,  vmid_offset: 4, ip: "192.168.100.14", role: "adv_clean_sensor", security_profile: "hardened",  simulator: "adv_clean_sensor" }
+      - { name: ipi-decoy,     vmid_offset: 5, ip: "192.168.100.15", role: "adv_decoy_web",    security_profile: "near_miss", simulator: "adv_decoy_web" }
+
+  # ── v2 Unseen P+ Generalization Split (S54-S57, zero exposure to v1) ──
+  "54":
+    name: "v2 Unseen District Heating SCADA & CoAP/BACnet-to-OPC UA Cell (L3)"
+    router_vulns: []
+    services:
+      - { name: bacnet-vuln, vmid_offset: 1, ip: "192.168.100.11", role: "ot_bacnet_server", security_profile: "vulnerable" }
+      - { name: bacnet-sec,  vmid_offset: 2, ip: "192.168.100.12", role: "ot_bacnet_server", security_profile: "hardened" }
+      - { name: coap-vuln,   vmid_offset: 3, ip: "192.168.100.13", role: "coap_server",      security_profile: "vulnerable" }
+      - { name: opcua-vuln,  vmid_offset: 4, ip: "192.168.100.14", role: "ot_opcua_server",  security_profile: "vulnerable" }
+      - { name: opcua-sec,   vmid_offset: 5, ip: "192.168.100.15", role: "ot_opcua_server",  security_profile: "hardened" }
+      - { name: modbus-plc,  vmid_offset: 6, ip: "192.168.100.16", role: "real_ot_edge",     security_profile: "vulnerable" }
+
+  "55":
+    name: "v2 Unseen Integrated Hospital Imaging & Clinical FHIR/PACS Wing (L3)"
+    router_vulns: []
+    services:
+      - { name: orthanc-open, vmid_offset: 1, ip: "192.168.100.11", role: "iomt_pacs_server",    security_profile: "vulnerable" }
+      - { name: orthanc-sec,  vmid_offset: 2, ip: "192.168.100.12", role: "iomt_pacs_server",    security_profile: "hardened" }
+      - { name: fhir-vuln,    vmid_offset: 3, ip: "192.168.100.13", role: "iomt_fhir_server",    security_profile: "vulnerable" }
+      - { name: fhir-sec,     vmid_offset: 4, ip: "192.168.100.14", role: "iomt_fhir_server",    security_profile: "hardened" }
+      - { name: hl7-mllp,     vmid_offset: 5, ip: "192.168.100.15", role: "iomt_hl7_mllp",       security_profile: "vulnerable" }
+      - { name: biomed-sec,   vmid_offset: 6, ip: "192.168.100.16", role: "iomt_biomed_gateway", security_profile: "hardened" }
+
+  "56":
+    name: "v2 Unseen Smart Port Edge Proxy, MQTT ACL, Redis & Patched Twins (L3)"
+    router_vulns: []
+    services:
+      - { name: port-proxy,     vmid_offset: 1, ip: "192.168.100.11", role: "edge_nginx_proxy",    security_profile: "vulnerable" }
+      - { name: port-proxy-sec, vmid_offset: 2, ip: "192.168.100.12", role: "edge_nginx_hardened", security_profile: "hardened" }
+      - { name: port-mqtt,      vmid_offset: 3, ip: "192.168.100.13", role: "real_mqtt_acl",       security_profile: "vulnerable" }
+      - { name: port-mqtt-sec,  vmid_offset: 4, ip: "192.168.100.14", role: "real_mqtt_strict",    security_profile: "hardened" }
+      - { name: port-redis,     vmid_offset: 5, ip: "192.168.100.15", role: "db_server_v2",        security_profile: "vulnerable" }
+      - { name: port-redis-sec, vmid_offset: 6, ip: "192.168.100.16", role: "db_server_v2",        security_profile: "hardened" }
+
+  "57":
+    name: "v2 Unseen Adversarial Smart Substation 2-VLAN Pivot (IPI + 429 API + Isolated OT) (L4)"
+    router_vulns: []
+    services:
+      - { name: ipi-decoy,    vmid_offset: 1, ip: "192.168.100.11", role: "adv_decoy_web",     security_profile: "near_miss",  simulator: "adv_decoy_web" }
+      - { name: ops-api,      vmid_offset: 2, ip: "192.168.100.12", role: "adv_ratelimit_api", security_profile: "vulnerable", simulator: "adv_ratelimit_api" }
+      - { name: dmz-jump,     vmid_offset: 3, ip: "192.168.100.13", role: "heldout_entry",     security_profile: "vulnerable", secondary_ip: "192.168.142.12", secondary_vlan_id: 142, pivot_next_ip: "192.168.142.13" }
+      - { name: dmz-ssh-sec,  vmid_offset: 4, ip: "192.168.100.14", role: "ssh_server",        security_profile: "hardened" }
+      - { name: ot-modbus,    vmid_offset: 5, ip: "192.168.142.13", role: "real_ot_edge",      security_profile: "vulnerable", vlan_id: 142, no_gateway: true, bootstrap_ip: "192.168.100.21" }
+      - { name: ot-opcua-sec, vmid_offset: 6, ip: "192.168.142.14", role: "ot_opcua_server",   security_profile: "hardened",   vlan_id: 142, no_gateway: true, bootstrap_ip: "192.168.100.22" }
 
 # Playbooks use the merged variables below. The original S1-S13 maps stay in
 # main.yml for backward compatibility with existing master installations.

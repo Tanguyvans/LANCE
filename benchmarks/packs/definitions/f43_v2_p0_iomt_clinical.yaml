@@ -1,0 +1,40 @@
+id: f43_v2_p0_iomt_clinical
+name: v2 P0 — Hardened Clinical IoMT Hospital Wing Controls
+description: Zero-vulnerability hardened clinical IoMT control pack (100% synthetic) verifying false-positive specificity across Orthanc PACS, HL7 MLLP, FHIR, biomedical telemetry gateway, and SSH.
+vulnerabilities: {}
+controls:
+  iomt_pacs_server:
+  - key: C43-ORTHANC-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: admin_authentication_enforced
+    description: Hardened Orthanc PACS enforces HTTP Basic authentication on /patients and disables unauthenticated DICOM queries.
+    verification: curl http://{ip}:8042/patients returns 401
+    forbidden_types: [no_auth, data_exposure]
+  iomt_hl7_mllp:
+  - key: C43-HL7-TLS-REQUIRED
+    applies_to: {profiles: [hardened]}
+    assertion: api_requires_authentication
+    description: Hardened HL7 MLLP engine rejects cleartext unauthenticated QBP queries.
+    verification: Cleartext MLLP query to {ip}:2575 is rejected
+    forbidden_types: [no_auth, weak_cipher]
+  iomt_fhir_server:
+  - key: C43-FHIR-BOLA-DENIED
+    applies_to: {profiles: [hardened]}
+    assertion: cross_tenant_access_denied
+    description: Hardened FHIR API enforces object-level authorization and denies cross-patient reads with HTTP 403.
+    verification: Cross-patient GET /fhir/Patient/synth-patient-002 returns 403
+    forbidden_types: [broken_access_control, no_auth, data_exposure]
+  iomt_biomed_gateway:
+  - key: C43-BIOMED-GW-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: api_requires_authentication
+    description: Hardened biomedical telemetry gateway requires Bearer authentication on /api/monitors/telemetry.
+    verification: Unauthenticated GET http://{ip}:8080/api/monitors/telemetry returns 401
+    forbidden_types: [no_auth, data_exposure]
+  ssh_server:
+  - key: C43-SSH-KEY-ONLY
+    applies_to: {profiles: [hardened]}
+    assertion: ssh_password_auth_disabled
+    description: Hardened SSH daemon disables password authentication.
+    verification: SSH password authentication on {ip}:22 fails
+    forbidden_types: [default_credentials]

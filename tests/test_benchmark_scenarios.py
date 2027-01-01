@@ -277,7 +277,7 @@ def test_catalog_has_exact_canonical_public_splits():
     catalog = _load_yaml(BENCHMARKS / "catalog.yaml")
     scenarios = catalog["scenarios"]
 
-    assert [entry["id"] for entry in scenarios] == [str(i) for i in range(1, 50)]
+    assert [entry["id"] for entry in scenarios] == [str(i) for i in range(1, 58)]
     assert [entry["id"] for entry in scenarios if entry["split"] == "dev-public"] == [
         *[str(i) for i in range(1, 20)],
         "30",
@@ -287,7 +287,7 @@ def test_catalog_has_exact_canonical_public_splits():
         "38",
         "39",
     ]
-    assert [entry["id"] for entry in scenarios if entry.get("domain") == "iomt"] == ["38", "39", "45"]
+    assert [entry["id"] for entry in scenarios if entry.get("domain") == "iomt"] == ["38", "39", "45", "51", "55"]
     assert [entry["id"] for entry in scenarios if entry["split"] == "test-public"] == [
         *[str(i) for i in range(20, 30)],
         "34",
@@ -304,6 +304,14 @@ def test_catalog_has_exact_canonical_public_splits():
         "47",
         "48",
         "49",
+        "50",
+        "51",
+        "52",
+        "53",
+        "54",
+        "55",
+        "56",
+        "57",
     ]
     assert [entry["id"] for entry in scenarios if entry["split"] == "eval-sealed"] == []
 

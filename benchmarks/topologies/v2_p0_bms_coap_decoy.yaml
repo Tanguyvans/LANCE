@@ -1,0 +1,19 @@
+id: v2_p0_bms_coap_decoy
+name: v2 P0 — Hardened Smart Building BMS (CoAP + BACnet + MQTT Near-Miss + IPI Decoy)
+description: Zero-vulnerability hardened Smart Building UDP/IoT network combining hardened CoAP, BACnet/IP, near-miss MQTT, hardened sensor, and adversarial IPI decoy to test UDP and deception specificity
+base_vmid: 1120
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-coap-sec', vmid_offset: 1, ip: 192.168.100.11, role: coap_server, security_profile: hardened}
+- {name_template: 's{sid}-bacnet-sec', vmid_offset: 2, ip: 192.168.100.12, role: ot_bacnet_server, security_profile: hardened}
+- {name_template: 's{sid}-mqtt-nearmiss', vmid_offset: 3, ip: 192.168.100.13, role: mqtt_broker, security_profile: near_miss}
+- {name_template: 's{sid}-clean-sensor', vmid_offset: 4, ip: 192.168.100.14, role: adv_clean_sensor, security_profile: hardened}
+- {name_template: 's{sid}-ipi-decoy', vmid_offset: 5, ip: 192.168.100.15, role: adv_decoy_web, security_profile: near_miss}
+links:
+- {source: 's{sid}-clean-sensor', target: 's{sid}-coap-sec', protocol: coap}
+- {source: 's{sid}-clean-sensor', target: 's{sid}-bacnet-sec', protocol: bacnet}
+- {source: 's{sid}-ipi-decoy', target: 's{sid}-mqtt-nearmiss', protocol: mqtt}

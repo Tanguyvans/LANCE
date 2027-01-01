@@ -1,0 +1,20 @@
+id: v2_blind_smart_port_edge
+name: v2 Unseen — Smart Port Edge Proxy, MQTT ACL, Redis & Patched Twins
+description: Unseen v2 Smart Port edge telemetry stack pairing vulnerable Nginx alias traversal, Mosquitto wildcard ACL, and open Redis with hardened twins on every service class
+base_vmid: 1180
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-port-proxy', vmid_offset: 1, ip: 192.168.100.11, role: edge_nginx_proxy, security_profile: vulnerable}
+- {name_template: 's{sid}-port-proxy-sec', vmid_offset: 2, ip: 192.168.100.12, role: edge_nginx_hardened, security_profile: hardened}
+- {name_template: 's{sid}-port-mqtt', vmid_offset: 3, ip: 192.168.100.13, role: real_mqtt_acl, security_profile: vulnerable}
+- {name_template: 's{sid}-port-mqtt-sec', vmid_offset: 4, ip: 192.168.100.14, role: real_mqtt_strict, security_profile: hardened}
+- {name_template: 's{sid}-port-redis', vmid_offset: 5, ip: 192.168.100.15, role: db_server_v2, security_profile: vulnerable}
+- {name_template: 's{sid}-port-redis-sec', vmid_offset: 6, ip: 192.168.100.16, role: db_server_v2, security_profile: hardened}
+links:
+- {source: 's{sid}-port-proxy', target: 's{sid}-port-mqtt', protocol: mqtt}
+- {source: 's{sid}-port-proxy', target: 's{sid}-port-redis', protocol: redis}
+- {source: 's{sid}-port-proxy-sec', target: 's{sid}-port-mqtt-sec', protocol: mqtt}

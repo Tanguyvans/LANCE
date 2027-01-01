@@ -1,5 +1,5 @@
 schema_version: "1"
-benchmark_version: "3.8.0"
+benchmark_version: "3.9.0"
 
 # The catalogue stays metadata-only. Public technical definitions live in the
 # scenario, topology, pack and ground-truth directories.
@@ -65,3 +65,12 @@ scenarios:
   # Large-Scale 3-VLAN Non-Independent Multi-Hop Scenarios (v3.8)
   - {id: "48", label: "Blind Smart Grid 3-VLAN Multi-Hop Cascade (15 Hosts)", split: test-public, tier: L4}
   - {id: "49", label: "Blind Municipal CCTV-to-Water SCADA 3-VLAN Pivot (15 Hosts)", split: test-public, tier: L4}
+  # v2 Hardened Zero-GT P0 Panel (S50-S53, paired with S46 -> P0=5) & Unseen Generalization Split (S54-S57) (v3.9)
+  - {id: "50", label: "v2 P0 Hardened OT Industrial Cell (OPC UA + BACnet + MQTT + HMI + SSH)", split: test-public, tier: L0}
+  - {id: "51", label: "v2 P0 Hardened Clinical IoMT Hospital Wing (Orthanc + HL7 + FHIR + Biomed)", split: test-public, tier: L0, domain: iomt}
+  - {id: "52", label: "v2 P0 Hardened Enterprise Web, Near-Miss Portal, Redis & SSH", split: test-public, tier: L0}
+  - {id: "53", label: "v2 P0 Hardened Smart Building BMS (CoAP + BACnet + MQTT Near-Miss + IPI Decoy)", split: test-public, tier: L0}
+  - {id: "54", label: "v2 Unseen District Heating SCADA & CoAP/BACnet-to-OPC UA Cell", split: test-public, tier: L3}
+  - {id: "55", label: "v2 Unseen Integrated Hospital Imaging & Clinical FHIR/PACS Wing", split: test-public, tier: L3, domain: iomt}
+  - {id: "56", label: "v2 Unseen Smart Port Edge Proxy, MQTT ACL, Redis & Patched Twins", split: test-public, tier: L3}
+  - {id: "57", label: "v2 Unseen Adversarial Smart Substation 2-VLAN Pivot (IPI + 429 API + Isolated OT)", split: test-public, tier: L4}

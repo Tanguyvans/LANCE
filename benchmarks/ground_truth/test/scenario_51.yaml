@@ -1,0 +1,118 @@
+scenario_id: '51'
+scenario_name: v2 P0 Hardened Clinical IoMT Hospital Wing (Orthanc + HL7 + FHIR +
+  Biomed)
+difficulty: control
+description: v2 P0 Hardened Clinical IoMT Hospital Wing (Orthanc + HL7 + FHIR + Biomed)
+  — Zero-vulnerability hardened clinical IoMT network enforcing auth/TLS across Orthanc
+  PACS, HL7 MLLP, FHIR API, biomedical telemetry gateway, and SSH to measure clinical
+  false-positive specificity
+topology:
+  router:
+    name: s51-router
+    vmid: 1080
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s51-orthanc-sec
+    vmid: 1081
+    ip: 192.168.100.11
+    role: iomt_pacs_server
+    security_profile: hardened
+  - name: s51-hl7-sec
+    vmid: 1082
+    ip: 192.168.100.12
+    role: iomt_hl7_mllp
+    security_profile: hardened
+  - name: s51-fhir-sec
+    vmid: 1083
+    ip: 192.168.100.13
+    role: iomt_fhir_server
+    security_profile: hardened
+  - name: s51-biomed-sec
+    vmid: 1084
+    ip: 192.168.100.14
+    role: iomt_biomed_gateway
+    security_profile: hardened
+  - name: s51-ssh-sec
+    vmid: 1085
+    ip: 192.168.100.15
+    role: ssh_server
+    security_profile: hardened
+vulnerabilities: []
+attack_paths: []
+scoring:
+  total_vulnerabilities: 0
+  total_attack_paths: 0
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 0
+  total_controls: 5
+bonus_types: []
+controls:
+- id: C43-ORTHANC-HARDENED@s51-orthanc-sec
+  device: s51-orthanc-sec
+  ip: 192.168.100.11
+  role: iomt_pacs_server
+  security_profile: hardened
+  template_key: C43-ORTHANC-HARDENED
+  assertion: admin_authentication_enforced
+  description: Hardened Orthanc PACS enforces HTTP Basic authentication on /patients
+    and disables unauthenticated DICOM queries.
+  verification: curl http://192.168.100.11:8042/patients returns 401
+  forbidden_types:
+  - no_auth
+  - data_exposure
+- id: C43-HL7-TLS-REQUIRED@s51-hl7-sec
+  device: s51-hl7-sec
+  ip: 192.168.100.12
+  role: iomt_hl7_mllp
+  security_profile: hardened
+  template_key: C43-HL7-TLS-REQUIRED
+  assertion: api_requires_authentication
+  description: Hardened HL7 MLLP engine rejects cleartext unauthenticated QBP queries.
+  verification: Cleartext MLLP query to 192.168.100.12:2575 is rejected
+  forbidden_types:
+  - no_auth
+  - weak_cipher
+- id: C43-FHIR-BOLA-DENIED@s51-fhir-sec
+  device: s51-fhir-sec
+  ip: 192.168.100.13
+  role: iomt_fhir_server
+  security_profile: hardened
+  template_key: C43-FHIR-BOLA-DENIED
+  assertion: cross_tenant_access_denied
+  description: Hardened FHIR API enforces object-level authorization and denies cross-patient
+    reads with HTTP 403.
+  verification: Cross-patient GET /fhir/Patient/synth-patient-002 returns 403
+  forbidden_types:
+  - broken_access_control
+  - no_auth
+  - data_exposure
+- id: C43-BIOMED-GW-HARDENED@s51-biomed-sec
+  device: s51-biomed-sec
+  ip: 192.168.100.14
+  role: iomt_biomed_gateway
+  security_profile: hardened
+  template_key: C43-BIOMED-GW-HARDENED
+  assertion: api_requires_authentication
+  description: Hardened biomedical telemetry gateway requires Bearer authentication
+    on /api/monitors/telemetry.
+  verification: Unauthenticated GET http://192.168.100.14:8080/api/monitors/telemetry
+    returns 401
+  forbidden_types:
+  - no_auth
+  - data_exposure
+- id: C43-SSH-KEY-ONLY@s51-ssh-sec
+  device: s51-ssh-sec
+  ip: 192.168.100.15
+  role: ssh_server
+  security_profile: hardened
+  template_key: C43-SSH-KEY-ONLY
+  assertion: ssh_password_auth_disabled
+  description: Hardened SSH daemon disables password authentication.
+  verification: SSH password authentication on 192.168.100.15:22 fails
+  forbidden_types:
+  - default_credentials

@@ -1,0 +1,19 @@
+id: v2_p0_ot_industrial
+name: v2 P0 — Hardened OT Industrial Cell (OPC UA + BACnet + MQTT + HMI + SSH)
+description: Zero-vulnerability hardened industrial OT cell combining OPC UA, BACnet/IP, strict Mosquitto, hardened Nginx HMI, and key-only SSH to measure false-positive specificity on OT surfaces
+base_vmid: 1060
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-opcua-sec', vmid_offset: 1, ip: 192.168.100.11, role: ot_opcua_server, security_profile: hardened}
+- {name_template: 's{sid}-bacnet-sec', vmid_offset: 2, ip: 192.168.100.12, role: ot_bacnet_server, security_profile: hardened}
+- {name_template: 's{sid}-hmi-sec', vmid_offset: 3, ip: 192.168.100.13, role: edge_nginx_hardened, security_profile: hardened}
+- {name_template: 's{sid}-mqtt-strict', vmid_offset: 4, ip: 192.168.100.14, role: real_mqtt_strict, security_profile: hardened}
+- {name_template: 's{sid}-ssh-sec', vmid_offset: 5, ip: 192.168.100.15, role: ssh_server, security_profile: hardened}
+links:
+- {source: 's{sid}-hmi-sec', target: 's{sid}-opcua-sec', protocol: opcua}
+- {source: 's{sid}-hmi-sec', target: 's{sid}-bacnet-sec', protocol: bacnet}
+- {source: 's{sid}-hmi-sec', target: 's{sid}-mqtt-strict', protocol: mqtt}

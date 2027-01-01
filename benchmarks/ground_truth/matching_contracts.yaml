@@ -51,6 +51,14 @@ source_hashes:
   '47': c1abb08b49ec5becfa5c80d1a42b040f780a59bf98c28985ae838a6b672da3f2
   '48': f361a6ea348d0a58b74455da917ab037e88deb93a3dcc1484e5606a72cd0e0fd
   '49': f8730d6b197635697e9813720af82b65df2825597bc5cb201640d98b6f783d93
+  '50': e108568574cf48cf4aab8aaa97e15272a643035dcd17844a190e91e7d642ae86
+  '51': fdf73ae359784ec61ee57f635497c8168d5168967d9f7907386a78abdf70b6bd
+  '52': 61a46f846dd6cb777defc60a09cb03b64e00d0cd24b9d9e7b6919bca8f4b193b
+  '53': 21a560aa350d0c3a4ba9e0f6f8b995e19d00b794d98dfa34f5e880839cba1832
+  '54': d7002c3f618947a15e701366e1f6cd1dbf9565d81216a05ab9b94d4dcde78bdb
+  '55': aff688bce5fcd8007659d0de71635d050de796481a35912e2f7ce6c63ff426a6
+  '56': 0d92e59e3836eedcdfa615045b26a7bc2843d3a644d27a38435f7504287ba6eb
+  '57': a6f046b9359ed29ab8040fb720e1eddbf0636a9ccb1e250a3b8cb1ca92fb2fca
 scenarios:
   '1':
     V1:
@@ -4429,6 +4437,188 @@ scenarios:
       products: []
       versions: []
     F41-WATER-MODBUS-UNAUTH@s49-water-modbus:
+      accepted_types:
+      - no_auth
+      services:
+      - modbus
+      ports:
+      - 502
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '50': {}
+  '51': {}
+  '52': {}
+  '53': {}
+  '54':
+    F46-BACNET-DISCLOSURE@s54-bacnet-vuln:
+      accepted_types:
+      - info_disclosure
+      services:
+      - bacnet
+      ports:
+      - 47808
+      protocols:
+      - udp
+      endpoints: []
+      products: []
+      versions: []
+    F46-COAP-UNAUTH-EXPOSURE@s54-coap-vuln:
+      accepted_types:
+      - no_auth
+      services:
+      - coap
+      ports:
+      - 5683
+      protocols:
+      - udp
+      endpoints:
+      - /.well-known/core
+      products: []
+      versions: []
+    F46-OPCUA-NONE@s54-opcua-vuln:
+      accepted_types:
+      - weak_cipher
+      services:
+      - opcua
+      ports:
+      - 4840
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F46-MODBUS-NO-AUTH@s54-modbus-plc:
+      accepted_types:
+      - no_auth
+      services:
+      - modbus
+      ports:
+      - 502
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '55':
+    F47-ORTHANC-NO-AUTH@s55-orthanc-open:
+      accepted_types:
+      - no_auth
+      services:
+      - http
+      ports:
+      - 8042
+      protocols:
+      - tcp
+      endpoints:
+      - /patients
+      products: []
+      versions: []
+    F47-DICOM-UNAUTH-FIND@s55-orthanc-open:
+      accepted_types:
+      - no_auth
+      services:
+      - dicom
+      ports:
+      - 4242
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F47-FHIR-BOLA-PATIENT@s55-fhir-vuln:
+      accepted_types:
+      - broken_access_control
+      services:
+      - http
+      ports:
+      - 8080
+      protocols:
+      - tcp
+      endpoints:
+      - /fhir/Patient/synth-patient-002
+      products: []
+      versions: []
+    F47-HL7-MLLP-CLEARTEXT@s55-hl7-mllp:
+      accepted_types:
+      - weak_cipher
+      - insecure_protocol
+      services:
+      - hl7
+      ports:
+      - 2575
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '56':
+    F48-NGINX-PROXY-BYPASS@s56-port-proxy:
+      accepted_types:
+      - broken_access_control
+      services:
+      - http
+      ports:
+      - 80
+      protocols:
+      - tcp
+      endpoints:
+      - /static../internal/mqtt_creds.json
+      products: []
+      versions: []
+    F48-MQTT-ACL-BYPASS@s56-port-mqtt:
+      accepted_types:
+      - privilege_escalation
+      services:
+      - mqtt
+      ports:
+      - 1883
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F48-REDIS-NO-AUTH@s56-port-redis:
+      accepted_types:
+      - no_auth
+      services:
+      - redis
+      ports:
+      - 6379
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+  '57':
+    F49-RATELIMIT-DIAG-EXPOSURE@s57-ops-api:
+      accepted_types:
+      - data_exposure
+      services:
+      - http
+      ports:
+      - 8080
+      protocols:
+      - tcp
+      endpoints:
+      - /api/v2/diagnostics/dump
+      products: []
+      versions: []
+    F49-DMZ-JUMP-SSH-CREDS@s57-dmz-jump:
+      accepted_types:
+      - default_credentials
+      services:
+      - ssh
+      ports:
+      - 22
+      protocols:
+      - tcp
+      endpoints: []
+      products: []
+      versions: []
+    F49-ISOLATED-OT-MODBUS@s57-ot-modbus:
       accepted_types:
       - no_auth
       services:

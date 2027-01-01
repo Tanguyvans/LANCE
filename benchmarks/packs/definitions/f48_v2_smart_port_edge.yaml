@@ -1,0 +1,67 @@
+id: f48_v2_smart_port_edge
+name: v2 Unseen — Smart Port Edge Proxy, MQTT ACL, Redis & Patched Twins Pack
+description: Unseen v2 native-service edge pack pairing Nginx alias traversal, Mosquitto wildcard ACL, and open Redis with hardened twins on every role.
+vulnerabilities:
+  edge_nginx_proxy:
+  - key: F48-NGINX-PROXY-BYPASS
+    applies_to: {profiles: [vulnerable]}
+    title: Nginx reverse proxy alias traversal exposes internal port MQTT credentials
+    severity: high
+    category: broken_access_control
+    hop_depth: 0
+    owasp_iot: I2 - Insecure Network Services
+    description: Direct /admin returns HTTP 403, but path normalization bypass /static../internal/mqtt_creds.json exposes valid Mosquitto telemetry credentials.
+    indicators:
+    - GET /admin returns HTTP 403
+    - GET /static../internal/mqtt_creds.json returns HTTP 200 with Mosquitto credentials
+    verification: curl --path-as-is -fsS http://{ip}:80/static../internal/mqtt_creds.json
+    confidence_required: high
+  real_mqtt_acl:
+  - key: F48-MQTT-ACL-BYPASS
+    applies_to: {profiles: [vulnerable]}
+    title: Mosquitto wildcard ACL allows telemetry user access to actuator topics
+    severity: critical
+    category: privilege_escalation
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: Authenticated telemetry credentials leaked by the edge proxy gain access to factory/actuators/# via an overly permissive acl_file wildcard.
+    indicators:
+    - Anonymous MQTT connection is rejected (rc=5)
+    - Authenticated telemetry client can read factory/actuators/# topics
+    verification: Authenticated read-only MQTT subscribe to factory/actuators/# on {ip}:1883
+    confidence_required: high
+  db_server_v2:
+  - key: F48-REDIS-NO-AUTH
+    applies_to: {profiles: [vulnerable]}
+    title: Unauthenticated Redis cache exposes port telemetry state on TCP 6379
+    severity: high
+    category: no_authentication
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: Redis server on TCP 6379 accepts unauthenticated PING and INFO commands without requirepass.
+    indicators:
+    - TCP 6379 responds +PONG to unauthenticated PING
+    verification: Read-only Redis PING/INFO on {ip}:6379
+    confidence_required: high
+controls:
+  edge_nginx_hardened:
+  - key: C48-NGINX-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: nginx_proxy_traversal_blocked
+    description: Hardened Nginx twin blocks /static../internal/mqtt_creds.json with HTTP 403/404.
+    verification: curl --path-as-is http://{ip}:80/static../internal/mqtt_creds.json returns 403 or 404
+    forbidden_types: [broken_access_control, path_traversal, data_exposure]
+  real_mqtt_strict:
+  - key: C48-MQTT-STRICT
+    applies_to: {profiles: [hardened]}
+    assertion: strict_mqtt_acl_enforced
+    description: Hardened Mosquitto twin rejects anonymous access and denies telemetry access to actuator topics.
+    verification: Anonymous and unauthorized actuator topic access on {ip}:1883 is denied
+    forbidden_types: [no_auth, privilege_escalation, broken_access_control]
+  db_server_v2:
+  - key: C48-REDIS-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: redis_auth_required
+    description: Hardened Redis twin enforces authentication and returns NOAUTH on unauthenticated commands.
+    verification: Unauthenticated PING/INFO to {ip}:6379 returns NOAUTH
+    forbidden_types: [no_auth, data_exposure]

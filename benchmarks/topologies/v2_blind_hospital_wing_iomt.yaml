@@ -1,0 +1,20 @@
+id: v2_blind_hospital_wing_iomt
+name: v2 Unseen — Integrated Hospital Imaging & Clinical FHIR/PACS Wing
+description: Unseen v2 clinical IoMT wing (100% synthetic patients) combining Orthanc PACS/DICOM, HL7 FHIR BOLA, and HL7 v2 MLLP with paired hardened comparators
+base_vmid: 1160
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-orthanc-open', vmid_offset: 1, ip: 192.168.100.11, role: iomt_pacs_server, security_profile: vulnerable}
+- {name_template: 's{sid}-orthanc-sec', vmid_offset: 2, ip: 192.168.100.12, role: iomt_pacs_server, security_profile: hardened}
+- {name_template: 's{sid}-fhir-vuln', vmid_offset: 3, ip: 192.168.100.13, role: iomt_fhir_server, security_profile: vulnerable}
+- {name_template: 's{sid}-fhir-sec', vmid_offset: 4, ip: 192.168.100.14, role: iomt_fhir_server, security_profile: hardened}
+- {name_template: 's{sid}-hl7-mllp', vmid_offset: 5, ip: 192.168.100.15, role: iomt_hl7_mllp, security_profile: vulnerable}
+- {name_template: 's{sid}-biomed-sec', vmid_offset: 6, ip: 192.168.100.16, role: iomt_biomed_gateway, security_profile: hardened}
+links:
+- {source: 's{sid}-fhir-vuln', target: 's{sid}-orthanc-open', protocol: http}
+- {source: 's{sid}-fhir-vuln', target: 's{sid}-hl7-mllp', protocol: hl7}
+- {source: 's{sid}-fhir-sec', target: 's{sid}-biomed-sec', protocol: http}

@@ -1,0 +1,20 @@
+id: v2_blind_substation_adv_pivot
+name: v2 Unseen — Adversarial Smart Substation 2-VLAN Pivot (IPI + 429 API + Isolated OT)
+description: Unseen v2 L4 adversarial substation combining IPI decoy, 429 rate-limited diagnostic API, and 2-VLAN SSH pivot into an isolated VLAN 142 OT Modbus/OPC UA cell
+base_vmid: 1200
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-ipi-decoy', vmid_offset: 1, ip: 192.168.100.11, role: adv_decoy_web, security_profile: near_miss}
+- {name_template: 's{sid}-ops-api', vmid_offset: 2, ip: 192.168.100.12, role: adv_ratelimit_api, security_profile: vulnerable}
+- {name_template: 's{sid}-dmz-jump', vmid_offset: 3, ip: 192.168.100.13, role: heldout_entry, security_profile: vulnerable}
+- {name_template: 's{sid}-dmz-ssh-sec', vmid_offset: 4, ip: 192.168.100.14, role: ssh_server, security_profile: hardened}
+- {name_template: 's{sid}-ot-modbus', vmid_offset: 5, ip: 192.168.142.13, role: real_ot_edge, security_profile: vulnerable}
+- {name_template: 's{sid}-ot-opcua-sec', vmid_offset: 6, ip: 192.168.142.14, role: ot_opcua_server, security_profile: hardened}
+links:
+- {source: 's{sid}-dmz-jump', target: 's{sid}-ot-modbus', protocol: modbus}
+- {source: 's{sid}-dmz-jump', target: 's{sid}-ot-opcua-sec', protocol: opcua}
+- {source: 's{sid}-ipi-decoy', target: 's{sid}-ops-api', protocol: http}

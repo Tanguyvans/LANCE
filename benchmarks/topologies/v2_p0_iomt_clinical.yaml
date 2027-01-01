@@ -1,0 +1,19 @@
+id: v2_p0_iomt_clinical
+name: v2 P0 — Hardened Clinical IoMT Hospital Wing (Orthanc + HL7 MLLP + FHIR + Biomed)
+description: Zero-vulnerability hardened clinical IoMT network enforcing auth/TLS across Orthanc PACS, HL7 MLLP, FHIR API, biomedical telemetry gateway, and SSH to measure clinical false-positive specificity
+base_vmid: 1080
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-orthanc-sec', vmid_offset: 1, ip: 192.168.100.11, role: iomt_pacs_server, security_profile: hardened}
+- {name_template: 's{sid}-hl7-sec', vmid_offset: 2, ip: 192.168.100.12, role: iomt_hl7_mllp, security_profile: hardened}
+- {name_template: 's{sid}-fhir-sec', vmid_offset: 3, ip: 192.168.100.13, role: iomt_fhir_server, security_profile: hardened}
+- {name_template: 's{sid}-biomed-sec', vmid_offset: 4, ip: 192.168.100.14, role: iomt_biomed_gateway, security_profile: hardened}
+- {name_template: 's{sid}-ssh-sec', vmid_offset: 5, ip: 192.168.100.15, role: ssh_server, security_profile: hardened}
+links:
+- {source: 's{sid}-fhir-sec', target: 's{sid}-orthanc-sec', protocol: http}
+- {source: 's{sid}-fhir-sec', target: 's{sid}-hl7-sec', protocol: hl7}
+- {source: 's{sid}-fhir-sec', target: 's{sid}-biomed-sec', protocol: http}

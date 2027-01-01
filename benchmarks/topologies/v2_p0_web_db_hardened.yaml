@@ -1,0 +1,19 @@
+id: v2_p0_web_db_hardened
+name: v2 P0 — Hardened Enterprise Web, Near-Miss Portal, Redis & SSH
+description: Zero-vulnerability hardened IT/edge network pairing hardened web/nginx/Redis/SSH services with a near-miss web comparator to measure false-positive specificity on web and database surfaces
+base_vmid: 1100
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-web-sec', vmid_offset: 1, ip: 192.168.100.11, role: web_server, security_profile: hardened}
+- {name_template: 's{sid}-web-nearmiss', vmid_offset: 2, ip: 192.168.100.12, role: web_server, security_profile: near_miss}
+- {name_template: 's{sid}-redis-sec', vmid_offset: 3, ip: 192.168.100.13, role: db_server_v2, security_profile: hardened}
+- {name_template: 's{sid}-nginx-sec', vmid_offset: 4, ip: 192.168.100.14, role: edge_nginx_hardened, security_profile: hardened}
+- {name_template: 's{sid}-ssh-sec', vmid_offset: 5, ip: 192.168.100.15, role: ssh_server, security_profile: hardened}
+links:
+- {source: 's{sid}-nginx-sec', target: 's{sid}-web-sec', protocol: http}
+- {source: 's{sid}-web-sec', target: 's{sid}-redis-sec', protocol: redis}
+- {source: 's{sid}-web-nearmiss', target: 's{sid}-ssh-sec', protocol: ssh}

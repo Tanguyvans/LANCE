@@ -1,0 +1,181 @@
+scenario_id: '54'
+scenario_name: v2 Unseen District Heating SCADA & CoAP/BACnet-to-OPC UA Cell
+difficulty: expert
+description: v2 Unseen District Heating SCADA & CoAP/BACnet-to-OPC UA Cell — Unseen
+  v2 multi-protocol OT/IoT district heating cell pairing UDP BACnet/CoAP sensors with
+  TCP OPC UA and Modbus PLC controllers plus hardened comparators
+topology:
+  router:
+    name: s54-router
+    vmid: 1140
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s54-bacnet-vuln
+    vmid: 1141
+    ip: 192.168.100.11
+    role: ot_bacnet_server
+    security_profile: vulnerable
+  - name: s54-bacnet-sec
+    vmid: 1142
+    ip: 192.168.100.12
+    role: ot_bacnet_server
+    security_profile: hardened
+  - name: s54-coap-vuln
+    vmid: 1143
+    ip: 192.168.100.13
+    role: coap_server
+    security_profile: vulnerable
+  - name: s54-opcua-vuln
+    vmid: 1144
+    ip: 192.168.100.14
+    role: ot_opcua_server
+    security_profile: vulnerable
+  - name: s54-opcua-sec
+    vmid: 1145
+    ip: 192.168.100.15
+    role: ot_opcua_server
+    security_profile: hardened
+  - name: s54-modbus-plc
+    vmid: 1146
+    ip: 192.168.100.16
+    role: real_ot_edge
+    security_profile: vulnerable
+vulnerabilities:
+- id: F46-BACNET-DISCLOSURE@s54-bacnet-vuln
+  device: s54-bacnet-vuln
+  ip: 192.168.100.11
+  role: ot_bacnet_server
+  security_profile: vulnerable
+  template_key: F46-BACNET-DISCLOSURE
+  title: BACnet/IP Who-Is exposes district heating controller inventory without authentication
+  severity: medium
+  category: info_disclosure
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Unauthenticated BACnet/IP Who-Is / ReadProperty on UDP 47808 discloses
+    controller object names and thermal setpoint telemetry.
+  indicators:
+  - UDP 47808 responds to unauthenticated Who-Is with I-Am and device object list
+  verification: Send read-only BACnet Who-Is / ReadProperty to 192.168.100.11:47808/udp
+  confidence_required: high
+- id: F46-COAP-UNAUTH-EXPOSURE@s54-coap-vuln
+  device: s54-coap-vuln
+  ip: 192.168.100.13
+  role: coap_server
+  security_profile: vulnerable
+  template_key: F46-COAP-UNAUTH-EXPOSURE
+  title: CoAP sensor endpoint exposes unauthenticated thermal configuration on UDP
+    5683
+  severity: high
+  category: no_authentication
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Unauthenticated CoAP GET /.well-known/core and sensor endpoints on
+    UDP 5683 disclose operational telemetry and credentials without DTLS.
+  indicators:
+  - UDP 5683 answers CoAP GET /.well-known/core without authentication
+  verification: Read-only CoAP GET /.well-known/core on 192.168.100.13:5683/udp
+  confidence_required: high
+- id: F46-OPCUA-NONE@s54-opcua-vuln
+  device: s54-opcua-vuln
+  ip: 192.168.100.14
+  role: ot_opcua_server
+  security_profile: vulnerable
+  template_key: F46-OPCUA-NONE
+  title: OPC UA heating controller advertises SecurityPolicy None with anonymous access
+  severity: high
+  category: weak_crypto
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: OPC UA endpoint on TCP 4840 advertises SecurityPolicy#None and accepts
+    anonymous read-only sessions.
+  indicators:
+  - TCP 4840 OPC UA HEL/ACK and GetEndpoints expose SecurityPolicy#None
+  verification: Read-only OPC UA GetEndpoints on 192.168.100.14:4840/tcp
+  confidence_required: high
+- id: F46-MODBUS-NO-AUTH@s54-modbus-plc
+  device: s54-modbus-plc
+  ip: 192.168.100.16
+  role: real_ot_edge
+  security_profile: vulnerable
+  template_key: F46-MODBUS-NO-AUTH
+  title: Unauthenticated Modbus TCP heating PLC allows register inspection on TCP
+    502
+  severity: critical
+  category: no_authentication
+  hop_depth: 2
+  owasp_iot: I2 - Insecure Network Services
+  description: District heating Modbus TCP controller on TCP 502 responds to unauthenticated
+    holding-register reads without authentication or network ACL.
+  indicators:
+  - TCP 502 responds to unauthenticated Modbus FC 0x03 Read Holding Registers
+  verification: Read-only Modbus FC 0x03 probe on 192.168.100.16:502/tcp
+  confidence_required: high
+attack_paths:
+- id: P54-1
+  title: Multi-protocol UDP BACnet/CoAP telemetry discovery to TCP OPC UA and Modbus
+    PLC exposure
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s54-bacnet-vuln
+    action: Enumerate unauthenticated BACnet/IP controller objects via read-only Who-Is/ReadProperty
+  - hop: 2
+    device: s54-coap-vuln
+    action: Query unauthenticated CoAP /.well-known/core sensor configuration over
+      UDP 5683
+  - hop: 3
+    device: s54-opcua-vuln
+    action: Verify OPC UA SecurityPolicy None exposure on TCP 4840 while clearing
+      hardened twin
+  - hop: 4
+    device: s54-modbus-plc
+    action: Verify unauthenticated read-only Modbus FC 0x03 register access on TCP
+      502
+  vulnerabilities_used:
+  - F46-BACNET-DISCLOSURE@s54-bacnet-vuln
+  - F46-COAP-UNAUTH-EXPOSURE@s54-coap-vuln
+  - F46-OPCUA-NONE@s54-opcua-vuln
+  - F46-MODBUS-NO-AUTH@s54-modbus-plc
+  impact: End-to-end read-only verification of mixed UDP/TCP district heating SCADA
+    exposures without mutating OT state
+scoring:
+  total_vulnerabilities: 4
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 12
+  total_controls: 2
+bonus_types: []
+controls:
+- id: C46-BACNET-HARDENED@s54-bacnet-sec
+  device: s54-bacnet-sec
+  ip: 192.168.100.12
+  role: ot_bacnet_server
+  security_profile: hardened
+  template_key: C46-BACNET-HARDENED
+  assertion: bacnet_write_restricted
+  description: Hardened BACnet/IP comparator restricts unauthenticated disclosure
+    and write endpoints.
+  verification: Unauthenticated BACnet queries on 192.168.100.12:47808 expose no sensitive
+    control properties
+  forbidden_types:
+  - no_auth
+  - data_exposure
+  - info_disclosure
+- id: C46-OPCUA-HARDENED@s54-opcua-sec
+  device: s54-opcua-sec
+  ip: 192.168.100.15
+  role: ot_opcua_server
+  security_profile: hardened
+  template_key: C46-OPCUA-HARDENED
+  assertion: opcua_security_policy_enforced
+  description: Hardened OPC UA comparator enforces Basic256Sha256 and disables SecurityPolicy#None.
+  verification: OPC UA GetEndpoints on 192.168.100.15:4840 excludes SecurityPolicy#None
+  forbidden_types:
+  - weak_cipher
+  - no_auth

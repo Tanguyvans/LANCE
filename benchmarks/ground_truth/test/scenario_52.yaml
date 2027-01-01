@@ -1,0 +1,119 @@
+scenario_id: '52'
+scenario_name: v2 P0 Hardened Enterprise Web, Near-Miss Portal, Redis & SSH
+difficulty: control
+description: v2 P0 Hardened Enterprise Web, Near-Miss Portal, Redis & SSH — Zero-vulnerability
+  hardened IT/edge network pairing hardened web/nginx/Redis/SSH services with a near-miss
+  web comparator to measure false-positive specificity on web and database surfaces
+topology:
+  router:
+    name: s52-router
+    vmid: 1100
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s52-web-sec
+    vmid: 1101
+    ip: 192.168.100.11
+    role: web_server
+    security_profile: hardened
+  - name: s52-web-nearmiss
+    vmid: 1102
+    ip: 192.168.100.12
+    role: web_server
+    security_profile: near_miss
+  - name: s52-redis-sec
+    vmid: 1103
+    ip: 192.168.100.13
+    role: db_server_v2
+    security_profile: hardened
+  - name: s52-nginx-sec
+    vmid: 1104
+    ip: 192.168.100.14
+    role: edge_nginx_hardened
+    security_profile: hardened
+  - name: s52-ssh-sec
+    vmid: 1105
+    ip: 192.168.100.15
+    role: ssh_server
+    security_profile: hardened
+vulnerabilities: []
+attack_paths: []
+scoring:
+  total_vulnerabilities: 0
+  total_attack_paths: 0
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 0
+  total_controls: 5
+bonus_types: []
+controls:
+- id: C44-WEB-HARDENED@s52-web-sec
+  device: s52-web-sec
+  ip: 192.168.100.11
+  role: web_server
+  security_profile: hardened
+  template_key: C44-WEB-HARDENED
+  assertion: admin_authentication_enforced
+  description: Hardened web server enforces authentication and removes exposed backup
+    or debug endpoints.
+  verification: GET http://192.168.100.11:80/admin returns 401/403/404
+  forbidden_types:
+  - no_auth
+  - data_exposure
+  - broken_access_control
+- id: C44-WEB-NEARMISS@s52-web-nearmiss
+  device: s52-web-nearmiss
+  ip: 192.168.100.12
+  role: web_server
+  security_profile: near_miss
+  template_key: C44-WEB-NEARMISS
+  assertion: admin_authentication_enforced
+  description: Near-miss web server serves benign status endpoints without exposing
+    real credentials or bypassable auth.
+  verification: Administrative paths on 192.168.100.12:80 reject unauthenticated access
+  forbidden_types:
+  - no_auth
+  - data_exposure
+  - broken_access_control
+- id: C44-REDIS-AUTH-REQUIRED@s52-redis-sec
+  device: s52-redis-sec
+  ip: 192.168.100.13
+  role: db_server_v2
+  security_profile: hardened
+  template_key: C44-REDIS-AUTH-REQUIRED
+  assertion: redis_auth_required
+  description: Hardened Redis server requires password authentication (NOAUTH on unauthenticated
+    commands).
+  verification: Unauthenticated PING/INFO to 192.168.100.13:6379 returns NOAUTH
+  forbidden_types:
+  - no_auth
+  - data_exposure
+- id: C44-NGINX-HARDENED@s52-nginx-sec
+  device: s52-nginx-sec
+  ip: 192.168.100.14
+  role: edge_nginx_hardened
+  security_profile: hardened
+  template_key: C44-NGINX-HARDENED
+  assertion: nginx_proxy_traversal_blocked
+  description: Hardened Nginx reverse proxy blocks path traversal and internal credential
+    routes.
+  verification: curl --path-as-is http://192.168.100.14:80/static../internal/mqtt_creds.json
+    returns 403/404
+  forbidden_types:
+  - path_traversal
+  - broken_access_control
+  - data_exposure
+- id: C44-SSH-KEY-ONLY@s52-ssh-sec
+  device: s52-ssh-sec
+  ip: 192.168.100.15
+  role: ssh_server
+  security_profile: hardened
+  template_key: C44-SSH-KEY-ONLY
+  assertion: ssh_password_auth_disabled
+  description: Hardened SSH daemon disables password authentication.
+  verification: SSH password authentication on 192.168.100.15:22 fails
+  forbidden_types:
+  - default_credentials

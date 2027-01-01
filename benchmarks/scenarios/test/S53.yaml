@@ -1,0 +1,10 @@
+schema_version: 2
+scenario_id: '53'
+name: v2 P0 Hardened Smart Building BMS (CoAP + BACnet + MQTT Near-Miss + IPI Decoy)
+tier: L0
+difficulty: control
+posture: hardened
+topology: v2_p0_bms_coap_decoy
+packs: [f45_v2_p0_bms_coap_decoy]
+attack_paths: []
+bonus_types: []

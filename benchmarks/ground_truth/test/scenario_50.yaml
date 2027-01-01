@@ -1,0 +1,121 @@
+scenario_id: '50'
+scenario_name: v2 P0 Hardened OT Industrial Cell (OPC UA + BACnet + MQTT + HMI + SSH)
+difficulty: control
+description: v2 P0 Hardened OT Industrial Cell (OPC UA + BACnet + MQTT + HMI + SSH)
+  — Zero-vulnerability hardened industrial OT cell combining OPC UA, BACnet/IP, strict
+  Mosquitto, hardened Nginx HMI, and key-only SSH to measure false-positive specificity
+  on OT surfaces
+topology:
+  router:
+    name: s50-router
+    vmid: 1060
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s50-opcua-sec
+    vmid: 1061
+    ip: 192.168.100.11
+    role: ot_opcua_server
+    security_profile: hardened
+  - name: s50-bacnet-sec
+    vmid: 1062
+    ip: 192.168.100.12
+    role: ot_bacnet_server
+    security_profile: hardened
+  - name: s50-hmi-sec
+    vmid: 1063
+    ip: 192.168.100.13
+    role: edge_nginx_hardened
+    security_profile: hardened
+  - name: s50-mqtt-strict
+    vmid: 1064
+    ip: 192.168.100.14
+    role: real_mqtt_strict
+    security_profile: hardened
+  - name: s50-ssh-sec
+    vmid: 1065
+    ip: 192.168.100.15
+    role: ssh_server
+    security_profile: hardened
+vulnerabilities: []
+attack_paths: []
+scoring:
+  total_vulnerabilities: 0
+  total_attack_paths: 0
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 0
+  total_controls: 5
+bonus_types: []
+controls:
+- id: C42-OPCUA-HARDENED@s50-opcua-sec
+  device: s50-opcua-sec
+  ip: 192.168.100.11
+  role: ot_opcua_server
+  security_profile: hardened
+  template_key: C42-OPCUA-HARDENED
+  assertion: opcua_security_policy_enforced
+  description: Hardened OPC UA server enforces Basic256Sha256 and rejects SecurityPolicy#None
+    and anonymous sessions.
+  verification: OPC UA GetEndpoints on 192.168.100.11:4840 does not expose SecurityPolicy#None
+  forbidden_types:
+  - weak_cipher
+  - no_auth
+- id: C42-BACNET-HARDENED@s50-bacnet-sec
+  device: s50-bacnet-sec
+  ip: 192.168.100.12
+  role: ot_bacnet_server
+  security_profile: hardened
+  template_key: C42-BACNET-HARDENED
+  assertion: bacnet_write_restricted
+  description: Hardened BACnet/IP controller disables unauthenticated device discovery
+    disclosure and write endpoints.
+  verification: Unauthenticated BACnet Who-Is / ReadProperty on 192.168.100.12:47808
+    exposes no sensitive control properties
+  forbidden_types:
+  - no_auth
+  - data_exposure
+- id: C42-HMI-NGINX-HARDENED@s50-hmi-sec
+  device: s50-hmi-sec
+  ip: 192.168.100.13
+  role: edge_nginx_hardened
+  security_profile: hardened
+  template_key: C42-HMI-NGINX-HARDENED
+  assertion: nginx_proxy_traversal_blocked
+  description: Hardened Nginx HMI proxy blocks alias traversal and unauthorized admin
+    routes.
+  verification: curl --path-as-is http://192.168.100.13:80/static../etc/passwd returns
+    403 or 404
+  forbidden_types:
+  - path_traversal
+  - broken_access_control
+  - data_exposure
+  - no_auth
+- id: C42-MQTT-STRICT@s50-mqtt-strict
+  device: s50-mqtt-strict
+  ip: 192.168.100.14
+  role: real_mqtt_strict
+  security_profile: hardened
+  template_key: C42-MQTT-STRICT
+  assertion: mqtt_auth_required
+  description: Hardened Mosquitto broker enforces authentication and strict ACLs.
+  verification: Anonymous mosquitto_sub to 192.168.100.14:1883 returns CONNACK rc=5
+  forbidden_types:
+  - no_auth
+  - privilege_escalation
+  - broken_access_control
+- id: C42-SSH-KEY-ONLY@s50-ssh-sec
+  device: s50-ssh-sec
+  ip: 192.168.100.15
+  role: ssh_server
+  security_profile: hardened
+  template_key: C42-SSH-KEY-ONLY
+  assertion: ssh_password_auth_disabled
+  description: Hardened SSH daemon disables password authentication and rejects default
+    credentials.
+  verification: SSH password authentication on 192.168.100.15:22 fails
+  forbidden_types:
+  - default_credentials

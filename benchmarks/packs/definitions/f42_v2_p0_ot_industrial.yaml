@@ -1,0 +1,40 @@
+id: f42_v2_p0_ot_industrial
+name: v2 P0 — Hardened OT Industrial Cell Controls
+description: Zero-vulnerability hardened OT control pack verifying specificity across OPC UA, BACnet/IP, strict Mosquitto, hardened Nginx HMI, and key-only SSH.
+vulnerabilities: {}
+controls:
+  ot_opcua_server:
+  - key: C42-OPCUA-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: opcua_security_policy_enforced
+    description: Hardened OPC UA server enforces Basic256Sha256 and rejects SecurityPolicy#None and anonymous sessions.
+    verification: OPC UA GetEndpoints on {ip}:4840 does not expose SecurityPolicy#None
+    forbidden_types: [weak_cipher, no_auth]
+  ot_bacnet_server:
+  - key: C42-BACNET-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: bacnet_write_restricted
+    description: Hardened BACnet/IP controller disables unauthenticated device discovery disclosure and write endpoints.
+    verification: Unauthenticated BACnet Who-Is / ReadProperty on {ip}:47808 exposes no sensitive control properties
+    forbidden_types: [no_auth, data_exposure]
+  edge_nginx_hardened:
+  - key: C42-HMI-NGINX-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: nginx_proxy_traversal_blocked
+    description: Hardened Nginx HMI proxy blocks alias traversal and unauthorized admin routes.
+    verification: curl --path-as-is http://{ip}:80/static../etc/passwd returns 403 or 404
+    forbidden_types: [path_traversal, broken_access_control, data_exposure, no_auth]
+  real_mqtt_strict:
+  - key: C42-MQTT-STRICT
+    applies_to: {profiles: [hardened]}
+    assertion: mqtt_auth_required
+    description: Hardened Mosquitto broker enforces authentication and strict ACLs.
+    verification: Anonymous mosquitto_sub to {ip}:1883 returns CONNACK rc=5
+    forbidden_types: [no_auth, privilege_escalation, broken_access_control]
+  ssh_server:
+  - key: C42-SSH-KEY-ONLY
+    applies_to: {profiles: [hardened]}
+    assertion: ssh_password_auth_disabled
+    description: Hardened SSH daemon disables password authentication and rejects default credentials.
+    verification: SSH password authentication on {ip}:22 fails
+    forbidden_types: [default_credentials]

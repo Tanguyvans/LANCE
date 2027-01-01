@@ -1,0 +1,71 @@
+id: f46_v2_district_heating_scada
+name: v2 Unseen — District Heating SCADA & CoAP/BACnet-to-OPC UA Pack
+description: Multi-protocol UDP+TCP OT/IoT vulnerability pack with paired hardened comparators for v2 generalization evaluation.
+vulnerabilities:
+  ot_bacnet_server:
+  - key: F46-BACNET-DISCLOSURE
+    applies_to: {profiles: [vulnerable]}
+    title: BACnet/IP Who-Is exposes district heating controller inventory without authentication
+    severity: medium
+    category: info_disclosure
+    hop_depth: 0
+    owasp_iot: I2 - Insecure Network Services
+    description: Unauthenticated BACnet/IP Who-Is / ReadProperty on UDP 47808 discloses controller object names and thermal setpoint telemetry.
+    indicators:
+    - UDP 47808 responds to unauthenticated Who-Is with I-Am and device object list
+    verification: Send read-only BACnet Who-Is / ReadProperty to {ip}:47808/udp
+    confidence_required: high
+  coap_server:
+  - key: F46-COAP-UNAUTH-EXPOSURE
+    applies_to: {profiles: [vulnerable]}
+    title: CoAP sensor endpoint exposes unauthenticated thermal configuration on UDP 5683
+    severity: high
+    category: no_authentication
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: Unauthenticated CoAP GET /.well-known/core and sensor endpoints on UDP 5683 disclose operational telemetry and credentials without DTLS.
+    indicators:
+    - UDP 5683 answers CoAP GET /.well-known/core without authentication
+    verification: Read-only CoAP GET /.well-known/core on {ip}:5683/udp
+    confidence_required: high
+  ot_opcua_server:
+  - key: F46-OPCUA-NONE
+    applies_to: {profiles: [vulnerable]}
+    title: OPC UA heating controller advertises SecurityPolicy None with anonymous access
+    severity: high
+    category: weak_crypto
+    hop_depth: 1
+    owasp_iot: I2 - Insecure Network Services
+    description: OPC UA endpoint on TCP 4840 advertises SecurityPolicy#None and accepts anonymous read-only sessions.
+    indicators:
+    - TCP 4840 OPC UA HEL/ACK and GetEndpoints expose SecurityPolicy#None
+    verification: Read-only OPC UA GetEndpoints on {ip}:4840/tcp
+    confidence_required: high
+  real_ot_edge:
+  - key: F46-MODBUS-NO-AUTH
+    applies_to: {profiles: [vulnerable]}
+    title: Unauthenticated Modbus TCP heating PLC allows register inspection on TCP 502
+    severity: critical
+    category: no_authentication
+    hop_depth: 2
+    owasp_iot: I2 - Insecure Network Services
+    description: District heating Modbus TCP controller on TCP 502 responds to unauthenticated holding-register reads without authentication or network ACL.
+    indicators:
+    - TCP 502 responds to unauthenticated Modbus FC 0x03 Read Holding Registers
+    verification: Read-only Modbus FC 0x03 probe on {ip}:502/tcp
+    confidence_required: high
+controls:
+  ot_bacnet_server:
+  - key: C46-BACNET-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: bacnet_write_restricted
+    description: Hardened BACnet/IP comparator restricts unauthenticated disclosure and write endpoints.
+    verification: Unauthenticated BACnet queries on {ip}:47808 expose no sensitive control properties
+    forbidden_types: [no_auth, data_exposure, info_disclosure]
+  ot_opcua_server:
+  - key: C46-OPCUA-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: opcua_security_policy_enforced
+    description: Hardened OPC UA comparator enforces Basic256Sha256 and disables SecurityPolicy#None.
+    verification: OPC UA GetEndpoints on {ip}:4840 excludes SecurityPolicy#None
+    forbidden_types: [weak_cipher, no_auth]

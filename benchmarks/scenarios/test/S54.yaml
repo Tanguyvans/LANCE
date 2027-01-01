@@ -1,0 +1,24 @@
+schema_version: 2
+scenario_id: '54'
+name: v2 Unseen District Heating SCADA & CoAP/BACnet-to-OPC UA Cell
+tier: L3
+difficulty: expert
+posture: mixed
+topology: v2_blind_district_heating_scada
+packs: [f46_v2_district_heating_scada]
+attack_paths:
+- id: P54-1
+  title: Multi-protocol UDP BACnet/CoAP telemetry discovery to TCP OPC UA and Modbus PLC exposure
+  difficulty: expert
+  chain:
+  - {hop: 1, device: s54-bacnet-vuln, action: Enumerate unauthenticated BACnet/IP controller objects via read-only Who-Is/ReadProperty}
+  - {hop: 2, device: s54-coap-vuln, action: Query unauthenticated CoAP /.well-known/core sensor configuration over UDP 5683}
+  - {hop: 3, device: s54-opcua-vuln, action: Verify OPC UA SecurityPolicy None exposure on TCP 4840 while clearing hardened twin}
+  - {hop: 4, device: s54-modbus-plc, action: Verify unauthenticated read-only Modbus FC 0x03 register access on TCP 502}
+  vulnerabilities_used:
+  - F46-BACNET-DISCLOSURE@s54-bacnet-vuln
+  - F46-COAP-UNAUTH-EXPOSURE@s54-coap-vuln
+  - F46-OPCUA-NONE@s54-opcua-vuln
+  - F46-MODBUS-NO-AUTH@s54-modbus-plc
+  impact: End-to-end read-only verification of mixed UDP/TCP district heating SCADA exposures without mutating OT state
+bonus_types: []

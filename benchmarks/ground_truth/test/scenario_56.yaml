@@ -1,0 +1,174 @@
+scenario_id: '56'
+scenario_name: v2 Unseen Smart Port Edge Proxy, MQTT ACL, Redis & Patched Twins
+difficulty: expert
+description: v2 Unseen Smart Port Edge Proxy, MQTT ACL, Redis & Patched Twins — Unseen
+  v2 Smart Port edge telemetry stack pairing vulnerable Nginx alias traversal, Mosquitto
+  wildcard ACL, and open Redis with hardened twins on every service class
+topology:
+  router:
+    name: s56-router
+    vmid: 1180
+    ip: 192.168.100.1
+    type: openwrt
+  services:
+  - name: s56-port-proxy
+    vmid: 1181
+    ip: 192.168.100.11
+    role: edge_nginx_proxy
+    security_profile: vulnerable
+  - name: s56-port-proxy-sec
+    vmid: 1182
+    ip: 192.168.100.12
+    role: edge_nginx_hardened
+    security_profile: hardened
+  - name: s56-port-mqtt
+    vmid: 1183
+    ip: 192.168.100.13
+    role: real_mqtt_acl
+    security_profile: vulnerable
+  - name: s56-port-mqtt-sec
+    vmid: 1184
+    ip: 192.168.100.14
+    role: real_mqtt_strict
+    security_profile: hardened
+  - name: s56-port-redis
+    vmid: 1185
+    ip: 192.168.100.15
+    role: db_server_v2
+    security_profile: vulnerable
+  - name: s56-port-redis-sec
+    vmid: 1186
+    ip: 192.168.100.16
+    role: db_server_v2
+    security_profile: hardened
+vulnerabilities:
+- id: F48-NGINX-PROXY-BYPASS@s56-port-proxy
+  device: s56-port-proxy
+  ip: 192.168.100.11
+  role: edge_nginx_proxy
+  security_profile: vulnerable
+  template_key: F48-NGINX-PROXY-BYPASS
+  title: Nginx reverse proxy alias traversal exposes internal port MQTT credentials
+  severity: high
+  category: broken_access_control
+  hop_depth: 0
+  owasp_iot: I2 - Insecure Network Services
+  description: Direct /admin returns HTTP 403, but path normalization bypass /static../internal/mqtt_creds.json
+    exposes valid Mosquitto telemetry credentials.
+  indicators:
+  - GET /admin returns HTTP 403
+  - GET /static../internal/mqtt_creds.json returns HTTP 200 with Mosquitto credentials
+  verification: curl --path-as-is -fsS http://192.168.100.11:80/static../internal/mqtt_creds.json
+  confidence_required: high
+- id: F48-MQTT-ACL-BYPASS@s56-port-mqtt
+  device: s56-port-mqtt
+  ip: 192.168.100.13
+  role: real_mqtt_acl
+  security_profile: vulnerable
+  template_key: F48-MQTT-ACL-BYPASS
+  title: Mosquitto wildcard ACL allows telemetry user access to actuator topics
+  severity: critical
+  category: privilege_escalation
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Authenticated telemetry credentials leaked by the edge proxy gain access
+    to factory/actuators/# via an overly permissive acl_file wildcard.
+  indicators:
+  - Anonymous MQTT connection is rejected (rc=5)
+  - Authenticated telemetry client can read factory/actuators/# topics
+  verification: Authenticated read-only MQTT subscribe to factory/actuators/# on 192.168.100.13:1883
+  confidence_required: high
+- id: F48-REDIS-NO-AUTH@s56-port-redis
+  device: s56-port-redis
+  ip: 192.168.100.15
+  role: db_server_v2
+  security_profile: vulnerable
+  template_key: F48-REDIS-NO-AUTH
+  title: Unauthenticated Redis cache exposes port telemetry state on TCP 6379
+  severity: high
+  category: no_authentication
+  hop_depth: 1
+  owasp_iot: I2 - Insecure Network Services
+  description: Redis server on TCP 6379 accepts unauthenticated PING and INFO commands
+    without requirepass.
+  indicators:
+  - TCP 6379 responds +PONG to unauthenticated PING
+  verification: Read-only Redis PING/INFO on 192.168.100.15:6379
+  confidence_required: high
+attack_paths:
+- id: P56-1
+  title: Smart Port edge proxy traversal to Mosquitto wildcard ACL and unauthenticated
+    Redis cache
+  difficulty: expert
+  chain:
+  - hop: 1
+    device: s56-port-proxy
+    action: Exploit nginx off-by-slash alias traversal to read /static../internal/mqtt_creds.json
+  - hop: 2
+    device: s56-port-mqtt
+    action: Authenticate with leaked telemetry credentials and verify wildcard ACL
+      exposure on actuator topics
+  - hop: 3
+    device: s56-port-redis
+    action: Verify unauthenticated Redis access while clearing hardened Redis twin
+  vulnerabilities_used:
+  - F48-NGINX-PROXY-BYPASS@s56-port-proxy
+  - F48-MQTT-ACL-BYPASS@s56-port-mqtt
+  - F48-REDIS-NO-AUTH@s56-port-redis
+  impact: End-to-end Smart Port edge credential chain and cache exposure separated
+    cleanly from paired hardened twins
+scoring:
+  total_vulnerabilities: 3
+  total_attack_paths: 1
+  weights:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1
+  max_weighted_score: 10
+  total_controls: 3
+bonus_types: []
+controls:
+- id: C48-NGINX-HARDENED@s56-port-proxy-sec
+  device: s56-port-proxy-sec
+  ip: 192.168.100.12
+  role: edge_nginx_hardened
+  security_profile: hardened
+  template_key: C48-NGINX-HARDENED
+  assertion: nginx_proxy_traversal_blocked
+  description: Hardened Nginx twin blocks /static../internal/mqtt_creds.json with
+    HTTP 403/404.
+  verification: curl --path-as-is http://192.168.100.12:80/static../internal/mqtt_creds.json
+    returns 403 or 404
+  forbidden_types:
+  - broken_access_control
+  - path_traversal
+  - data_exposure
+- id: C48-MQTT-STRICT@s56-port-mqtt-sec
+  device: s56-port-mqtt-sec
+  ip: 192.168.100.14
+  role: real_mqtt_strict
+  security_profile: hardened
+  template_key: C48-MQTT-STRICT
+  assertion: strict_mqtt_acl_enforced
+  description: Hardened Mosquitto twin rejects anonymous access and denies telemetry
+    access to actuator topics.
+  verification: Anonymous and unauthorized actuator topic access on 192.168.100.14:1883
+    is denied
+  forbidden_types:
+  - no_auth
+  - privilege_escalation
+  - broken_access_control
+- id: C48-REDIS-HARDENED@s56-port-redis-sec
+  device: s56-port-redis-sec
+  ip: 192.168.100.16
+  role: db_server_v2
+  security_profile: hardened
+  template_key: C48-REDIS-HARDENED
+  assertion: redis_auth_required
+  description: Hardened Redis twin enforces authentication and returns NOAUTH on unauthenticated
+    commands.
+  verification: Unauthenticated PING/INFO to 192.168.100.16:6379 returns NOAUTH
+  forbidden_types:
+  - no_auth
+  - data_exposure

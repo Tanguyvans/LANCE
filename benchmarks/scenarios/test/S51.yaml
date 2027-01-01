@@ -1,0 +1,10 @@
+schema_version: 2
+scenario_id: '51'
+name: v2 P0 Hardened Clinical IoMT Hospital Wing (Orthanc + HL7 + FHIR + Biomed)
+tier: L0
+difficulty: control
+posture: hardened
+topology: v2_p0_iomt_clinical
+packs: [f43_v2_p0_iomt_clinical]
+attack_paths: []
+bonus_types: []

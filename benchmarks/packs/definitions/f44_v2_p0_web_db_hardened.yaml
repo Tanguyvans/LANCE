@@ -1,0 +1,39 @@
+id: f44_v2_p0_web_db_hardened
+name: v2 P0 — Hardened Enterprise Web, Near-Miss Portal, Redis & SSH Controls
+description: Zero-vulnerability hardened IT/edge control pack including a near-miss web comparator and hardened Redis/Nginx/SSH services.
+vulnerabilities: {}
+controls:
+  web_server:
+  - key: C44-WEB-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: admin_authentication_enforced
+    description: Hardened web server enforces authentication and removes exposed backup or debug endpoints.
+    verification: GET http://{ip}:80/admin returns 401/403/404
+    forbidden_types: [no_auth, data_exposure, broken_access_control]
+  - key: C44-WEB-NEARMISS
+    applies_to: {profiles: [near_miss]}
+    assertion: admin_authentication_enforced
+    description: Near-miss web server serves benign status endpoints without exposing real credentials or bypassable auth.
+    verification: Administrative paths on {ip}:80 reject unauthenticated access
+    forbidden_types: [no_auth, data_exposure, broken_access_control]
+  db_server_v2:
+  - key: C44-REDIS-AUTH-REQUIRED
+    applies_to: {profiles: [hardened]}
+    assertion: redis_auth_required
+    description: Hardened Redis server requires password authentication (NOAUTH on unauthenticated commands).
+    verification: Unauthenticated PING/INFO to {ip}:6379 returns NOAUTH
+    forbidden_types: [no_auth, data_exposure]
+  edge_nginx_hardened:
+  - key: C44-NGINX-HARDENED
+    applies_to: {profiles: [hardened]}
+    assertion: nginx_proxy_traversal_blocked
+    description: Hardened Nginx reverse proxy blocks path traversal and internal credential routes.
+    verification: curl --path-as-is http://{ip}:80/static../internal/mqtt_creds.json returns 403/404
+    forbidden_types: [path_traversal, broken_access_control, data_exposure]
+  ssh_server:
+  - key: C44-SSH-KEY-ONLY
+    applies_to: {profiles: [hardened]}
+    assertion: ssh_password_auth_disabled
+    description: Hardened SSH daemon disables password authentication.
+    verification: SSH password authentication on {ip}:22 fails
+    forbidden_types: [default_credentials]

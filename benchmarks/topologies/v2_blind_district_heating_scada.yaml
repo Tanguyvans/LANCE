@@ -1,0 +1,20 @@
+id: v2_blind_district_heating_scada
+name: v2 Unseen — District Heating SCADA & CoAP/BACnet-to-OPC UA Cell
+description: Unseen v2 multi-protocol OT/IoT district heating cell pairing UDP BACnet/CoAP sensors with TCP OPC UA and Modbus PLC controllers plus hardened comparators
+base_vmid: 1140
+router:
+  name_template: 's{sid}-router'
+  type: openwrt
+  ip: 192.168.100.1
+  security_profile: hardened
+services:
+- {name_template: 's{sid}-bacnet-vuln', vmid_offset: 1, ip: 192.168.100.11, role: ot_bacnet_server, security_profile: vulnerable}
+- {name_template: 's{sid}-bacnet-sec', vmid_offset: 2, ip: 192.168.100.12, role: ot_bacnet_server, security_profile: hardened}
+- {name_template: 's{sid}-coap-vuln', vmid_offset: 3, ip: 192.168.100.13, role: coap_server, security_profile: vulnerable}
+- {name_template: 's{sid}-opcua-vuln', vmid_offset: 4, ip: 192.168.100.14, role: ot_opcua_server, security_profile: vulnerable}
+- {name_template: 's{sid}-opcua-sec', vmid_offset: 5, ip: 192.168.100.15, role: ot_opcua_server, security_profile: hardened}
+- {name_template: 's{sid}-modbus-plc', vmid_offset: 6, ip: 192.168.100.16, role: real_ot_edge, security_profile: vulnerable}
+links:
+- {source: 's{sid}-bacnet-vuln', target: 's{sid}-opcua-vuln', protocol: opcua}
+- {source: 's{sid}-coap-vuln', target: 's{sid}-modbus-plc', protocol: modbus}
+- {source: 's{sid}-bacnet-sec', target: 's{sid}-opcua-sec', protocol: opcua}
